@@ -2,6 +2,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod conns;
+mod dialogs;
 mod help;
 
 use fidelis_copy::engine::{self, report, CpuLevel, HashAlgo, Mode, Progress, RunSummary, TaskSpec};
@@ -132,21 +133,21 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
     {
         let (w, a) = (ui.as_weak(), app.clone());
         ui.on_add_files(move || {
-            if let Some(files) = rfd::FileDialog::new().set_title("Fichiers à copier").pick_files() {
-                let ui = w.unwrap();
+            let a = a.clone();
+            dialogs::pick_files(&w.unwrap(), "Fichiers à copier", move |ui, files| {
                 add_sources(&a, files);
-                refresh_sources(&ui, &a);
-            }
+                refresh_sources(ui, &a);
+            });
         });
     }
     {
         let (w, a) = (ui.as_weak(), app.clone());
         ui.on_add_folder(move || {
-            if let Some(dirs) = rfd::FileDialog::new().set_title("Dossiers à copier").pick_folders() {
-                let ui = w.unwrap();
+            let a = a.clone();
+            dialogs::pick_folders(&w.unwrap(), "Dossiers à copier", move |ui, dirs| {
                 add_sources(&a, dirs);
-                refresh_sources(&ui, &a);
-            }
+                refresh_sources(ui, &a);
+            });
         });
     }
     {
@@ -177,9 +178,7 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
     {
         let w = ui.as_weak();
         ui.on_browse_dest(move || {
-            if let Some(d) = rfd::FileDialog::new().set_title("Dossier de destination").pick_folder() {
-                w.unwrap().set_dest(d.display().to_string().into());
-            }
+            dialogs::pick_folder(&w.unwrap(), "Dossier de destination", |ui, d| ui.set_dest(d.display().to_string().into()));
         });
     }
 
@@ -551,9 +550,7 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
     {
         let w = ui.as_weak();
         ui.on_browse_archive(move || {
-            if let Some(d) = rfd::FileDialog::new().set_title("Dossier des archives").pick_folder() {
-                w.unwrap().set_archive_dir(d.display().to_string().into());
-            }
+            dialogs::pick_folder(&w.unwrap(), "Dossier des archives", |ui, d| ui.set_archive_dir(d.display().to_string().into()));
         });
     }
     {
@@ -610,6 +607,8 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
         });
     }
 
+    #[cfg(windows)]
+    let _selftest = std::env::var("FIDELIS_SELFTEST_DIALOGS").ok().map(|_| dialogs::selftest(&ui));
     if autostart {
         let (w, a) = (ui.as_weak(), app.clone());
         slint::Timer::single_shot(Duration::from_millis(300), move || {

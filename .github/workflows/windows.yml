@@ -23,6 +23,17 @@ jobs:
       - name: Compilation de fidelis.exe et fidelisc.exe
         run: cargo build --release
 
+      - name: Essai réel des boîtes « Ouvrir » (+ Fichiers, + Dossier, Parcourir) sans gel
+        shell: pwsh
+        run: |
+          $env:FIDELIS_SELFTEST_DIALOGS = "1"
+          $env:FIDELIS_SELFTEST_OUT = "$env:RUNNER_TEMP\dialogs.txt"
+          $env:FIDELIS_HOME = "$env:RUNNER_TEMP\fidelis-home"
+          $p = Start-Process -FilePath target\release\fidelis.exe -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "L'application ne répond plus (gel)." }
+          if (Test-Path $env:FIDELIS_SELFTEST_OUT) { Get-Content $env:FIDELIS_SELFTEST_OUT }
+          if ($p.ExitCode -ne 0) { throw "Échec de l'essai des boîtes de dialogue (code $($p.ExitCode))." }
+
       - name: Copie dans dist
         shell: pwsh
         run: |
