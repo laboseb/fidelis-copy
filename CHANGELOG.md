@@ -8,6 +8,7 @@
 - Tous les modes vers un serveur : Différentielle (taille et date), Synchroniser (suppression distante des fichiers retirés de la source), Déplacer, Simulation, arrêt d'urgence avec effacement, revérification depuis l'historique.
 - Vérification : empreinte SHA-256 calculée par le serveur en SFTP quand le compte peut exécuter des commandes, sinon fichier retéléchargé et recalculé. Envoi sous nom provisoire `.fidelis-tmp`, puis renommage. Reconnexion automatique sur coupure.
 - Ligne de commande : `--to "distant://NAS Synology/Photos"` et `fidelisc connexions`.
+- Correction importante (présente depuis la 1.0.0) : « + Fichiers », « + Dossier » et « Parcourir » pouvaient figer l'application sous Windows. La boîte « Ouvrir » tourne maintenant dans un thread à part, rattachée à la fenêtre principale. La compilation GitHub vérifie automatiquement sous Windows que l'interface reste active pendant chaque boîte.
 - Durées de moins de 10 secondes affichées au dixième (« 7,9 s » au lieu de « 8 s » ou « 0 s »).
 - Manuel : nouveau chapitre 8 « Copier vers un NAS, un cloud ou un serveur », exemple pas à pas Synology, réglages kDrive et Nextcloud, dépannage.
 
