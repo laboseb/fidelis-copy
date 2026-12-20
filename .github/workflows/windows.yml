@@ -36,8 +36,8 @@ jobs:
           $t = Join-Path $env:RUNNER_TEMP 'essai'
           $d = "$t\source"
           1..6 | ForEach-Object { $d = "$d\dossier_avec_un_nom_assez_long_pour_depasser_la_limite_$_" }
-          New-Item -ItemType Directory -Path "\\?\$d" -Force | Out-Null
-          Set-Content -Path "\\?\$d\fichier_profond.txt" -Value 'contenu de test'
+          [IO.Directory]::CreateDirectory("\\?\$d") | Out-Null
+          [IO.File]::WriteAllText("\\?\$d\fichier_profond.txt", 'contenu de test')
           fsutil file createnew "$t\source\gros_fichier.bin" 104857600 | Out-Null
           Write-Host "Longueur du chemin le plus long : $(("$d\fichier_profond.txt").Length)"
           dist\fidelisc.exe copy "$t\source" --to "$t\destination" --name "Essai CI" --mode all --hash sha256
