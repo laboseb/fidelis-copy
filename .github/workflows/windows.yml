@@ -49,12 +49,19 @@ jobs:
       - name: Inno Setup 7 (même version que sur le poste de l'auteur)
         shell: pwsh
         run: |
-          Invoke-WebRequest -Uri 'https://jrsoftware.org/download.php/is.exe' -OutFile "$env:RUNNER_TEMP\is.exe"
+          $page = (Invoke-WebRequest -Uri 'https://jrsoftware.org/isdl.php' -UseBasicParsing).Content
+          $links = [regex]::Matches($page, 'href="([^"]+\.exe[^"]*)"') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique
+          Write-Host "Liens .exe trouvés :"; $links | ForEach-Object { Write-Host "  $_" }
+          $url = $links | Where-Object { $_ -match '(innosetup-7|is7|is\.exe)' } | Select-Object -First 1
+          if (-not $url) { throw "lien de téléchargement Inno Setup 7 introuvable" }
+          if ($url -notmatch '^https?://') { $url = [Uri]::new([Uri]'https://jrsoftware.org/', $url).AbsoluteUri }
+          Write-Host "Téléchargement : $url"
+          Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\is.exe" -UseBasicParsing
           $dir = "$env:RUNNER_TEMP\InnoSetup7"
           Start-Process -FilePath "$env:RUNNER_TEMP\is.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/CURRENTUSER',"/DIR=$dir" -Wait
           $iscc = Join-Path $dir 'ISCC.exe'
           if (-not (Test-Path $iscc)) { throw "ISCC.exe introuvable dans $dir" }
-          & $iscc /? 2>&1 | Select-Object -First 2
+          Get-Item $iscc | Select-Object -ExpandProperty VersionInfo | Format-List ProductVersion
           & $iscc installer\FidelisCopy.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC en échec" }
 
