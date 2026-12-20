@@ -46,13 +46,16 @@ jobs:
           dist\fidelisc.exe verify $run.FullName
           if ($LASTEXITCODE -ne 0) { throw "revérification en échec ($LASTEXITCODE)" }
 
-      - name: Inno Setup
+      - name: Inno Setup 7 (même version que sur le poste de l'auteur)
         shell: pwsh
         run: |
-          choco install innosetup -y --no-progress
-          $iscc = Get-ChildItem 'C:\Program Files*\Inno Setup*\ISCC.exe' | Sort-Object FullName -Descending | Select-Object -First 1
-          Write-Host "ISCC : $($iscc.FullName)"
-          & $iscc.FullName installer\FidelisCopy.iss
+          Invoke-WebRequest -Uri 'https://jrsoftware.org/download.php/is.exe' -OutFile "$env:RUNNER_TEMP\is.exe"
+          $dir = "$env:RUNNER_TEMP\InnoSetup7"
+          Start-Process -FilePath "$env:RUNNER_TEMP\is.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/CURRENTUSER',"/DIR=$dir" -Wait
+          $iscc = Join-Path $dir 'ISCC.exe'
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe introuvable dans $dir" }
+          & $iscc /? 2>&1 | Select-Object -First 2
+          & $iscc installer\FidelisCopy.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC en échec" }
 
       - name: Empreintes SHA-256
