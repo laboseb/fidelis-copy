@@ -90,8 +90,9 @@ jobs:
           gh release view "v$v" --repo $env:GITHUB_REPOSITORY *> $null
           $exists = ($LASTEXITCODE -eq 0)
           "tag=v$v" >> $env:GITHUB_OUTPUT
-          "publish=$((-not $exists) -and ('${{ github.ref }}' -eq 'refs/heads/main')).ToString().ToLower()" >> $env:GITHUB_OUTPUT
-          Write-Host "Version v$v, release existante : $exists"
+          $publish = if ((-not $exists) -and ('${{ github.ref }}' -eq 'refs/heads/main')) { 'true' } else { 'false' }
+          "publish=$publish" >> $env:GITHUB_OUTPUT
+          Write-Host "Version v$v, release existante : $exists, publication : $publish"
           exit 0
 
       # Une Release est publiée automatiquement pour chaque nouvelle version de Cargo.toml.
