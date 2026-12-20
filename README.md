@@ -1,4 +1,13 @@
-# Fidelis Copy
+<p align="center"><img src="docs/manuel/img/logo.png" width="96" alt="Fidelis Copy"></p>
+
+<h1 align="center">Fidelis Copy</h1>
+
+<p align="center"><b>La copie de fichiers qui prouve qu'elle est fidèle.</b><br>
+Rapide, multi-thread, vérifiée fichier par fichier, pour Windows 10, 11 et Server.</p>
+
+<p align="center"><a href="https://github.com/laboseb/fidelis-copy/releases/latest"><b>Télécharger l'installeur</b></a> · <a href="dist/Manuel-Fidelis-Copy.pdf">Manuel PDF (français)</a> · Licence GNU GPL v3</p>
+
+![Fidelis Copy pendant une copie : barre verte de copie et barre orange de vérification en parallèle](docs/manuel/img/m_run.png)
 
 Copie de fichiers **rapide, multi-thread et vérifiée** pour Windows 10, Windows 11 et Windows Server.
 Chaque fichier copié est relu sur la destination (sans le cache Windows) et son empreinte
@@ -6,6 +15,12 @@ Chaque fichier copié est relu sur la destination (sans le cache Windows) et son
 HTML/CSV, manifeste standard et archive `.zip` scellée.
 
 © S.BAILLEUL - ver 1.0.0 - Dec. 2026
+
+| Copie terminée et prouvée fidèle | Thème clair |
+|---|---|
+| ![Copie fidèle](docs/manuel/img/m_done.png) | ![Thème clair](docs/manuel/img/m_light.png) |
+| **Arrêt d'urgence**, avec effacement possible de la copie partielle | **Planification** réglée depuis l'application |
+| ![Arrêt d'urgence](docs/manuel/img/m_stop.png) | ![Planification](docs/manuel/img/m_sched.png) |
 
 ## Fonctions
 

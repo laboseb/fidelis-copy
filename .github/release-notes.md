@@ -1,3 +1,5 @@
+![Fidelis Copy](https://raw.githubusercontent.com/laboseb/fidelis-copy/main/docs/manuel/img/m_done.png)
+
 Première version publique de **Fidelis Copy**, copieur de fichiers rapide et vérifié pour Windows 10, 11 et Server.
 
 - Copie multi-thread, chemins de plus de 260 caractères.
