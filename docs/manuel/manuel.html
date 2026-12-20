@@ -12,7 +12,7 @@
 @page {
   size: A4;
   margin: 20mm 18mm 20mm 18mm;
-  @bottom-left { content: "© S.BAILLEUL - ver 1.0.0 - Dec. 2026"; font-family: Inter; font-size: 8pt; color: #4C5875; }
+  @bottom-left { content: "© S.BAILLEUL - ver 1.1.0 - Dec. 2026"; font-family: Inter; font-size: 8pt; color: #4C5875; }
   @bottom-right { content: "Fidelis Copy · page " counter(page); font-family: Inter; font-size: 8pt; color: #4C5875; }
 }
 @page cover { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
@@ -92,7 +92,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <div class="desc">La copie de fichiers rapide, multi-thread et vérifiée octet par octet. Chaque fichier est relu sur la destination et son empreinte SHA est comparée à l'original, avec un journal complet et une archive scellée comme preuve.</div>
   </div>
   <div class="shot"><img src="img/m_done.png" alt="Fenêtre principale de Fidelis Copy après une copie fidèle"></div>
-  <div class="foot"><span>© S.BAILLEUL - ver 1.0.0 - Dec. 2026</span><span>Windows 10 · Windows 11 · Windows Server</span></div>
+  <div class="foot"><span>© S.BAILLEUL - ver 1.1.0 - Dec. 2026</span><span>Windows 10 · Windows 11 · Windows Server</span></div>
 </section>
 
 <!-- ───────── Sommaire ───────── -->
@@ -107,10 +107,11 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <div><span>5</span><span>Les réglages expliqués simplement</span></div>
     <div><span>6</span><span>Journal, rapport et archive scellée</span></div>
     <div><span>7</span><span>Tâches enregistrées et planification</span></div>
-    <div><span>8</span><span>Ligne de commande et serveurs</span></div>
-    <div><span>9</span><span>Déploiement en entreprise par stratégie de groupe (GPO)</span></div>
-    <div><span>10</span><span>Questions fréquentes et dépannage</span></div>
-    <div><span>11</span><span>Caractéristiques techniques</span></div>
+    <div><span>8</span><span>Copier vers un NAS, un cloud ou un serveur (SFTP, WebDAV, FTP)</span></div>
+    <div><span>9</span><span>Ligne de commande et serveurs</span></div>
+    <div><span>10</span><span>Déploiement en entreprise par stratégie de groupe (GPO)</span></div>
+    <div><span>11</span><span>Questions fréquentes et dépannage</span></div>
+    <div><span>12</span><span>Caractéristiques techniques</span></div>
   </div>
   <div class="tip" style="margin-top:8mm"><b>Aide intégrée.</b> L'essentiel de ce manuel est aussi disponible dans le logiciel, page <span class="ui">Aide</span> de la barre latérale.</div>
 </section>
@@ -146,6 +147,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <tr><td>Savoir combien de temps a pris la copie</td><td class="n">Non</td><td class="y">Durée affichée et inscrite au rapport</td></tr>
     <tr><td>Rejouer et planifier la même copie</td><td class="n">Non</td><td class="y">Tâches enregistrées, Planificateur Windows</td></tr>
     <tr><td>Doser l'effort du processeur</td><td class="n">Non</td><td class="y">Discret, Équilibré, Maximal</td></tr>
+    <tr><td>Copier vers un NAS ou un cloud (SFTP, WebDAV, FTP) avec vérification</td><td class="n">Non (lecteur réseau sans vérification)</td><td class="y">Oui, mot de passe protégé par Windows</td></tr>
     <tr><td>Limiter le débit réseau</td><td class="n">Non</td><td class="y">Oui, en Mo/s</td></tr>
     <tr><td>Paramètres imposés par l'administrateur</td><td class="n">Non</td><td class="y">Stratégies de groupe (ADMX)</td></tr>
   </table>
@@ -168,7 +170,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   <div class="kicker">Chapitre 2</div>
   <h1><span class="num">2</span>Installer Fidelis Copy</h1>
   <ol class="steps">
-    <li>Double-cliquez sur <b>FidelisCopy-1.0.0-setup.exe</b>.</li>
+    <li>Double-cliquez sur <b>FidelisCopy-1.1.0-setup.exe</b>.</li>
     <li>Choisissez <span class="ui">Installer pour tous les utilisateurs</span> (droits administrateur) ou <span class="ui">pour moi uniquement</span> (aucun droit particulier).</li>
     <li>Acceptez la licence (GNU GPL v3), puis gardez les options proposées :
       <br>• <b>Intégrer à l'Explorateur Windows</b> : ajoute « Coller avec Fidelis Copy » au clic droit et Fidelis Copy au menu <i>Envoyer vers</i>.
@@ -421,10 +423,71 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   <figure><img src="img/m_help.png" alt="Page Aide"><figcaption>La page Aide reprend les explications essentielles, sans quitter le logiciel.</figcaption></figure>
 </section>
 
-<!-- ───────── 8. CLI ───────── -->
+<!-- ───────── 8. Serveurs distants ───────── -->
 <section class="chapter">
   <div class="kicker">Chapitre 8</div>
-  <h1><span class="num">8</span>Ligne de commande et serveurs</h1>
+  <h1><span class="num">8</span>Copier vers un NAS, un cloud ou un serveur</h1>
+  <p class="lead">Fidelis Copy peut envoyer une copie directement sur un NAS Synology, sur Infomaniak kDrive, sur un hébergement Nextcloud ou sur tout serveur SFTP, WebDAV ou FTP, sans lecteur réseau et sans logiciel supplémentaire. La vérification reste la même : chaque fichier est relu sur le serveur et son empreinte est comparée à l'original.</p>
+
+  <h2>Quel protocole choisir ?</h2>
+  <table>
+    <tr><th style="width:22%">Protocole</th><th style="width:20%">Sécurité</th><th>Pour quoi ?</th></tr>
+    <tr><td><b>SFTP</b> (conseillé)</td><td class="y">Chiffré (SSH)</td><td>NAS Synology ou QNAP, serveur Linux, hébergement web. Le plus rapide à vérifier : quand le serveur le permet, il calcule lui-même l'empreinte SHA-256 du fichier reçu.</td></tr>
+    <tr><td><b>WebDAV</b></td><td class="y">Chiffré (HTTPS)</td><td>Infomaniak kDrive, Nextcloud, Synology (paquet « WebDAV Server »). Passe partout, y compris derrière un pare-feu d'entreprise.</td></tr>
+    <tr><td><b>FTPS</b></td><td class="y">Chiffré (TLS)</td><td>Hébergeurs et serveurs FTP modernes.</td></tr>
+    <tr><td><b>FTP</b></td><td class="n">Non chiffré</td><td>Anciens équipements uniquement, sur un réseau local de confiance. Le mot de passe et les fichiers circulent en clair : l'application l'affiche en rouge.</td></tr>
+  </table>
+
+  <h2>Étape 1 · Créer la connexion (une seule fois)</h2>
+  <ol class="steps">
+    <li>Ouvrez <span class="ui">Paramètres</span>, puis cliquez sur <span class="ui">Ajouter une connexion</span>.</li>
+    <li>Donnez-lui un nom parlant, par exemple <i>NAS Synology</i>. C'est ce nom que vous choisirez ensuite comme destination.</li>
+    <li>Choisissez le type (SFTP, WebDAV, FTPS ou FTP) et indiquez l'adresse du serveur, le port (rempli automatiquement), l'utilisateur et le mot de passe.</li>
+    <li>Facultatif : un <b>dossier de base</b>. Tout ce que vous copierez ira dans ce dossier, et le sélecteur ne montrera que son contenu (par exemple <code>/volume1/Sauvegardes</code> sur un Synology).</li>
+    <li>Cliquez sur <span class="ui">Tester</span>. À la première connexion, Fidelis Copy affiche l'<b>empreinte du serveur</b>. Si c'est bien votre serveur, cliquez sur <span class="ui">Faire confiance à ce serveur</span>.</li>
+    <li>Quand le message vert « Connexion réussie » apparaît, cliquez sur <span class="ui">Enregistrer</span>.</li>
+  </ol>
+  <figure class="f78"><img src="img/m_conn_trust.png" alt="Nouvelle connexion SFTP"><figcaption>Première connexion à un NAS en SFTP : Fidelis Copy montre l'empreinte de la clé du serveur et demande s'il faut lui faire confiance. Elle est ensuite mémorisée : si un autre appareil se fait passer pour votre NAS, la connexion est refusée.</figcaption></figure>
+  <figure class="f78"><img src="img/m_conn_list.png" alt="Liste des connexions"><figcaption>Les connexions enregistrées, dans Paramètres. <span class="ui">Modifier</span> permet de changer le mot de passe ou de retester ; <span class="ui">Supprimer</span> efface la connexion et son mot de passe, sans toucher aux fichiers du serveur.</figcaption></figure>
+
+  <h2>Où est rangé le mot de passe ?</h2>
+  <p>Jamais dans les fichiers de Fidelis Copy, ni dans les journaux, ni dans les rapports. Il est confié au <b>Gestionnaire d'identification de Windows</b> (Panneau de configuration › Gestionnaire d'identification › Informations d'identification Windows, entrée « Fidelis Copy/<i>nom de la connexion</i> »), qui le chiffre pour votre compte Windows. Un autre utilisateur du PC ne peut pas le lire. Une copie planifiée le retrouve elle aussi, puisqu'elle s'exécute avec votre compte.</p>
+  <div class="note"><b>Certificat auto-signé.</b> Beaucoup de NAS utilisent un certificat HTTPS qu'ils ont fabriqué eux-mêmes. Fidelis Copy le signale (« CERTIFICAT NON RECONNU ») et propose de lui faire confiance : il retient alors l'empreinte exacte de ce certificat, et uniquement celle-là. Avec un certificat officiel (kDrive, Nextcloud hébergé, Let's Encrypt), rien n'est demandé.</div>
+
+  <h2>Étape 2 · Choisir le serveur comme destination</h2>
+  <ol class="steps">
+    <li>Dans <span class="ui">Nouvelle copie</span>, ajoutez vos sources comme d'habitude.</li>
+    <li>À côté de <span class="ui">Destination</span>, cliquez sur <span class="ui">Serveur…</span> (et non plus <span class="ui">Parcourir</span>).</li>
+    <li>Choisissez la connexion, puis naviguez dans les dossiers du serveur. <span class="ui">↑</span> remonte d'un niveau, <span class="ui">Créer</span> crée le dossier saisi.</li>
+    <li>Cliquez sur <span class="ui">Choisir ce dossier</span>. La destination s'écrit sous la forme <code>distant://NAS Synology/Atelier</code>.</li>
+    <li>Lancez la copie. Tous les modes fonctionnent : Différentielle, Synchroniser (les fichiers retirés de la source sont aussi supprimés du serveur, après confirmation), Déplacer, Simulation et Arrêt d'urgence avec effacement.</li>
+  </ol>
+  <figure class="f78"><img src="img/m_pick.png" alt="Choix du dossier sur le serveur"><figcaption>Le sélecteur de dossier sur le serveur.</figcaption></figure>
+  <figure class="f78"><img src="img/m_remote_done.png" alt="Copie vers le NAS terminée"><figcaption>Une copie de 1,7 Go vers le NAS, relue et vérifiée : « Copie fidèle ✓ ». Le journal indique, pour chaque fichier, l'empreinte et le chemin <code>distant://…</code> sur le serveur.</figcaption></figure>
+
+  <h2>Exemple 7 · Une sauvegarde chaque soir sur le NAS Synology</h2>
+  <ol class="steps">
+    <li>Sur le NAS (DSM) : <span class="ui">Panneau de configuration › Terminal &amp; SNMP</span>, cochez <b>Activer le service SSH</b> ; puis <span class="ui">Services de fichiers › FTP</span>, cochez <b>Activer le service SFTP</b>. Créez un dossier partagé <i>Sauvegardes</i> et un compte qui y a accès en écriture.</li>
+    <li>Dans Fidelis Copy : créez la connexion SFTP vers l'adresse du NAS (ex. <code>192.168.1.20</code>), dossier de base <code>/Sauvegardes</code>.</li>
+    <li>Choisissez vos dossiers, cliquez sur <span class="ui">Serveur…</span>, choisissez le NAS, puis le mode <span class="ui">Différentielle</span>.</li>
+    <li>Cliquez sur <span class="ui">Enregistrer la tâche</span>, puis dans <span class="ui">Tâches enregistrées</span>, sur <span class="ui">Planifier…</span> : chaque jour à 20:00, avec rattrapage.</li>
+  </ol>
+  <div class="tip"><b>Infomaniak kDrive :</b> type WebDAV, serveur <code>&lt;numéro du kDrive&gt;.connect.kdrive.infomaniak.com</code> (le numéro figure dans l'adresse de votre kDrive sur le web), port 443, votre adresse e-mail Infomaniak comme utilisateur. Si la double authentification est activée, créez un <b>mot de passe d'application</b> dans votre compte Infomaniak et utilisez-le ici. <b>Nextcloud :</b> chemin WebDAV de base <code>/remote.php/dav/files/&lt;utilisateur&gt;</code>.</div>
+
+  <h2>Comment la fidélité est vérifiée sur un serveur</h2>
+  <ul>
+    <li>Chaque fichier est envoyé sous un nom provisoire (<code>.fidelis-tmp</code>), vérifié, puis renommé : jamais de fichier tronqué sous son vrai nom.</li>
+    <li><b>SFTP</b> : si le compte a aussi le droit d'exécuter des commandes SSH (sur un Synology, c'est le cas des comptes du groupe administrateurs quand SSH est activé), le serveur calcule lui-même l'empreinte SHA-256 du fichier reçu, sans renvoyer les données. Sinon, et pour WebDAV et FTP, Fidelis Copy <b>retélécharge</b> le fichier et recalcule son empreinte : c'est plus long, mais c'est une vraie preuve.</li>
+    <li>La revérification depuis l'historique fonctionne aussi pour les copies sur serveur.</li>
+    <li>Une coupure réseau est réessayée automatiquement avec une nouvelle connexion ; six fichiers au plus sont envoyés en même temps, pour ne pas saturer le serveur.</li>
+  </ul>
+  <div class="note"><b>Ligne de commande :</b> <code>fidelisc copy "D:\Photos" --to "distant://NAS Synology/Photos" --mode diff</code>. <code>fidelisc connexions</code> liste les connexions enregistrées. La connexion elle-même se crée dans l'application.</div>
+</section>
+
+<!-- ───────── 9. CLI ───────── -->
+<section class="chapter">
+  <div class="kicker">Chapitre 9</div>
+  <h1><span class="num">9</span>Ligne de commande et serveurs</h1>
   <p><code>fidelisc.exe</code> offre le même moteur sans interface, pour Windows Server, les scripts et les outils de supervision.</p>
 <pre>fidelisc copy &lt;source&gt;... --to &lt;destination&gt; [options]
 fidelisc run "Nom de tâche enregistrée" [--dry-run]
@@ -451,18 +514,18 @@ fidelisc run "Sauvegarde Projets"</pre>
   </table>
 </section>
 
-<!-- ───────── 9. GPO ───────── -->
+<!-- ───────── 10. GPO ───────── -->
 <section class="chapter">
-  <div class="kicker">Chapitre 9</div>
-  <h1><span class="num">9</span>Déploiement en entreprise par stratégie de groupe</h1>
+  <div class="kicker">Chapitre 10</div>
+  <h1><span class="num">10</span>Déploiement en entreprise par stratégie de groupe</h1>
   <p class="lead">Cette partie s'adresse à l'administrateur du domaine Active Directory.</p>
   <h2>Installation silencieuse</h2>
-<pre>FidelisCopy-1.0.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS /TASKS="explorer,addpath" /LOG="C:\Windows\Temp\FidelisCopy-install.log"</pre>
+<pre>FidelisCopy-1.1.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS /TASKS="explorer,addpath" /LOG="C:\Windows\Temp\FidelisCopy-install.log"</pre>
   <p><code>/TASKS</code> choisit les options : <code>explorer</code> (intégration à l'Explorateur), <code>addpath</code> (fidelisc dans le PATH), <code>desktopicon</code> (icône sur le Bureau). Désinstallation silencieuse : <code>"C:\Program Files\Fidelis Copy\unins000.exe" /VERYSILENT</code>.</p>
   <h2>Déployer sur les postes</h2>
   <p>L'installeur produit par Inno Setup est un .exe et non un .msi : on le déploie par <b>script de démarrage ordinateur</b>, ce qui fonctionne avec toutes les versions de Windows Server.</p>
   <ol class="steps">
-    <li>Copiez <code>FidelisCopy-1.0.0-setup.exe</code> et <code>Installer-FidelisCopy.cmd</code> (dossier <i>Deploiement</i> de l'installation) dans un partage accessible en lecture aux <i>Ordinateurs du domaine</i>, par exemple <code>\\domaine\NETLOGON\FidelisCopy\</code>.</li>
+    <li>Copiez <code>FidelisCopy-1.1.0-setup.exe</code> et <code>Installer-FidelisCopy.cmd</code> (dossier <i>Deploiement</i> de l'installation) dans un partage accessible en lecture aux <i>Ordinateurs du domaine</i>, par exemple <code>\\domaine\NETLOGON\FidelisCopy\</code>.</li>
     <li>Dans la console Gestion des stratégies de groupe, créez une GPO liée à l'unité d'organisation des postes.</li>
     <li>Configuration ordinateur › Stratégies › Paramètres Windows › Scripts › <span class="ui">Démarrage</span> › Ajouter › <code>\\domaine\NETLOGON\FidelisCopy\Installer-FidelisCopy.cmd</code>.</li>
     <li>Au démarrage suivant, le script installe Fidelis Copy s'il est absent ou dans une autre version, puis ne fait plus rien. Journal : <code>C:\Windows\Temp\FidelisCopy-install.log</code>.</li>
@@ -489,10 +552,10 @@ fidelisc run "Sauvegarde Projets"</pre>
   <p>Les valeurs sont écrites sous <code>HKLM</code> (ou <code>HKCU</code>) <code>\Software\Policies\FidelisCopy</code>, la valeur ordinateur l'emportant. Dans le logiciel, les réglages imposés sont grisés et un bandeau orange indique « Réglages imposés par votre administrateur ». Ils s'appliquent aussi à <code>fidelisc.exe</code> et aux tâches planifiées.</p>
 </section>
 
-<!-- ───────── 10. FAQ ───────── -->
+<!-- ───────── 11. FAQ ───────── -->
 <section class="chapter">
-  <div class="kicker">Chapitre 10</div>
-  <h1><span class="num">10</span>Questions fréquentes et dépannage</h1>
+  <div class="kicker">Chapitre 11</div>
+  <h1><span class="num">11</span>Questions fréquentes et dépannage</h1>
   <h3>Un fichier est « utilisé par un autre processus ».</h3>
   <p>Fidelis Copy réessaie 3 fois avec un délai croissant. S'il reste verrouillé, il est signalé en erreur et la copie continue. Fermez le programme qui l'utilise (Outlook pour un .pst, par exemple) et relancez la tâche en mode Différentielle : seuls les fichiers manquants seront copiés.</p>
   <h3>La copie a été interrompue (coupure, réseau, arrêt du PC).</h3>
@@ -507,16 +570,23 @@ fidelisc run "Sauvegarde Projets"</pre>
   <p>Fidelis Copy refuse de lancer une copie qui ne finirait jamais (copier <code>D:\Projets</code> dans <code>D:\Projets\Sauvegarde</code>).</p>
   <h3>Des options sont grisées.</h3>
   <p>Votre administrateur les a imposées par stratégie de groupe (bandeau orange en haut de l'écran).</p>
+  <h3>Serveur : « EMPREINTE SSH DIFFÉRENTE ».</h3>
+  <p>La clé du serveur n'est plus celle mémorisée lors de la première connexion. Cela arrive après une réinstallation du NAS ; mais cela peut aussi signaler un appareil qui se fait passer pour lui. Vérifiez avec la personne qui gère le serveur, puis, si tout est normal, ouvrez la connexion (<span class="ui">Modifier</span>), cliquez sur <span class="ui">Tester</span> et acceptez la nouvelle empreinte.</p>
+  <h3>Serveur : « permission denied » ou « 403 ».</h3>
+  <p>Le compte n'a pas le droit d'écrire dans ce dossier. Sur un Synology, donnez-lui l'accès en lecture/écriture au dossier partagé (DSM › Panneau de configuration › Dossier partagé › Modifier › Permissions), ou choisissez un dossier de votre espace.</p>
+  <h3>Serveur : la copie est plus lente qu'en local.</h3>
+  <p>C'est le réseau qui fixe la vitesse : environ 110 Mo/s au mieux sur un réseau à 1 Gbit/s, beaucoup moins vers un cloud par Internet. En WebDAV et FTP, la vérification retélécharge chaque fichier, ce qui double le temps total : c'est le prix d'une vraie preuve.</p>
   <h3>Où sont mes journaux ?</h3>
   <p>Dans <code>%LOCALAPPDATA%\FidelisCopy\runs</code>, un dossier par exécution, et dans les archives .zip. Le chemin du journal s'affiche en bas de l'écran après chaque copie.</p>
 </section>
 
-<!-- ───────── 11. Technique ───────── -->
+<!-- ───────── 12. Technique ───────── -->
 <section class="chapter">
-  <div class="kicker">Chapitre 11</div>
-  <h1><span class="num">11</span>Caractéristiques techniques</h1>
+  <div class="kicker">Chapitre 12</div>
+  <h1><span class="num">12</span>Caractéristiques techniques</h1>
   <table>
     <tr><td style="width:38%"><b>Systèmes</b></td><td>Windows 10, Windows 11, Windows Server 2016 et suivants, 64 bits (x64).</td></tr>
+    <tr><td><b>Destinations distantes</b></td><td>SFTP (SSH, libssh2), WebDAV sur HTTPS, FTPS (TLS explicite), FTP. TLS par rustls, autorités de Windows et de Mozilla, ou empreinte SHA-256 épinglée. Mots de passe dans le Gestionnaire d'identification de Windows.</td></tr>
     <tr><td><b>Moteur</b></td><td>Rust, exécutable natif sans runtime. Interface Slint, rendu logiciel (fonctionne aussi en Bureau à distance et sans carte graphique).</td></tr>
     <tr><td><b>Parallélisme</b></td><td>Jusqu'à 48 threads ; automatique selon les cœurs logiques, le niveau processeur et le type de disque (détection SSD / disque dur / réseau).</td></tr>
     <tr><td><b>Entrées-sorties</b></td><td>Tampons alignés de 4 Mo ; lecture et écriture simultanées au-delà de 8 Mo ; pré-allocation de la destination ; relecture de vérification sans cache (FILE_FLAG_NO_BUFFERING) ; FlushFileBuffers optionnel.</td></tr>

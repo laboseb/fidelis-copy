@@ -5,13 +5,14 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-pub const USAGE: &str = "Fidelis Copy 1.0.0 - copie de fichiers rapide et vérifiée
+pub const USAGE: &str = "Fidelis Copy 1.1.0 - copie de fichiers rapide et vérifiée
 
 UTILISATION
   fidelisc copy <source>... --to <destination> [options]
   fidelisc run \"<nom de tâche enregistrée>\" [--dry-run]
   fidelisc list                      Liste les tâches enregistrées
   fidelisc history                   Liste les 20 dernières exécutions
+  fidelisc connexions                Liste les connexions aux serveurs (NAS, SFTP, WebDAV, FTP)
   fidelisc verify <dossier d'exécution>   Revérifie une copie passée
   fidelisc help
 
@@ -37,6 +38,12 @@ CODES DE RETOUR
 EXEMPLES
   fidelisc copy \"D:\\Projets\" --to \"\\\\NAS\\Sauvegardes\" --name \"Projets\" --mode diff
   fidelisc run \"Sauvegarde Projets\"
+  fidelisc copy \"D:\\Photos\" --to \"distant://NAS Synology/Photos\" --mode sync
+
+DESTINATION SUR UN SERVEUR
+  --to \"distant://<connexion>/<dossier>\"  La connexion (adresse, compte, empreinte du
+  serveur) se crée dans l'application : Paramètres > Connexions. Le mot de passe reste
+  dans le Gestionnaire d'identification de Windows du compte qui lance la copie.
 ";
 
 pub fn main(args: Vec<String>) -> i32 {
@@ -49,9 +56,20 @@ pub fn main(args: Vec<String>) -> i32 {
             print!("{USAGE}");
             0
         }
+        "connexions" | "connections" => {
+            let all = crate::remote::load_all();
+            if all.is_empty() {
+                println!("Aucune connexion. Créez-en une dans l'application : Paramètres > Connexions.");
+            }
+            for c in all {
+                let pass = if crate::remote::secrets::get(&c.secret_key()).is_some() { "mot de passe enregistré" } else { "sans mot de passe enregistré" };
+                println!("{}  ·  {}  ·  {}", c.name, c.describe(), pass);
+            }
+            0
+        }
         "list" => {
             for t in settings::load_tasks() {
-                println!("{}  ·  {}  ·  {} source(s) → {}", t.name, t.mode.label(), t.sources.len(), t.dest.display());
+                println!("{}  ·  {}  ·  {} source(s) → {}", t.name, t.mode.label(), t.sources.len(), t.dest_display());
             }
             0
         }

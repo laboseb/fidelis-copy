@@ -2,7 +2,7 @@ name: Windows - compilation, tests et publication
 
 on:
   push:
-    branches: [main]
+    branches: [main, "dev/**"]
   workflow_dispatch:
 
 permissions:

@@ -49,7 +49,7 @@ impl From<io::Error> for CopyErr {
     }
 }
 
-fn short(h: &str) -> String {
+pub(super) fn short(h: &str) -> String {
     if h.len() > 16 {
         format!("{}…{}", &h[..8], &h[h.len() - 4..])
     } else {
@@ -89,7 +89,7 @@ impl Limiter {
     }
 }
 
-fn open_src(p: &Path) -> io::Result<File> {
+pub(super) fn open_src(p: &Path) -> io::Result<File> {
     let mut o = OpenOptions::new();
     o.read(true);
     #[cfg(windows)]
@@ -162,7 +162,7 @@ fn tmp_path(dst: &Path) -> PathBuf {
     dst.with_file_name(name)
 }
 
-fn file_name_of(p: &Path) -> String {
+pub(super) fn file_name_of(p: &Path) -> String {
     display(p)
 }
 
@@ -503,11 +503,8 @@ fn mirror_delete(spec: &TaskSpec, scan: &scan::ScanResult, records: &Mutex<Vec<F
     }
 }
 
-/// Exécute une tâche complète. `data_dir` reçoit le dossier de l'exécution (journal, rapports).
-pub fn run_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path, archive_dir: &Path) -> io::Result<RunSummary> {
-    let started = chrono::Local::now();
-    let t0 = Instant::now();
-    // Identifiant unique, même pour deux exécutions de la même tâche dans la même seconde.
+/// Dossier unique de l'exécution, même pour deux exécutions de la même tâche dans la même seconde.
+pub(super) fn new_run_dir(spec: &TaskSpec, started: &chrono::DateTime<chrono::Local>, data_dir: &Path) -> io::Result<(String, PathBuf)> {
     let base_id = format!("{}_{}", started.format("%Y-%m-%d_%H%M%S"), report::safe_name(&spec.name));
     let mut id = base_id.clone();
     let mut n = 2;
@@ -517,6 +514,18 @@ pub fn run_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path, archi
     }
     let run_dir = data_dir.join("runs").join(&id);
     std::fs::create_dir_all(&run_dir)?;
+    Ok((id, run_dir))
+}
+
+/// Exécute une tâche complète. `data_dir` reçoit le dossier de l'exécution (journal, rapports).
+pub fn run_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path, archive_dir: &Path) -> io::Result<RunSummary> {
+    if !spec.remote.is_empty() {
+        return super::remote_copy::run_remote_task(spec, progress, data_dir, archive_dir);
+    }
+    let started = chrono::Local::now();
+    let t0 = Instant::now();
+    // Identifiant unique, même pour deux exécutions de la même tâche dans la même seconde.
+    let (id, run_dir) = new_run_dir(spec, &started, data_dir)?;
     let log = RunLog::create(&run_dir.join("journal.log"))?;
     log.line(&format!("TÂCHE « {} »  mode={}  hachage={}{}", spec.name, spec.mode.label(), spec.algo.label(), if spec.dry_run { "  SIMULATION" } else { "" }));
     for s in &spec.sources {
@@ -750,7 +759,7 @@ fn rollback(records: &mut [FileRecord], new_dirs: &[PathBuf], log: &RunLog) -> u
     n
 }
 
-fn p_idle(p: &Progress, slot: usize) {
+pub(super) fn p_idle(p: &Progress, slot: usize) {
     p.set_slot(slot, "", "", 0.0);
 }
 
@@ -768,6 +777,7 @@ pub fn reverify(run_dir: &Path, progress: Arc<Progress>) -> io::Result<(u64, u64
     progress.total_bytes.store(todo.iter().map(|r| if r.hash.is_empty() { r.size * 2 } else { r.size }).sum(), Ordering::Relaxed);
     *progress.slots.lock().unwrap() = vec![Default::default(); 1];
     let mut buf = AlignedBuf::new(BUF);
+    let mut sessions = std::collections::BTreeMap::new();
     let (mut ok, mut bad, mut problems) = (0u64, 0u64, vec![]);
     let mut vs_source = 0u64;
     for r in todo {
@@ -789,8 +799,13 @@ pub fn reverify(run_dir: &Path, progress: Arc<Progress>) -> io::Result<(u64, u64
         } else {
             r.hash.clone()
         };
-        let p = fsutil::long_path(Path::new(&r.dst));
-        match hash_uncached(algo, &p, Some((&progress, 0)), &mut buf) {
+        let found = if r.dst.starts_with(crate::remote::SCHEME) {
+            progress.set_slot(0, &r.dst, "vérification", 0.0);
+            super::remote_copy::remote_hash(&mut sessions, &r.dst, algo, &progress).map_err(|e| CopyErr::Io(io::Error::other(e)))
+        } else {
+            hash_uncached(algo, &fsutil::long_path(Path::new(&r.dst)), Some((&progress, 0)), &mut buf)
+        };
+        match found {
             Ok(h) if h == expected => ok += 1,
             Ok(h) => {
                 bad += 1;

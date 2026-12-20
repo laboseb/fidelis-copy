@@ -2,6 +2,7 @@
 pub mod copy;
 pub mod fsutil;
 pub mod hash;
+pub mod remote_copy;
 pub mod report;
 pub mod scan;
 
@@ -107,6 +108,21 @@ pub struct TaskSpec {
     /// Plafond imposé par stratégie de groupe (0 = aucun).
     #[serde(default)]
     pub max_threads: usize,
+    /// Nom de la connexion distante (SFTP, WebDAV, FTPS, FTP). Vide = destination locale ou réseau Windows.
+    /// `dest` est alors le dossier sur le serveur, ex. /Sauvegardes/Projets.
+    #[serde(default)]
+    pub remote: String,
+}
+
+impl TaskSpec {
+    /// Destination lisible (journal, rapport, IHM).
+    pub fn dest_display(&self) -> String {
+        if self.remote.is_empty() {
+            fsutil::display(&self.dest)
+        } else {
+            crate::remote::display(&self.remote, &self.dest.to_string_lossy())
+        }
+    }
 }
 
 impl Default for TaskSpec {
@@ -130,6 +146,7 @@ impl Default for TaskSpec {
             archive: true,
             cpu: CpuLevel::Equilibre,
             max_threads: 0,
+            remote: String::new(),
         }
     }
 }
@@ -283,3 +300,5 @@ impl RunSummary {
 pub use copy::run_task;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_remote;

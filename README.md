@@ -14,13 +14,15 @@ Chaque fichier copié est relu sur la destination (sans le cache Windows) et son
 **SHA-256, SHA-512 ou BLAKE3** est comparée à celle de l'original. Journal complet, rapports
 HTML/CSV, manifeste standard et archive `.zip` scellée.
 
-© S.BAILLEUL - ver 1.0.0 - Dec. 2026
+© S.BAILLEUL - ver 1.1.0 - Dec. 2026
 
 | Copie terminée et prouvée fidèle | Thème clair |
 |---|---|
 | ![Copie fidèle](docs/manuel/img/m_done.png) | ![Thème clair](docs/manuel/img/m_light.png) |
 | **Arrêt d'urgence**, avec effacement possible de la copie partielle | **Planification** réglée depuis l'application |
 | ![Arrêt d'urgence](docs/manuel/img/m_stop.png) | ![Planification](docs/manuel/img/m_sched.png) |
+| **Nouveau en 1.1 : copie vers un NAS ou un cloud** (SFTP, WebDAV, FTPS, FTP) | **Connexions** : mot de passe dans le Gestionnaire d'identification Windows |
+| ![Copie vers le NAS](docs/manuel/img/m_remote_done.png) | ![Connexion SFTP](docs/manuel/img/m_conn_trust.png) |
 
 ## Fonctions
 
@@ -36,6 +38,7 @@ HTML/CSV, manifeste standard et archive `.zip` scellée.
 - Tâches nommées et enregistrées, planification réglée entièrement depuis Fidelis Copy (fréquence, heure, jours, activation, test, suppression) et exécutée par le Planificateur de tâches Windows, avec détection des écarts et rattrapage des exécutions manquées
 - Historique, revérification ultérieure, archive scellée (`SCEAU.txt`)
 - Interface bleu nuit / orange foncé, thème clair, aide intégrée
+- **Destinations distantes** (1.1) : NAS Synology/QNAP en SFTP, Infomaniak kDrive et Nextcloud en WebDAV (HTTPS), FTPS, FTP (avec avertissement). Vérification par empreinte calculée par le serveur (SFTP) ou fichier retéléchargé, envoi sous nom provisoire puis renommage, Synchroniser avec suppression distante, arrêt d'urgence avec effacement. Mots de passe dans le Gestionnaire d'identification Windows ; clé SSH et certificat auto-signé mémorisés à la première connexion
 - Intégration Explorateur : « Coller avec Fidelis Copy », « Envoyer vers »
 - Ligne de commande `fidelisc.exe` (codes de retour pour scripts et supervision)
 - Stratégies de groupe : modèles ADMX/ADML, installation silencieuse
@@ -47,6 +50,7 @@ HTML/CSV, manifeste standard et archive `.zip` scellée.
 | `src/engine/` | Moteur : analyse, copie, empreintes, vérification, rapports |
 | `src/gui/` | Application graphique (Slint) |
 | `src/cli.rs`, `src/bin/` | Ligne de commande `fidelisc` |
+| `src/remote/` | Destinations distantes : SFTP, WebDAV, FTP/FTPS, coffre des mots de passe, TLS |
 | `src/settings.rs` | Paramètres, tâches, historique, stratégies de groupe |
 | `ui/` | Interface Slint et polices |
 | `installer/` | Script Inno Setup 7.1 |
@@ -59,7 +63,7 @@ HTML/CSV, manifeste standard et archive `.zip` scellée.
 
 - `Tout-Compiler.cmd` : enchaîne les trois étapes ci-dessous et ouvre `dist\`.
 - `1-Compiler-EXE.cmd` : tests puis `fidelis.exe` et `fidelisc.exe` dans `dist\` (Rust requis : https://rustup.rs).
-- `2-Compiler-Setup.cmd` : `dist\FidelisCopy-1.0.0-setup.exe` avec Inno Setup 7.1 (ISCC.exe trouvé automatiquement).
+- `2-Compiler-Setup.cmd` : `dist\FidelisCopy-1.1.0-setup.exe` avec Inno Setup 7.1 (ISCC.exe trouvé automatiquement).
 - `3-Generer-Manuel-PDF.cmd` : régénère le manuel PDF avec Microsoft Edge.
 
 ## Compiler (détail)

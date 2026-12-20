@@ -33,6 +33,7 @@ export struct TaskRow { name: string, detail: string, sched-state: int, sched-te
 export struct HistRow { name: string, date: string, files: string, volume: string, duration: string, algo: string, result: string, ok: bool }
 export struct LogLine { text: string, kind: int }
 export struct HelpSection { title: string, body: string }
+export struct ConnRow { name: string, detail: string, warn: bool }
 
 component Icon inherits Path {
     in property <color> c: Theme.tx;
@@ -372,6 +373,47 @@ export component AppWindow inherits Window {
     callback paste-clipboard();
     callback remove-source(int);
     callback browse-dest();
+    // Connexions distantes (SFTP, WebDAV, FTPS, FTP)
+    in property <[ConnRow]> conns;
+    in-out property <bool> conn-open;
+    in-out property <string> ce-original;
+    in-out property <string> ce-name;
+    in-out property <int> ce-kind;
+    in-out property <string> ce-host;
+    in-out property <string> ce-port;
+    in-out property <string> ce-user;
+    in-out property <string> ce-pass;
+    in-out property <bool> ce-has-pass;
+    in-out property <string> ce-base;
+    in-out property <string> ce-key;
+    in-out property <bool> ce-http;
+    in-out property <string> ce-status;
+    in-out property <int> ce-status-kind;
+    in-out property <string> ce-trust-fp;
+    in-out property <bool> ce-busy;
+    callback conn-new();
+    callback conn-edit(string);
+    callback conn-delete(string);
+    callback conn-test();
+    callback conn-trust();
+    callback conn-save();
+    callback conn-close();
+    // Choix d'un dossier sur un serveur
+    in-out property <bool> pick-open;
+    in property <[string]> pick-conns;
+    in-out property <int> pick-conn: -1;
+    in-out property <string> pick-path: "/";
+    in property <[string]> pick-dirs;
+    in property <string> pick-status;
+    in property <bool> pick-busy;
+    callback browse-remote();
+    callback pick-select(int);
+    callback pick-enter(string);
+    callback pick-up();
+    callback pick-go();
+    callback pick-mkdir();
+    callback pick-ok();
+    callback go-connections();
     callback start();
     callback pause-resume();
     callback cancel();
@@ -560,8 +602,9 @@ export component AppWindow inherits Window {
                                     label: "DESTINATION";
                                     HorizontalLayout {
                                         spacing: 10px;
-                                        LineEdit { text <=> root.dest; placeholder-text: "Dossier de destination (local, réseau \\\\serveur\\partage…)"; horizontal-stretch: 1; enabled: !root.running; }
+                                        LineEdit { text <=> root.dest; placeholder-text: "Dossier de destination (local, réseau \\\\serveur\\partage, ou serveur distant)"; horizontal-stretch: 1; enabled: !root.running; }
                                         Btn { tip: "Choisir le dossier où les fichiers seront copiés : disque, clé USB ou partage réseau."; text: "Parcourir"; enabled: !root.running; clicked => { root.browse-dest(); } }
+                                        Btn { tip: "Envoyer la copie vers un serveur : NAS Synology, Infomaniak kDrive, serveur SFTP, WebDAV ou FTP. Les connexions se créent dans Paramètres."; text: "Serveur…"; enabled: !root.running; clicked => { root.browse-remote(); } }
                                     }
                                 }
                             }
@@ -966,6 +1009,40 @@ export component AppWindow inherits Window {
                         HorizontalLayout { alignment: LayoutAlignment.start; Btn { tip: "Utiliser ces réglages pour toutes les nouvelles copies."; text: "Enregistrer comme valeurs par défaut"; primary: true; clicked => { root.save-defaults(); } } }
                     }
                 }
+                Card {
+                    VerticalLayout {
+                        padding: 20px;
+                        spacing: 10px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Lbl { text: "CONNEXIONS AUX SERVEURS (NAS, CLOUD, SFTP, FTP)"; vertical-alignment: center; horizontal-stretch: 1; }
+                            Btn { tip: "Ajouter un NAS Synology, un kDrive Infomaniak, un serveur SFTP, WebDAV ou FTP."; text: "Ajouter une connexion"; primary: true; clicked => { root.conn-new(); } }
+                        }
+                        Text {
+                            text: "Les mots de passe sont rangés dans le Gestionnaire d'identification de Windows, jamais dans les fichiers de Fidelis Copy, les journaux ou les rapports.";
+                            color: Theme.mu; font-size: 12px; wrap: word-wrap;
+                        }
+                        if root.conns.length == 0: Text { text: "Aucune connexion pour l'instant."; color: Theme.mu; font-size: 13px; }
+                        for c in root.conns: Rectangle {
+                            height: 52px;
+                            border-radius: 10px;
+                            background: Theme.pn2;
+                            HorizontalLayout {
+                                padding-left: 14px;
+                                padding-right: 8px;
+                                spacing: 8px;
+                                VerticalLayout {
+                                    alignment: LayoutAlignment.center;
+                                    horizontal-stretch: 1;
+                                    Text { text: c.name; font-size: 14px; font-weight: 600; color: Theme.tx; overflow: elide; }
+                                    Text { text: c.detail; font-size: 11.5px; color: c.warn ? #E5484D : Theme.mu; overflow: elide; }
+                                }
+                                VerticalLayout { alignment: LayoutAlignment.center; Btn { tip: "Modifier ou tester cette connexion."; text: "Modifier"; clicked => { root.conn-edit(c.name); } } }
+                                VerticalLayout { alignment: LayoutAlignment.center; Btn { tip: "Supprimer cette connexion et son mot de passe enregistré. Les fichiers sur le serveur ne sont pas touchés."; text: "Supprimer"; clicked => { root.conn-delete(c.name); } } }
+                            }
+                        }
+                    }
+                }
                 if root.policy-note != "": Card {
                     VerticalLayout {
                         padding: 20px;
@@ -1097,6 +1174,155 @@ export component AppWindow inherits Window {
                             Btn { tip: "Continuer la copie comme si de rien n'était."; text: "Reprendre la copie"; clicked => { root.stop-choice(0); } }
                             Btn { tip: "Arrêter et garder dans la destination les fichiers déjà copiés et vérifiés."; text: "Arrêter et conserver"; primary: true; clicked => { root.stop-choice(1); } }
                             Btn { tip: "Arrêter et supprimer de la destination tout ce que cette copie a créé. Les fichiers qui existaient avant ne sont jamais effacés."; text: "Arrêter et effacer la copie"; danger: true; clicked => { root.stop-choice(2); } }
+                        }
+                    }
+                }
+            }
+
+            // Éditeur de connexion
+            if root.conn-open: Rectangle {
+                background: #000000A8;
+                TouchArea { }
+                Card {
+                    width: 680px;
+                    height: 720px;
+                    VerticalLayout {
+                        padding: 24px;
+                        spacing: 10px;
+                        Text { text: root.ce-original == "" ? "Nouvelle connexion" : "Connexion « " + root.ce-original + " »"; font-size: 20px; font-weight: 700; color: Theme.tx; overflow: elide; }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Field { label: "NOM (ex. NAS bureau)"; horizontal-stretch: 1; LineEdit { text <=> root.ce-name; } }
+                        }
+                        Field {
+                            label: "TYPE";
+                            Seg {
+                                items: ["SFTP", "WebDAV", "FTPS", "FTP"];
+                                tips: ["SSH chiffré. Recommandé pour un NAS Synology (activez SFTP dans DSM) ou un serveur Linux.", "HTTPS. Pour Infomaniak kDrive, Synology (paquet WebDAV Server), Nextcloud.", "FTP chiffré par TLS.", "FTP non chiffré : mot de passe et fichiers circulent en clair. À réserver à un réseau local de confiance."];
+                                selected <=> root.ce-kind;
+                                changed(i) => { root.ce-trust-fp = ""; root.ce-status = ""; if (root.ce-port == "" || root.ce-port == "22" || root.ce-port == "443" || root.ce-port == "21") { root.ce-port = i == 0 ? "22" : (i == 1 ? "443" : "21"); } }
+                            }
+                        }
+                        if root.ce-kind == 3: Text { text: "⚠  FTP non chiffré : le mot de passe et le contenu des fichiers circulent en clair sur le réseau. Préférez SFTP ou FTPS."; color: #E5484D; font-size: 12px; font-weight: 600; wrap: word-wrap; }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Field { label: "SERVEUR (nom ou adresse IP)"; horizontal-stretch: 1; LineEdit { text <=> root.ce-host; placeholder-text: root.ce-kind == 1 ? "ex. 123456.connect.kdrive.infomaniak.com" : "ex. nas.local ou 192.168.1.20"; } }
+                            Field { label: "PORT"; width: 110px; LineEdit { width: 110px; text <=> root.ce-port; input-type: number; } }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Field { label: "UTILISATEUR"; horizontal-stretch: 1; LineEdit { text <=> root.ce-user; } }
+                            Field {
+                                label: root.ce-kind == 0 && root.ce-key != "" ? "PHRASE DE PASSE DE LA CLÉ" : "MOT DE PASSE";
+                                horizontal-stretch: 1;
+                                LineEdit { text <=> root.ce-pass; input-type: password; placeholder-text: root.ce-has-pass ? "(enregistré, laisser vide pour garder)" : ""; }
+                            }
+                        }
+                        Field {
+                            label: root.ce-kind == 1 ? "CHEMIN WEBDAV DE BASE (souvent / ; Nextcloud : /remote.php/dav/files/<utilisateur>)" : "DOSSIER DE BASE SUR LE SERVEUR (facultatif)";
+                            LineEdit { text <=> root.ce-base; placeholder-text: "/"; }
+                        }
+                        if root.ce-kind == 0: Field {
+                            label: "CLÉ SSH PRIVÉE (facultatif, à la place du mot de passe)";
+                            LineEdit { text <=> root.ce-key; placeholder-text: "ex. C:\\Users\\moi\\.ssh\\id_ed25519"; }
+                        }
+                        if root.ce-kind == 1: CheckBox { tip: "Uniquement sur un réseau local de confiance : sans HTTPS, le mot de passe circule en clair."; text: "HTTP sans chiffrement (déconseillé)"; checked <=> root.ce-http; }
+                        Rectangle {
+                            vertical-stretch: 1;
+                            min-height: 150px;
+                            border-radius: 10px;
+                            background: Theme.pn2;
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+                                alignment: LayoutAlignment.start;
+                                Text {
+                                    text: root.ce-busy ? "Connexion en cours…" : (root.ce-status == "" ? "Cliquez sur « Tester » pour vérifier l'adresse, l'identifiant et le mot de passe." : root.ce-status);
+                                    font-size: 12.5px; wrap: word-wrap;
+                                    color: root.ce-status-kind == 1 ? Theme.ok : (root.ce-status-kind == 2 ? #E5484D : Theme.mu);
+                                }
+                                if root.ce-trust-fp != "": HorizontalLayout {
+                                    alignment: LayoutAlignment.start;
+                                    Btn {
+                                        tip: "Vérifiez que cette empreinte est bien celle de votre serveur (affichée dans DSM ou par votre hébergeur). Elle sera mémorisée : si elle change un jour, Fidelis Copy refusera de se connecter.";
+                                        text: "Faire confiance à ce serveur";
+                                        primary: true;
+                                        clicked => { root.conn-trust(); }
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: LayoutAlignment.end;
+                            Btn { tip: "Fermer sans enregistrer."; text: "Annuler"; clicked => { root.conn-close(); } }
+                            Btn { tip: "Se connecter au serveur et vérifier le dossier de base, sans rien écrire."; text: "Tester"; enabled: !root.ce-busy; clicked => { root.conn-test(); } }
+                            Btn { tip: "Enregistrer la connexion. Le mot de passe va dans le Gestionnaire d'identification de Windows."; text: "Enregistrer"; primary: true; enabled: !root.ce-busy; clicked => { root.conn-save(); } }
+                        }
+                    }
+                }
+            }
+
+            // Choix d'un dossier sur un serveur
+            if root.pick-open: Rectangle {
+                background: #000000A8;
+                TouchArea { }
+                Card {
+                    width: 640px;
+                    height: 600px;
+                    VerticalLayout {
+                        padding: 24px;
+                        spacing: 10px;
+                        Text { text: "Destination sur un serveur"; font-size: 20px; font-weight: 700; color: Theme.tx; }
+                        if root.pick-conns.length == 0: VerticalLayout {
+                            spacing: 10px;
+                            Text { text: "Aucune connexion n'est encore enregistrée. Créez-en une dans Paramètres › Connexions (NAS Synology, Infomaniak kDrive, SFTP, WebDAV, FTP)."; color: Theme.mu; font-size: 13px; wrap: word-wrap; }
+                            HorizontalLayout { alignment: LayoutAlignment.start; Btn { text: "Ouvrir les Paramètres"; primary: true; tip: "Créer une connexion."; clicked => { root.go-connections(); } } }
+                        }
+                        if root.pick-conns.length > 0: Field {
+                            label: "CONNEXION";
+                            HorizontalLayout {
+                                alignment: LayoutAlignment.start;
+                                Seg { items: root.pick-conns; selected: root.pick-conn; changed(i) => { root.pick-select(i); } }
+                            }
+                        }
+                        if root.pick-conn >= 0: Field {
+                            label: "DOSSIER SUR LE SERVEUR";
+                            HorizontalLayout {
+                                spacing: 8px;
+                                LineEdit { text <=> root.pick-path; horizontal-stretch: 1; accepted => { root.pick-go(); } }
+                                Btn { tip: "Afficher ce dossier."; text: "Aller"; clicked => { root.pick-go(); } }
+                                Btn { tip: "Remonter au dossier parent."; text: "↑"; clicked => { root.pick-up(); } }
+                                Btn { tip: "Créer ce dossier sur le serveur s'il n'existe pas."; text: "Créer"; clicked => { root.pick-mkdir(); } }
+                            }
+                        }
+                        Rectangle {
+                            vertical-stretch: 1;
+                            border-radius: 10px;
+                            background: Theme.pn2;
+                            if root.pick-conn >= 0: ScrollView {
+                                VerticalLayout {
+                                    padding: 6px;
+                                    spacing: 2px;
+                                    for d in root.pick-dirs: Rectangle {
+                                        height: 30px;
+                                        border-radius: 6px;
+                                        background: dta.has-hover ? Theme.pn2h : transparent;
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            Text { text: "▸   " + d; color: Theme.tx; font-size: 13px; vertical-alignment: center; overflow: elide; }
+                                        }
+                                        dta := TouchArea { mouse-cursor: pointer; clicked => { root.pick-enter(d); } }
+                                    }
+                                }
+                            }
+                        }
+                        Text { text: root.pick-busy ? "Connexion en cours…" : root.pick-status; color: Theme.mu; font-size: 12px; wrap: word-wrap; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: LayoutAlignment.end;
+                            Btn { tip: "Fermer sans changer la destination."; text: "Annuler"; clicked => { root.pick-open = false; } }
+                            Btn { tip: "Copier dans ce dossier du serveur. Il sera créé s'il n'existe pas."; text: "Choisir ce dossier"; primary: true; enabled: root.pick-conn >= 0 && !root.pick-busy; clicked => { root.pick-ok(); } }
                         }
                     }
                 }

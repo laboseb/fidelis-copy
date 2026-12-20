@@ -491,8 +491,7 @@ mod tests {
 
     #[test]
     fn apply_status_remove_cycle() {
-        let home = std::env::temp_dir().join(format!("fidelis-sched-{}", std::process::id()));
-        std::env::set_var("FIDELIS_HOME", &home);
+        let _home = crate::test_home();
         let s = Schedule::new("Tâche test");
         assert!(matches!(status("Tâche test"), Status::None));
         apply(&s).unwrap();
@@ -504,6 +503,5 @@ mod tests {
         assert!(remove("Tâche test").unwrap());
         assert!(matches!(status("Tâche test"), Status::None));
         assert!(!remove("Tâche test").unwrap());
-        let _ = std::fs::remove_dir_all(home);
     }
 }

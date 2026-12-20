@@ -1,6 +1,7 @@
 //! Fidelis Copy – application graphique.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod conns;
 mod help;
 
 use fidelis_copy::engine::{self, report, CpuLevel, HashAlgo, Mode, Progress, RunSummary, TaskSpec};
@@ -100,6 +101,7 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
     apply_policy_ui(&ui, &policy);
     apply_settings_ui(&ui, &settings);
     refresh_tasks(&ui);
+    conns::install(&ui, &app);
 
     // Arguments venant de l'Explorateur : « paste <dossier> », « sendto <fichiers…> », « open <chemin> ».
     let mut autostart = false;
@@ -911,7 +913,7 @@ fn apply_policy_ui(ui: &AppWindow, p: &Policy) {
 
 fn load_task_ui(ui: &AppWindow, app: &Rc<RefCell<App>>, t: &TaskSpec) {
     ui.set_task_name(t.name.clone().into());
-    ui.set_dest(shown(&engine::fsutil::display(&t.dest)).into());
+    ui.set_dest(shown(&t.dest_display()).into());
     ui.set_mode(idx(&MODES, t.mode));
     ui.set_algo(idx(&ALGOS, t.algo));
     ui.set_cpu(idx(&CPUS, t.cpu));
@@ -929,10 +931,17 @@ fn load_task_ui(ui: &AppWindow, app: &Rc<RefCell<App>>, t: &TaskSpec) {
 
 fn task_from_ui(ui: &AppWindow, app: &Rc<RefCell<App>>) -> TaskSpec {
     let a = app.borrow();
+    let dest_text = unshown(ui.get_dest().trim().trim_matches('"'));
+    // « distant://NAS bureau/Sauvegardes » : destination sur un serveur distant.
+    let (remote, dest) = match fidelis_copy::remote::parse_display(&dest_text) {
+        Some((c, p)) => (c, PathBuf::from(p)),
+        None => (String::new(), PathBuf::from(dest_text)),
+    };
     TaskSpec {
         name: ui.get_task_name().trim().to_string(),
         sources: a.sources.clone(),
-        dest: PathBuf::from(unshown(ui.get_dest().trim().trim_matches('"'))),
+        dest,
+        remote,
         mode: MODES[ui.get_mode().clamp(0, 3) as usize],
         algo: ALGOS[ui.get_algo().clamp(0, 2) as usize],
         threads: ui.get_threads_text().trim().parse().unwrap_or(0),
@@ -958,6 +967,13 @@ fn check_task(t: &TaskSpec) -> Result<(), String> {
     }
     if t.dest.as_os_str().is_empty() {
         return Err("Choisissez un dossier de destination.".into());
+    }
+    if !t.remote.is_empty() {
+        // Destination sur un serveur : la connexion doit exister.
+        return match fidelis_copy::remote::find(&t.remote) {
+            Some(_) => Ok(()),
+            None => Err(format!("La connexion « {} » n'existe plus. Choisissez la destination avec « Serveur… ».", t.remote)),
+        };
     }
     let norm = |p: &Path| engine::fsutil::display(&engine::fsutil::long_path(p)).to_lowercase().trim_end_matches('\\').trim_end_matches('/').to_string();
     let d = norm(&t.dest);

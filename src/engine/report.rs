@@ -79,6 +79,9 @@ pub fn human_bytes(b: u64) -> String {
 }
 
 pub fn human_duration(s: f64) -> String {
+    if s < 10.0 {
+        return format!("{:.1} s", s.max(0.0)).replace('.', ",");
+    }
     let s = s.round() as u64;
     if s < 60 {
         format!("{s} s")
@@ -278,7 +281,7 @@ tr.err td{{background:#FBEDE5}} footer{{padding:16px 40px;color:#4C5875;font-siz
         threads = s.threads,
         cpu = s.task.cpu.label(),
         sources = sources.join(" ; "),
-        dest = esc(&display(&s.task.dest)),
+        dest = esc(&s.task.dest_display()),
         fok = s.files_ok,
         fsame = s.files_same,
         err = s.errors,

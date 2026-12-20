@@ -57,8 +57,13 @@ pub fn excluded(excludes: &[String], name: &str) -> bool {
 }
 
 pub fn scan(sources: &[PathBuf], dest: &Path, excludes: &[String], progress: &Progress) -> ScanResult {
+    scan_into(sources, Some(dest), excludes, progress)
+}
+
+/// `dest` = None : destinations relatives (copie vers un serveur distant).
+pub fn scan_into(sources: &[PathBuf], dest: Option<&Path>, excludes: &[String], progress: &Progress) -> ScanResult {
     let mut r = ScanResult::default();
-    let dest = long_path(dest);
+    let dest = dest.map(long_path).unwrap_or_default();
     for s in sources {
         if progress.cancelled() {
             break;

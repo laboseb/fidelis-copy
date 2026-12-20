@@ -287,7 +287,12 @@ pub fn history() -> Vec<RunSummary> {
 }
 
 /// Construit une tâche à partir des paramètres par défaut.
+/// Une destination `distant://<connexion>/<dossier>` désigne un serveur distant.
 pub fn task_from_settings(s: &Settings, name: &str, sources: Vec<PathBuf>, dest: PathBuf) -> TaskSpec {
+    let (remote, dest) = match crate::remote::parse_display(&dest.to_string_lossy().replace('\\', "/")) {
+        Some((c, p)) => (c, PathBuf::from(p)),
+        None => (String::new(), dest),
+    };
     TaskSpec {
         name: name.to_string(),
         sources,
@@ -307,5 +312,6 @@ pub fn task_from_settings(s: &Settings, name: &str, sources: Vec<PathBuf>, dest:
         archive: s.archive,
         cpu: s.cpu,
         max_threads: 0,
+        remote,
     }
 }
