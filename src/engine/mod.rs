@@ -1,0 +1,285 @@
+//! Moteur de copie Fidelis : analyse, copie multi-thread, vérification, journal.
+pub mod copy;
+pub mod fsutil;
+pub mod hash;
+pub mod report;
+pub mod scan;
+
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+pub use hash::HashAlgo;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Mode {
+    /// Copie tout, en remplaçant les fichiers existants.
+    All,
+    /// Ignore les fichiers déjà identiques (même taille et même date).
+    Differential,
+    /// Différentielle + supprime de la destination ce qui n'existe plus dans la source.
+    Mirror,
+    /// Copie puis supprime la source, uniquement après vérification réussie.
+    Move,
+}
+
+impl Mode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Mode::All => "Tout copier",
+            Mode::Differential => "Différentielle",
+            Mode::Mirror => "Synchroniser",
+            Mode::Move => "Déplacer",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Mode> {
+        match s.to_ascii_lowercase().as_str() {
+            "all" | "tout" => Some(Mode::All),
+            "diff" | "differential" | "differentielle" => Some(Mode::Differential),
+            "sync" | "mirror" | "synchroniser" => Some(Mode::Mirror),
+            "move" | "deplacer" => Some(Mode::Move),
+            _ => None,
+        }
+    }
+    pub fn all() -> [Mode; 4] {
+        [Mode::All, Mode::Differential, Mode::Mirror, Mode::Move]
+    }
+}
+
+/// Part du processeur que la copie peut s'approprier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum CpuLevel {
+    /// Priorité basse (processeur et disque) : le poste reste fluide.
+    Discret,
+    /// Priorité normale, environ la moitié des cœurs.
+    #[default]
+    Equilibre,
+    /// Priorité haute, tous les cœurs : monopolise la machine pour finir au plus vite.
+    Maximal,
+}
+
+impl CpuLevel {
+    pub fn label(self) -> &'static str {
+        match self {
+            CpuLevel::Discret => "Discret",
+            CpuLevel::Equilibre => "Équilibré",
+            CpuLevel::Maximal => "Maximal",
+        }
+    }
+    pub fn parse(s: &str) -> Option<CpuLevel> {
+        match s.to_ascii_lowercase().as_str() {
+            "discret" | "low" | "bas" => Some(CpuLevel::Discret),
+            "equilibre" | "équilibré" | "normal" | "balanced" => Some(CpuLevel::Equilibre),
+            "maximal" | "max" | "high" => Some(CpuLevel::Maximal),
+            _ => None,
+        }
+    }
+    pub fn all() -> [CpuLevel; 3] {
+        [CpuLevel::Discret, CpuLevel::Equilibre, CpuLevel::Maximal]
+    }
+}
+
+/// Description complète d'une tâche de copie (enregistrable).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TaskSpec {
+    pub name: String,
+    pub sources: Vec<PathBuf>,
+    pub dest: PathBuf,
+    pub mode: Mode,
+    pub algo: HashAlgo,
+    /// 0 = automatique selon les disques.
+    pub threads: usize,
+    pub verify: bool,
+    pub preserve_times: bool,
+    pub preserve_attrs: bool,
+    pub copy_acl: bool,
+    pub flush: bool,
+    pub dry_run: bool,
+    /// Limite de débit en Mo/s, 0 = illimité.
+    pub bandwidth_mbs: u32,
+    /// Motifs exclus, ex. « *.tmp », « Thumbs.db ».
+    pub excludes: Vec<String>,
+    pub retries: u32,
+    pub archive: bool,
+    #[serde(default)]
+    pub cpu: CpuLevel,
+    /// Plafond imposé par stratégie de groupe (0 = aucun).
+    #[serde(default)]
+    pub max_threads: usize,
+}
+
+impl Default for TaskSpec {
+    fn default() -> Self {
+        TaskSpec {
+            name: String::new(),
+            sources: vec![],
+            dest: PathBuf::new(),
+            mode: Mode::Differential,
+            algo: HashAlgo::Sha256,
+            threads: 0,
+            verify: true,
+            preserve_times: true,
+            preserve_attrs: true,
+            copy_acl: false,
+            flush: true,
+            dry_run: false,
+            bandwidth_mbs: 0,
+            excludes: vec![],
+            retries: 3,
+            archive: true,
+            cpu: CpuLevel::Equilibre,
+            max_threads: 0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Status {
+    /// Copié et empreinte vérifiée identique.
+    Ok,
+    /// Copié sans vérification (option désactivée).
+    Copied,
+    /// Déjà identique, ignoré.
+    Same,
+    /// Déplacé : copié, vérifié, source supprimée.
+    Moved,
+    /// Supprimé de la destination (synchronisation).
+    Deleted,
+    /// Simulation : action qui aurait été faite.
+    Planned(String),
+    /// Copié puis effacé à la demande après un arrêt d'urgence.
+    RolledBack,
+    /// Échec avec message.
+    Error(String),
+}
+
+impl Status {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Status::Ok => "OK",
+            Status::Copied => "COPIE",
+            Status::Same => "IDEM",
+            Status::Moved => "DEPLACE",
+            Status::Deleted => "SUPPR",
+            Status::Planned(_) => "SIMUL",
+            Status::RolledBack => "EFFACE",
+            Status::Error(_) => "ERREUR",
+        }
+    }
+    pub fn is_error(&self) -> bool {
+        matches!(self, Status::Error(_))
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FileRecord {
+    pub src: String,
+    pub dst: String,
+    pub size: u64,
+    pub hash: String,
+    pub status: Status,
+    pub retries: u32,
+    /// Le fichier n'existait pas avant cette copie (il peut donc être effacé sans perte après un arrêt d'urgence).
+    #[serde(default)]
+    pub created: bool,
+}
+
+/// Compteurs partagés en temps réel entre le moteur et l'IHM.
+#[derive(Default)]
+pub struct Progress {
+    pub total_files: AtomicU64,
+    pub total_bytes: AtomicU64,
+    pub done_files: AtomicU64,
+    pub copied_bytes: AtomicU64,
+    pub verified_bytes: AtomicU64,
+    pub skipped_files: AtomicU64,
+    pub errors: AtomicU64,
+    pub scanning: AtomicBool,
+    pub finished: AtomicBool,
+    pub cancel: AtomicBool,
+    /// Après l'arrêt, effacer de la destination ce que cette copie a créé.
+    pub rollback: AtomicBool,
+    pub pause: AtomicBool,
+    /// Activité de chaque thread : (fichier, étape, pourcentage).
+    pub slots: Mutex<Vec<Slot>>,
+    pub messages: Mutex<Vec<String>>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Slot {
+    pub file: String,
+    pub step: String,
+    pub pct: f32,
+}
+
+impl Progress {
+    pub fn new() -> Arc<Progress> {
+        Arc::new(Progress::default())
+    }
+    pub fn set_slot(&self, i: usize, file: &str, step: &str, pct: f32) {
+        if let Ok(mut s) = self.slots.lock() {
+            if i < s.len() {
+                s[i] = Slot { file: file.to_string(), step: step.to_string(), pct };
+            }
+        }
+    }
+    pub fn log(&self, msg: String) {
+        if let Ok(mut m) = self.messages.lock() {
+            m.push(msg);
+            let len = m.len();
+            if len > 500 {
+                m.drain(0..len - 500);
+            }
+        }
+    }
+    pub fn wait_if_paused(&self) {
+        while self.pause.load(Ordering::Relaxed) && !self.cancel.load(Ordering::Relaxed) {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+    pub fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+}
+
+/// Résumé d'une exécution, enregistré dans l'historique.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RunSummary {
+    pub id: String,
+    pub task: TaskSpec,
+    pub started: String,
+    pub ended: String,
+    pub seconds: f64,
+    pub files_total: u64,
+    pub files_ok: u64,
+    pub files_same: u64,
+    pub files_deleted: u64,
+    pub errors: u64,
+    pub bytes: u64,
+    pub threads: usize,
+    pub cancelled: bool,
+    /// Fichiers effacés de la destination après un arrêt d'urgence.
+    #[serde(default)]
+    pub rolled_back: u64,
+    pub run_dir: PathBuf,
+    pub archive: Option<PathBuf>,
+    pub log_seal: String,
+}
+
+impl RunSummary {
+    pub fn success(&self) -> bool {
+        self.errors == 0 && !self.cancelled
+    }
+    pub fn speed_mbs(&self) -> f64 {
+        if self.seconds > 0.0 {
+            self.bytes as f64 / 1_048_576.0 / self.seconds
+        } else {
+            0.0
+        }
+    }
+}
+
+pub use copy::run_task;
+#[cfg(test)]
+mod tests;

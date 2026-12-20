@@ -1,0 +1,311 @@
+//! Paramètres, stratégies de groupe (GPO), tâches enregistrées et historique.
+use crate::engine::{CpuLevel, HashAlgo, Mode, RunSummary, TaskSpec};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+pub const APP: &str = "FidelisCopy";
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub dark_theme: bool,
+    pub algo: HashAlgo,
+    pub mode: Mode,
+    pub cpu: CpuLevel,
+    /// 0 = automatique.
+    pub threads: usize,
+    pub verify: bool,
+    pub flush: bool,
+    pub copy_acl: bool,
+    pub archive: bool,
+    pub archive_dir: PathBuf,
+    pub bandwidth_mbs: u32,
+    pub excludes: Vec<String>,
+    pub retries: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            dark_theme: true,
+            algo: HashAlgo::Sha256,
+            mode: Mode::Differential,
+            cpu: CpuLevel::Equilibre,
+            threads: 0,
+            verify: true,
+            flush: true,
+            copy_acl: false,
+            archive: true,
+            archive_dir: default_archive_dir(),
+            bandwidth_mbs: 0,
+            excludes: vec!["Thumbs.db".into(), "~$*".into(), "desktop.ini".into()],
+            retries: 3,
+        }
+    }
+}
+
+/// Valeurs imposées par l'administrateur (HKLM puis HKCU \Software\Policies\FidelisCopy).
+#[derive(Clone, Debug, Default)]
+pub struct Policy {
+    pub force_verify: Option<bool>,
+    pub algo: Option<HashAlgo>,
+    pub cpu: Option<CpuLevel>,
+    pub max_threads: Option<usize>,
+    pub archive_dir: Option<PathBuf>,
+    pub force_archive: Option<bool>,
+    pub bandwidth_mbs: Option<u32>,
+    pub disable_mirror: bool,
+    pub disable_move: bool,
+    pub dark_theme: Option<bool>,
+}
+
+impl Policy {
+    pub fn any(&self) -> bool {
+        self.force_verify.is_some()
+            || self.algo.is_some()
+            || self.cpu.is_some()
+            || self.max_threads.is_some()
+            || self.archive_dir.is_some()
+            || self.force_archive.is_some()
+            || self.bandwidth_mbs.is_some()
+            || self.disable_mirror
+            || self.disable_move
+            || self.dark_theme.is_some()
+    }
+
+    #[cfg(windows)]
+    pub fn load() -> Policy {
+        let dw = |n: &str| reg::get_dword(n);
+        let sz = |n: &str| reg::get_string(n);
+        Policy {
+            force_verify: dw("ForceVerify").map(|v| v != 0),
+            algo: sz("HashAlgorithm").and_then(|s| HashAlgo::parse(&s)),
+            cpu: sz("CpuLevel").and_then(|s| CpuLevel::parse(&s)),
+            max_threads: dw("MaxThreads").filter(|v| *v > 0).map(|v| v as usize),
+            archive_dir: sz("ArchiveFolder").filter(|s| !s.trim().is_empty()).map(|s| PathBuf::from(expand_env(&s))),
+            force_archive: dw("ForceArchive").map(|v| v != 0),
+            bandwidth_mbs: dw("BandwidthLimitMBs"),
+            disable_mirror: dw("DisableSyncMode").unwrap_or(0) != 0,
+            disable_move: dw("DisableMoveMode").unwrap_or(0) != 0,
+            dark_theme: sz("Theme").map(|s| !s.eq_ignore_ascii_case("clair") && !s.eq_ignore_ascii_case("light")),
+        }
+    }
+    #[cfg(not(windows))]
+    pub fn load() -> Policy {
+        Policy::default()
+    }
+
+    /// Applique les valeurs imposées à des paramètres.
+    pub fn apply(&self, s: &mut Settings) {
+        if let Some(v) = self.force_verify {
+            s.verify = v;
+        }
+        if let Some(a) = self.algo {
+            s.algo = a;
+        }
+        if let Some(c) = self.cpu {
+            s.cpu = c;
+        }
+        if let Some(d) = &self.archive_dir {
+            s.archive_dir = d.clone();
+        }
+        if let Some(a) = self.force_archive {
+            s.archive = a;
+        }
+        if let Some(b) = self.bandwidth_mbs {
+            s.bandwidth_mbs = b;
+        }
+        if let Some(t) = self.dark_theme {
+            s.dark_theme = t;
+        }
+        if (self.disable_mirror && s.mode == Mode::Mirror) || (self.disable_move && s.mode == Mode::Move) {
+            s.mode = Mode::Differential;
+        }
+    }
+
+    /// Applique les valeurs imposées à une tâche juste avant son exécution.
+    pub fn apply_task(&self, t: &mut TaskSpec) -> Result<(), String> {
+        if self.disable_mirror && t.mode == Mode::Mirror {
+            return Err("Le mode Synchroniser est désactivé par votre administrateur.".into());
+        }
+        if self.disable_move && t.mode == Mode::Move {
+            return Err("Le mode Déplacer est désactivé par votre administrateur.".into());
+        }
+        if let Some(v) = self.force_verify {
+            t.verify = v;
+        }
+        if let Some(a) = self.algo {
+            t.algo = a;
+        }
+        if let Some(c) = self.cpu {
+            t.cpu = c;
+        }
+        if let Some(m) = self.max_threads {
+            t.max_threads = m;
+        }
+        if let Some(a) = self.force_archive {
+            t.archive = a;
+        }
+        if let Some(b) = self.bandwidth_mbs {
+            if b > 0 && (t.bandwidth_mbs == 0 || t.bandwidth_mbs > b) {
+                t.bandwidth_mbs = b;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+fn expand_env(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(i) = rest.find('%') {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 1..];
+        if let Some(j) = after.find('%') {
+            let var = &after[..j];
+            out.push_str(&std::env::var(var).unwrap_or_else(|_| format!("%{var}%")));
+            rest = &after[j + 1..];
+        } else {
+            out.push_str(&rest[i..]);
+            rest = "";
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+#[cfg(windows)]
+mod reg {
+    use windows_sys::Win32::System::Registry::*;
+    const KEY: &str = r"SOFTWARE\Policies\FidelisCopy";
+
+    fn w(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(Some(0)).collect()
+    }
+    pub fn get_dword(name: &str) -> Option<u32> {
+        for root in [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER] {
+            let mut v: u32 = 0;
+            let mut sz = 4u32;
+            let r = unsafe { RegGetValueW(root, w(KEY).as_ptr(), w(name).as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), &mut v as *mut _ as *mut _, &mut sz) };
+            if r == 0 {
+                return Some(v);
+            }
+        }
+        None
+    }
+    pub fn get_string(name: &str) -> Option<String> {
+        for root in [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER] {
+            let mut buf = vec![0u16; 1024];
+            let mut sz = (buf.len() * 2) as u32;
+            let r = unsafe { RegGetValueW(root, w(KEY).as_ptr(), w(name).as_ptr(), RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, std::ptr::null_mut(), buf.as_mut_ptr() as *mut _, &mut sz) };
+            if r == 0 {
+                let n = (sz as usize / 2).saturating_sub(1);
+                return Some(String::from_utf16_lossy(&buf[..n]));
+            }
+        }
+        None
+    }
+}
+
+fn default_archive_dir() -> PathBuf {
+    dirs::document_dir().unwrap_or_else(std::env::temp_dir).join("Fidelis Copy").join("Archives")
+}
+
+/// Dossier des paramètres et tâches (%APPDATA%\FidelisCopy).
+pub fn config_dir() -> PathBuf {
+    if let Ok(p) = std::env::var("FIDELIS_HOME") {
+        return PathBuf::from(p);
+    }
+    dirs::config_dir().unwrap_or_else(std::env::temp_dir).join(APP)
+}
+
+/// Dossier des exécutions et journaux (%LOCALAPPDATA%\FidelisCopy).
+pub fn data_dir() -> PathBuf {
+    if let Ok(p) = std::env::var("FIDELIS_HOME") {
+        return PathBuf::from(p).join("data");
+    }
+    dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join(APP)
+}
+
+fn read_json<T: for<'a> Deserialize<'a>>(p: &Path) -> Option<T> {
+    std::fs::read(p).ok().and_then(|d| serde_json::from_slice(&d).ok())
+}
+
+fn write_json<T: Serialize>(p: &Path, v: &T) -> std::io::Result<()> {
+    if let Some(d) = p.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let tmp = p.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(v)?)?;
+    std::fs::rename(tmp, p)
+}
+
+pub fn load_settings() -> Settings {
+    let mut s: Settings = read_json(&config_dir().join("settings.json")).unwrap_or_default();
+    Policy::load().apply(&mut s);
+    s
+}
+
+pub fn save_settings(s: &Settings) -> std::io::Result<()> {
+    write_json(&config_dir().join("settings.json"), s)
+}
+
+pub fn load_tasks() -> Vec<TaskSpec> {
+    read_json(&config_dir().join("tasks.json")).unwrap_or_default()
+}
+
+pub fn save_task(t: &TaskSpec) -> std::io::Result<()> {
+    let mut v = load_tasks();
+    if let Some(e) = v.iter_mut().find(|x| x.name.eq_ignore_ascii_case(&t.name)) {
+        *e = t.clone();
+    } else {
+        v.push(t.clone());
+    }
+    v.sort_by_key(|a| a.name.to_lowercase());
+    write_json(&config_dir().join("tasks.json"), &v)
+}
+
+pub fn delete_task(name: &str) -> std::io::Result<()> {
+    let mut v = load_tasks();
+    v.retain(|x| !x.name.eq_ignore_ascii_case(name));
+    write_json(&config_dir().join("tasks.json"), &v)
+}
+
+pub fn find_task(name: &str) -> Option<TaskSpec> {
+    load_tasks().into_iter().find(|x| x.name.eq_ignore_ascii_case(name))
+}
+
+/// Historique des exécutions, la plus récente d'abord.
+pub fn history() -> Vec<RunSummary> {
+    let dir = data_dir().join("runs");
+    let mut v: Vec<RunSummary> = std::fs::read_dir(&dir)
+        .map(|rd| rd.flatten().filter_map(|e| crate::engine::report::load_summary(&e.path()).ok()).collect())
+        .unwrap_or_default();
+    v.sort_by(|a, b| b.id.cmp(&a.id));
+    v
+}
+
+/// Construit une tâche à partir des paramètres par défaut.
+pub fn task_from_settings(s: &Settings, name: &str, sources: Vec<PathBuf>, dest: PathBuf) -> TaskSpec {
+    TaskSpec {
+        name: name.to_string(),
+        sources,
+        dest,
+        mode: s.mode,
+        algo: s.algo,
+        threads: s.threads,
+        verify: s.verify,
+        preserve_times: true,
+        preserve_attrs: true,
+        copy_acl: s.copy_acl,
+        flush: s.flush,
+        dry_run: false,
+        bandwidth_mbs: s.bandwidth_mbs,
+        excludes: s.excludes.clone(),
+        retries: s.retries,
+        archive: s.archive,
+        cpu: s.cpu,
+        max_threads: 0,
+    }
+}

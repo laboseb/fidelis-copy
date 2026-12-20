@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fidelis Copy - modèle d'administration (stratégies de groupe) - © S.BAILLEUL 2026 -->
+<policyDefinitions xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <policyNamespaces>
+    <target prefix="fidelis" namespace="SBailleul.Policies.FidelisCopy" />
+    <using prefix="windows" namespace="Microsoft.Policies.Windows" />
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0" />
+  <supportedOn>
+    <definitions>
+      <definition name="SUPPORTED_Fidelis1" displayName="$(string.SUPPORTED_Fidelis1)" />
+    </definitions>
+  </supportedOn>
+  <categories>
+    <category name="FidelisCopy" displayName="$(string.Cat_FidelisCopy)" />
+  </categories>
+  <policies>
+    <policy name="ForceVerify" class="Both" displayName="$(string.ForceVerify)" explainText="$(string.ForceVerify_Help)" key="Software\Policies\FidelisCopy" valueName="ForceVerify">
+      <parentCategory ref="FidelisCopy" />
+      <supportedOn ref="SUPPORTED_Fidelis1" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="HashAlgorithm" class="Both" displayName="$(string.HashAlgorithm)" explainText="$(string.HashAlgorithm_Help)" key="Software\Policies\FidelisCopy" presentation="$(presentation.HashAlgorithm)">
+      <parentCategory ref="FidelisCopy" />
+      <supportedOn ref="SUPPORTED_Fidelis1" />
+      <elements>
+        <enum id="HashAlgorithmEnum" valueName="HashAlgorithm" required="true">
+          <item displayName="$(string.Algo_SHA256)"><value><string>SHA-256</string></value></item>
+          <item displayName="$(string.Algo_SHA512)"><value><string>SHA-512</string></value></item>
+          <item displayName="$(string.Algo_BLAKE3)"><value><string>BLAKE3</string></value></item>
+        </enum>
+      </elements>
+    </policy>
+    <policy name="CpuLevel" class="Both" displayName="$(string.CpuLevel)" explainText="$(string.CpuLevel_Help)" key="Software\Policies\FidelisCopy" presentation="$(presentation.CpuLevel)">
+      <parentCategory ref="FidelisCopy" />
+      <supportedOn ref="SUPPORTED_Fidelis1" />
+      <elements>
+        <enum id="CpuLevelEnum" valueName="CpuLevel" required="true">
+          <item displayName="$(string.Cpu_Discret)"><value><string>Discret</string></value></item>
+          <item displayName="$(string.Cpu_Equilibre)"><value><string>Equilibre</string></value></item>
+          <item displayName="$(string.Cpu_Maximal)"><value><string>Maximal</string></value></item>
+        </enum>
+      </elements>
+    </policy>
+    <policy name="MaxThreads" class="Both" displayName="$(string.MaxThreads)" explainText="$(string.MaxThreads_Help)" key="Software\Policies\FidelisCopy" presentation="$(presentation.MaxThreads)">
+      <parentCategory ref="FidelisCopy" />
+      <supportedOn ref="SUPPORTED_Fidelis1" />
+      <elements>
+        <decimal id="MaxThreadsValue" valueName="MaxThreads" minValue="1" maxValue="64" required="true" />
+      </elements>
+    </policy>
+    <policy name="BandwidthLimit" class="Both" displayName="$(string.BandwidthLimit)" explainText="$(string.BandwidthLimit_Help)" key="Software\Policies\FidelisCopy" presentation="$(presentation.BandwidthLimit)">
+      <parentCategory ref="FidelisCopy" />
+      <supportedOn ref="SUPPORTED_Fidelis1" />
+      <elements>
+        <decimal id="BandwidthValue" valueName="BandwidthLimitMBs" minValue="0" maxValue="100000" required="true" />
+      </elements>
+    </policy>
+    <policy name="ArchiveFolder" class="Both" displayName="$(string.ArchiveFolder)" explainText="$(string.ArchiveFolder_Help)" key="Software\Policies\FidelisCopy" presentation="$(presentation.ArchiveFolder)">
+      <parentCategory ref="FidelisCopy" />
+      <supportedOn ref="SUPPORTED_Fidelis1" />
+      <elements>
+        <text id="ArchiveFolderValue" valueName="ArchiveFolder" expandable="true" required="true" />
+      </elements>
+    </policy>
+    <policy name="ForceArchive" class="Both" displayName="$(string.ForceArchive)" explainText="$(string.ForceArchive_Help)" key="Software\Policies\FidelisCopy" valueName="ForceArchive">
+      <parentCategory ref="FidelisCopy" />
+      <supportedOn ref="SUPPORTED_Fidelis1" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="DisableSyncMode" class="Both" displayName="$(string.DisableSyncMode)" explainText="$(string.DisableSyncMode_Help)" key="Software\Policies\FidelisCopy" valueName="DisableSyncMode">
+      <parentCategory ref="FidelisCopy" />
+      <supportedOn ref="SUPPORTED_Fidelis1" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="DisableMoveMode" class="Both" displayName="$(string.DisableMoveMode)" explainText="$(string.DisableMoveMode_Help)" key="Software\Policies\FidelisCopy" valueName="DisableMoveMode">
+      <parentCategory ref="FidelisCopy" />
+      <supportedOn ref="SUPPORTED_Fidelis1" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="Theme" class="User" displayName="$(string.Theme)" explainText="$(string.Theme_Help)" key="Software\Policies\FidelisCopy" presentation="$(presentation.Theme)">
+      <parentCategory ref="FidelisCopy" />
+      <supportedOn ref="SUPPORTED_Fidelis1" />
+      <elements>
+        <enum id="ThemeEnum" valueName="Theme" required="true">
+          <item displayName="$(string.Theme_Dark)"><value><string>Sombre</string></value></item>
+          <item displayName="$(string.Theme_Light)"><value><string>Clair</string></value></item>
+        </enum>
+      </elements>
+    </policy>
+  </policies>
+</policyDefinitions>

@@ -1,0 +1,235 @@
+//! Ligne de commande : copies scriptées, tâches planifiées, Windows Server.
+use crate::engine::{self, report, CpuLevel, HashAlgo, Mode, Progress};
+use crate::settings;
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+pub const USAGE: &str = "Fidelis Copy 1.0.0 - copie de fichiers rapide et vérifiée
+
+UTILISATION
+  fidelisc copy <source>... --to <destination> [options]
+  fidelisc run \"<nom de tâche enregistrée>\" [--dry-run]
+  fidelisc list                      Liste les tâches enregistrées
+  fidelisc history                   Liste les 20 dernières exécutions
+  fidelisc verify <dossier d'exécution>   Revérifie une copie passée
+  fidelisc help
+
+OPTIONS DE COPIE
+  --name <nom>          Nom de la tâche (apparaît dans le journal et l'archive)
+  --mode <m>            all | diff | sync | move        (défaut : paramètres)
+  --hash <h>            sha256 | sha512 | blake3        (défaut : paramètres)
+  --cpu <niveau>        discret | equilibre | maximal
+  --threads <n>         Nombre de threads (0 = automatique)
+  --exclude <motif>     Exclut un motif, ex. *.tmp (répétable)
+  --limit <Mo/s>        Limite de débit
+  --no-verify           Ne relit pas la destination
+  --acl                 Copie les droits NTFS
+  --dry-run             Simulation : n'écrit rien
+  --no-archive          Ne crée pas l'archive .zip
+  --save                Enregistre aussi la tâche sous son nom
+  --oui-je-veux-deplacer  Obligatoire avec --mode move (sauf --dry-run) :
+                        le déplacement supprime les fichiers de la source
+
+CODES DE RETOUR
+  0 succès · 1 terminé avec erreurs · 2 commande invalide · 3 annulé
+
+EXEMPLES
+  fidelisc copy \"D:\\Projets\" --to \"\\\\NAS\\Sauvegardes\" --name \"Projets\" --mode diff
+  fidelisc run \"Sauvegarde Projets\"
+";
+
+pub fn main(args: Vec<String>) -> i32 {
+    let Some(cmd) = args.first() else {
+        print!("{USAGE}");
+        return 2;
+    };
+    match cmd.to_lowercase().as_str() {
+        "help" | "-h" | "--help" | "/?" => {
+            print!("{USAGE}");
+            0
+        }
+        "list" => {
+            for t in settings::load_tasks() {
+                println!("{}  ·  {}  ·  {} source(s) → {}", t.name, t.mode.label(), t.sources.len(), t.dest.display());
+            }
+            0
+        }
+        "history" => {
+            for s in settings::history().into_iter().take(20) {
+                println!(
+                    "{}  {}  {} fichiers  {} erreur(s)  {}",
+                    s.started,
+                    s.task.name,
+                    s.files_ok,
+                    s.errors,
+                    s.run_dir.display()
+                );
+            }
+            0
+        }
+        "verify" => {
+            let Some(dir) = args.get(1) else {
+                eprintln!("Indiquez le dossier d'exécution (voir « fidelisc history »).");
+                return 2;
+            };
+            let p = Progress::new();
+            match engine::copy::reverify(&PathBuf::from(dir), p) {
+                Ok((ok, bad, problems)) => {
+                    for l in &problems {
+                        println!("{l}");
+                    }
+                    println!("Conformes : {ok} · En écart : {bad}");
+                    if bad == 0 {
+                        0
+                    } else {
+                        1
+                    }
+                }
+                Err(e) => {
+                    eprintln!("Revérification impossible : {e}");
+                    2
+                }
+            }
+        }
+        "run" => {
+            let Some(name) = args.get(1) else {
+                eprintln!("Indiquez le nom de la tâche.");
+                return 2;
+            };
+            let Some(mut t) = settings::find_task(name) else {
+                eprintln!("Tâche « {name} » introuvable. Tâches : fidelisc list");
+                return 2;
+            };
+            if args.iter().any(|a| a == "--dry-run") {
+                t.dry_run = true;
+            }
+            execute(t)
+        }
+        "copy" => match parse_copy(&args[1..]) {
+            Ok((t, save)) => {
+                if save {
+                    if let Err(e) = settings::save_task(&t) {
+                        eprintln!("Enregistrement de la tâche impossible : {e}");
+                    }
+                }
+                execute(t)
+            }
+            Err(e) => {
+                eprintln!("{e}\n\nVoir : fidelisc help");
+                2
+            }
+        },
+        other => {
+            eprintln!("Commande inconnue : {other}\n");
+            print!("{USAGE}");
+            2
+        }
+    }
+}
+
+fn parse_copy(a: &[String]) -> Result<(engine::TaskSpec, bool), String> {
+    let s = settings::load_settings();
+    let mut sources = vec![];
+    let mut dest: Option<PathBuf> = None;
+    let mut t = settings::task_from_settings(&s, "", vec![], PathBuf::new());
+    let mut save = false;
+    let mut move_ok = false;
+    let mut i = 0;
+    let val = |i: &mut usize| -> Result<String, String> {
+        *i += 1;
+        a.get(*i).cloned().ok_or_else(|| format!("Valeur manquante après {}", a[*i - 1]))
+    };
+    while i < a.len() {
+        match a[i].as_str() {
+            "--to" => dest = Some(PathBuf::from(val(&mut i)?)),
+            "--name" => t.name = val(&mut i)?,
+            "--mode" => t.mode = Mode::parse(&val(&mut i)?).ok_or("Mode inconnu (all, diff, sync, move)")?,
+            "--hash" => t.algo = HashAlgo::parse(&val(&mut i)?).ok_or("Algorithme inconnu (sha256, sha512, blake3)")?,
+            "--cpu" => t.cpu = CpuLevel::parse(&val(&mut i)?).ok_or("Niveau inconnu (discret, equilibre, maximal)")?,
+            "--threads" => t.threads = val(&mut i)?.parse().map_err(|_| "Nombre de threads invalide")?,
+            "--exclude" => t.excludes.push(val(&mut i)?),
+            "--limit" => t.bandwidth_mbs = val(&mut i)?.parse().map_err(|_| "Limite invalide")?,
+            "--no-verify" => t.verify = false,
+            "--acl" => t.copy_acl = true,
+            "--dry-run" => t.dry_run = true,
+            "--no-archive" => t.archive = false,
+            "--save" => save = true,
+            "--oui-je-veux-deplacer" => move_ok = true,
+            x if x.starts_with("--") => return Err(format!("Option inconnue : {x}")),
+            x => sources.push(PathBuf::from(x)),
+        }
+        i += 1;
+    }
+    if sources.is_empty() {
+        return Err("Aucune source indiquée.".into());
+    }
+    t.dest = dest.ok_or("Destination manquante (--to).")?;
+    if t.name.is_empty() {
+        t.name = format!("Copie du {}", chrono::Local::now().format("%d-%m-%Y %H:%M"));
+    }
+    t.sources = sources;
+    if t.mode == Mode::Move && !t.dry_run && !move_ok {
+        return Err("Le mode move SUPPRIME les fichiers de la source après copie et vérification.\nAjoutez --oui-je-veux-deplacer pour confirmer, ou --dry-run pour simuler.".into());
+    }
+    Ok((t, save))
+}
+
+fn execute(mut t: engine::TaskSpec) -> i32 {
+    let s = settings::load_settings();
+    if let Err(e) = settings::Policy::load().apply_task(&mut t) {
+        eprintln!("{e}");
+        return 2;
+    }
+    let p = Progress::new();
+    let p2 = p.clone();
+    let name = t.name.clone();
+    println!("Tâche « {name} » : analyse…");
+    let h = std::thread::spawn(move || engine::run_task(&t, p2, &settings::data_dir(), &s.archive_dir));
+    let mut last = 0u64;
+    while !h.is_finished() {
+        std::thread::sleep(Duration::from_millis(1000));
+        let done = p.copied_bytes.load(Ordering::Relaxed);
+        let total = p.total_bytes.load(Ordering::Relaxed).max(1);
+        if !p.scanning.load(Ordering::Relaxed) {
+            eprint!(
+                "\r  {:>3} %  {}/{} fichiers  {}/s        ",
+                done * 100 / total,
+                p.done_files.load(Ordering::Relaxed),
+                p.total_files.load(Ordering::Relaxed),
+                report::human_bytes(done.saturating_sub(last))
+            );
+        }
+        last = done;
+    }
+    eprintln!();
+    match h.join() {
+        Ok(Ok(sum)) => {
+            println!(
+                "{} fichiers copiés et vérifiés · {} identiques · {} erreur(s) · {} en {} ({:.0} Mo/s)",
+                sum.files_ok,
+                sum.files_same,
+                sum.errors,
+                report::human_bytes(sum.bytes),
+                report::human_duration(sum.seconds),
+                sum.speed_mbs()
+            );
+            println!("Journal : {}", sum.run_dir.join("journal.log").display());
+            if let Some(a) = &sum.archive {
+                println!("Archive : {}", a.display());
+            }
+            if sum.cancelled {
+                3
+            } else if sum.errors > 0 {
+                1
+            } else {
+                0
+            }
+        }
+        Ok(Err(e)) => {
+            eprintln!("Erreur : {e}");
+            1
+        }
+        Err(_) => 1,
+    }
+}

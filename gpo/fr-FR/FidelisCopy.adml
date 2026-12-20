@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>Fidelis Copy</displayName>
+  <description>Fidelis Copy</description>
+  <resources>
+    <stringTable>
+      <string id="SUPPORTED_Fidelis1">Fidelis Copy 1.0 et versions ultérieures</string>
+      <string id="Cat_FidelisCopy">Fidelis Copy</string>
+      <string id="ForceVerify">Imposer la vérification par empreinte</string>
+      <string id="ForceVerify_Help">Activée : chaque fichier copié est relu sur la destination et son empreinte comparée à celle de l'original ; l'utilisateur ne peut pas décocher l'option.
+Désactivée : la vérification est désactivée pour tous.
+Non configurée : l'utilisateur choisit.</string>
+      <string id="HashAlgorithm">Imposer l'algorithme d'empreinte</string>
+      <string id="HashAlgorithm_Help">Impose l'algorithme utilisé pour vérifier les copies : SHA-256 (référence), SHA-512 ou BLAKE3 (plus rapide). L'utilisateur ne peut plus le changer.</string>
+      <string id="Algo_SHA256">SHA-256</string>
+      <string id="Algo_SHA512">SHA-512</string>
+      <string id="Algo_BLAKE3">BLAKE3</string>
+      <string id="CpuLevel">Imposer le niveau d'utilisation du processeur</string>
+      <string id="CpuLevel_Help">Discret : priorité basse (processeur et disque), le poste reste fluide.
+Équilibré : environ la moitié des cœurs, priorité normale.
+Maximal : tous les cœurs, priorité haute.
+Recommandé sur les postes utilisateurs : Discret ou Équilibré. Sur les serveurs, préférez Discret pendant les heures de production.</string>
+      <string id="Cpu_Discret">Discret</string>
+      <string id="Cpu_Equilibre">Équilibré</string>
+      <string id="Cpu_Maximal">Maximal</string>
+      <string id="MaxThreads">Nombre maximal de threads de copie</string>
+      <string id="MaxThreads_Help">Plafonne le nombre de copies simultanées, quel que soit le réglage de l'utilisateur (1 à 64).</string>
+      <string id="BandwidthLimit">Limiter le débit de copie (Mo/s)</string>
+      <string id="BandwidthLimit_Help">Plafonne le débit total en mégaoctets par seconde, par exemple pour protéger un lien réseau ou un NAS. 0 = aucune limite.</string>
+      <string id="ArchiveFolder">Dossier des archives de rapports</string>
+      <string id="ArchiveFolder_Help">Dossier où sont enregistrées les archives .zip scellées des rapports de copie. Les variables d'environnement sont acceptées, par exemple \\serveur\Audit\FidelisCopy\%USERNAME%.</string>
+      <string id="ForceArchive">Imposer l'archivage des rapports</string>
+      <string id="ForceArchive_Help">Activée : chaque copie produit une archive .zip scellée (journal complet, empreintes, rapport). Désactivée : aucune archive n'est créée.</string>
+      <string id="DisableSyncMode">Désactiver le mode Synchroniser</string>
+      <string id="DisableSyncMode_Help">Activée : le mode Synchroniser, qui supprime de la destination les fichiers absents de la source, n'est plus proposé.</string>
+      <string id="DisableMoveMode">Désactiver le mode Déplacer</string>
+      <string id="DisableMoveMode_Help">Activée : le mode Déplacer, qui supprime l'original après une copie vérifiée, n'est plus proposé.</string>
+      <string id="Theme">Imposer le thème de l'interface</string>
+      <string id="Theme_Help">Impose le thème sombre (bleu nuit) ou clair.</string>
+      <string id="Theme_Dark">Sombre (bleu nuit)</string>
+      <string id="Theme_Light">Clair</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="HashAlgorithm"><dropdownList refId="HashAlgorithmEnum" noSort="true" defaultItem="0">Algorithme :</dropdownList></presentation>
+      <presentation id="CpuLevel"><dropdownList refId="CpuLevelEnum" noSort="true" defaultItem="1">Niveau :</dropdownList></presentation>
+      <presentation id="MaxThreads"><decimalTextBox refId="MaxThreadsValue" defaultValue="8">Threads maximum :</decimalTextBox></presentation>
+      <presentation id="BandwidthLimit"><decimalTextBox refId="BandwidthValue" defaultValue="200">Mo/s :</decimalTextBox></presentation>
+      <presentation id="ArchiveFolder"><textBox refId="ArchiveFolderValue"><label>Dossier :</label></textBox></presentation>
+      <presentation id="Theme"><dropdownList refId="ThemeEnum" noSort="true" defaultItem="0">Thème :</dropdownList></presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

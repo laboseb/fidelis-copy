@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Fidelis Copy – Manuel d'utilisation</title>
+<style>
+@font-face { font-family: Inter; src: url("../../ui/fonts/Inter-Regular.otf"); font-weight: 400; }
+@font-face { font-family: Inter; src: url("../../ui/fonts/Inter-Medium.otf"); font-weight: 500; }
+@font-face { font-family: Inter; src: url("../../ui/fonts/Inter-SemiBold.otf"); font-weight: 600; }
+@font-face { font-family: Inter; src: url("../../ui/fonts/Inter-Bold.otf"); font-weight: 700; }
+@font-face { font-family: Mono; src: url("../../ui/fonts/JetBrainsMono-Regular.ttf"); }
+@page {
+  size: A4;
+  margin: 20mm 18mm 20mm 18mm;
+  @bottom-left { content: "© S.BAILLEUL - ver 1.0.0 - Dec. 2026"; font-family: Inter; font-size: 8pt; color: #4C5875; }
+  @bottom-right { content: "Fidelis Copy · page " counter(page); font-family: Inter; font-size: 8pt; color: #4C5875; }
+}
+@page cover { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
+:root { --navy: #0A1128; --navy2: #111B3A; --ink: #0E1A3A; --mu: #4C5875; --or: #B5521A; --or2: #A3461A; --line: #D8DDE8; --soft: #F4F2EE; --ok: #1C7A4F; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: Inter, sans-serif; color: var(--ink); font-size: 10.5pt; line-height: 1.5; }
+h1 { font-size: 24pt; margin: 0 0 4mm; color: var(--ink); line-height: 1.15; break-after: avoid; }
+h1 .num { color: var(--or); margin-right: 3mm; }
+h2 { font-size: 14pt; margin: 7mm 0 2mm; color: var(--ink); break-after: avoid; }
+h3 { font-size: 11.5pt; margin: 5mm 0 1.5mm; color: var(--or2); break-after: avoid; }
+p { margin: 0 0 2.5mm; }
+.chapter { break-before: page; }
+.kicker { font-size: 8.5pt; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--or); margin-bottom: 2mm; }
+.lead { font-size: 12pt; color: var(--mu); margin-bottom: 6mm; }
+code, .mono { font-family: Mono, monospace; font-size: 9pt; }
+pre { font-family: Mono, monospace; font-size: 8.4pt; background: var(--navy); color: #E9EDF7; padding: 4mm 5mm; border-radius: 3mm; white-space: pre-wrap; word-break: break-all; line-height: 1.55; break-inside: avoid; }
+pre .ok { color: #4CC38A; } pre .w { color: #F2924F; } pre .m { color: #A3AECB; }
+figure { margin: 4mm 0 5mm; break-inside: avoid; }
+figure img { width: 100%; border-radius: 2.5mm; border: 1px solid var(--line); display: block; }
+figcaption { font-size: 8.5pt; color: var(--mu); margin-top: 1.5mm; }
+.note { background: #FBEDE5; border-radius: 2.5mm; padding: 3mm 4mm; margin: 3mm 0; break-inside: avoid; }
+.note b { color: var(--or2); }
+.tip { background: #E8F4EE; border-radius: 2.5mm; padding: 3mm 4mm; margin: 3mm 0; break-inside: avoid; }
+.tip b { color: var(--ok); }
+table { width: 100%; border-collapse: collapse; margin: 3mm 0 5mm; font-size: 9.2pt; break-inside: auto; }
+th { background: var(--ink); color: #fff; text-align: left; padding: 2mm 2.5mm; font-weight: 600; }
+td { padding: 1.5mm 2.5mm; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr { break-inside: avoid; }
+table.cmp { font-size: 8.6pt; } table.cmp td { padding: 1.1mm 2.2mm; }
+figure.f78 { width: 78%; margin-left: auto; margin-right: auto; }
+td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight: 600; }
+.steps { counter-reset: s; margin: 2mm 0 4mm; padding: 0; list-style: none; }
+.steps li { counter-increment: s; position: relative; padding: 0 0 2.5mm 10mm; break-inside: avoid; }
+.steps li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 6.5mm; height: 6.5mm; border-radius: 50%; background: var(--or); color: #fff; font-weight: 700; font-size: 9pt; display: flex; align-items: center; justify-content: center; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 3.5mm; }
+.card { border: 1px solid var(--line); border-radius: 3mm; padding: 3mm 3.5mm; break-inside: avoid; }
+.card h4 { margin: 0 0 1.5mm; font-size: 10.5pt; color: var(--ink); }
+.card p { font-size: 9.3pt; color: var(--mu); margin: 0; }
+.card .ic { width: 8mm; height: 8mm; border-radius: 2mm; background: var(--or); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; margin-bottom: 2mm; }
+.kbd { font-family: Inter; font-size: 8.5pt; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 1.2mm; padding: 0 1.5mm; background: #fff; white-space: nowrap; }
+.ui { font-weight: 600; color: var(--or2); }
+.anno { position: relative; }
+.anno .dot { position: absolute; width: 7mm; height: 7mm; margin: -3.5mm 0 0 -3.5mm; border-radius: 50%; background: #F2924F; color: #0A1128; font-weight: 700; font-size: 9pt; display: flex; align-items: center; justify-content: center; border: 2px solid #fff; box-shadow: 0 0.5mm 1.5mm rgba(0,0,0,.4); }
+.legend { columns: 2; column-gap: 6mm; font-size: 9.3pt; }
+.legend div { break-inside: avoid; margin-bottom: 1.5mm; }
+.legend b { color: var(--or2); }
+.flow { display: grid; grid-template-columns: 1fr 6mm 1fr 6mm 1fr 6mm 1fr; align-items: center; margin: 4mm 0 6mm; break-inside: avoid; }
+.flow .b { background: var(--navy2); color: #E9EDF7; border-radius: 2.5mm; padding: 3mm; font-size: 8.8pt; min-height: 18mm; }
+.flow .b b { display: block; color: #FFB27A; margin-bottom: 1mm; font-size: 9.3pt; }
+.flow .a { text-align: center; color: var(--or); font-weight: 700; }
+.flow .b.ok { background: #1C7A4F; } .flow .b.ok b { color: #fff; }
+.toc { font-size: 11pt; }
+.toc div { display: flex; border-bottom: 1px dotted var(--line); padding: 2mm 0; }
+.toc div span:first-child { color: var(--or); font-weight: 700; width: 10mm; }
+/* Couverture */
+.cover { page: cover; height: 297mm; background: var(--navy); color: #E9EDF7; position: relative; overflow: hidden; }
+.cover .band { position: absolute; left: 0; right: 0; bottom: 0; height: 92mm; background: var(--navy2); }
+.cover .in { position: absolute; left: 22mm; right: 22mm; top: 48mm; }
+.cover img.logo { width: 30mm; height: 30mm; }
+.cover h1 { color: #fff; font-size: 42pt; margin: 10mm 0 2mm; }
+.cover .sub { font-size: 16pt; color: #FFB27A; font-weight: 600; }
+.cover .desc { font-size: 12pt; color: #C9D2EA; margin-top: 8mm; max-width: 140mm; line-height: 1.55; }
+.cover .shot { position: absolute; left: 22mm; right: 22mm; bottom: 34mm; }
+.cover .shot img { width: 100%; border-radius: 3mm; box-shadow: 0 3mm 10mm rgba(0,0,0,.5); }
+.cover .foot { position: absolute; left: 22mm; right: 22mm; bottom: 12mm; font-size: 9pt; color: #A3AECB; display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+
+<!-- ───────── Couverture ───────── -->
+<section class="cover">
+  <div class="band"></div>
+  <div class="in">
+    <img class="logo" src="img/logo.png" alt="">
+    <h1>Fidelis Copy</h1>
+    <div class="sub">Manuel d'utilisation</div>
+    <div class="desc">La copie de fichiers rapide, multi-thread et vérifiée octet par octet. Chaque fichier est relu sur la destination et son empreinte SHA est comparée à l'original, avec un journal complet et une archive scellée comme preuve.</div>
+  </div>
+  <div class="shot"><img src="img/m_done.png" alt="Fenêtre principale de Fidelis Copy après une copie fidèle"></div>
+  <div class="foot"><span>© S.BAILLEUL - ver 1.0.0 - Dec. 2026</span><span>Windows 10 · Windows 11 · Windows Server</span></div>
+</section>
+
+<!-- ───────── Sommaire ───────── -->
+<section class="chapter">
+  <div class="kicker">Sommaire</div>
+  <h1>Ce que contient ce manuel</h1>
+  <div class="toc">
+    <div><span>1</span><span>Pourquoi Fidelis Copy plutôt que l'Explorateur Windows</span></div>
+    <div><span>2</span><span>Installer Fidelis Copy</span></div>
+    <div><span>3</span><span>Découvrir l'écran principal</span></div>
+    <div><span>4</span><span>Six exemples pas à pas, sans connaissance informatique</span></div>
+    <div><span>5</span><span>Les réglages expliqués simplement</span></div>
+    <div><span>6</span><span>Journal, rapport et archive scellée</span></div>
+    <div><span>7</span><span>Tâches enregistrées et planification</span></div>
+    <div><span>8</span><span>Ligne de commande et serveurs</span></div>
+    <div><span>9</span><span>Déploiement en entreprise par stratégie de groupe (GPO)</span></div>
+    <div><span>10</span><span>Questions fréquentes et dépannage</span></div>
+    <div><span>11</span><span>Caractéristiques techniques</span></div>
+  </div>
+  <div class="tip" style="margin-top:8mm"><b>Aide intégrée.</b> L'essentiel de ce manuel est aussi disponible dans le logiciel, page <span class="ui">Aide</span> de la barre latérale.</div>
+</section>
+
+<!-- ───────── 1. Avantages ───────── -->
+<section class="chapter">
+  <div class="kicker">Chapitre 1</div>
+  <h1><span class="num">1</span>Pourquoi Fidelis Copy plutôt que l'Explorateur Windows</h1>
+  <p class="lead">L'Explorateur copie vos fichiers, mais il ne vérifie jamais le résultat, ne garde aucune trace et s'arrête au premier obstacle. Fidelis Copy est fait pour les copies qui comptent : sauvegardes, archives de projets, migrations de serveurs, remises de documents à un client.</p>
+
+  <div class="grid2">
+    <div class="card"><div class="ic">✓</div><h4>Une copie prouvée fidèle</h4><p>Chaque fichier est relu sur la destination et son empreinte SHA-256, SHA-512 ou BLAKE3 est comparée à celle de l'original. Un seul octet différent est détecté.</p></div>
+    <div class="card"><div class="ic">⇉</div><h4>Plusieurs fichiers à la fois</h4><p>Jusqu'à 48 copies simultanées, dimensionnées selon le nombre de cœurs du processeur et le type de disque (SSD, disque dur, réseau).</p></div>
+    <div class="card"><div class="ic">∞</div><h4>Chemins de plus de 260 caractères</h4><p>Les dossiers profonds que l'Explorateur refuse (« nom de fichier trop long ») sont copiés normalement, en local comme sur le réseau.</p></div>
+    <div class="card"><div class="ic">§</div><h4>Une trace complète</h4><p>Journal fichier par fichier (source, destination, empreinte), rapport HTML et CSV, archive .zip scellée : vous pouvez prouver ce qui a été copié.</p></div>
+    <div class="card"><div class="ic">↻</div><h4>Rien n'est laissé à moitié</h4><p>Chaque fichier est écrit sous un nom temporaire, vérifié, puis renommé. Une coupure ne laisse jamais un fichier tronqué qui aurait l'air complet.</p></div>
+    <div class="card"><div class="ic">▶</div><h4>Sans surveillance</h4><p>Les fichiers verrouillés sont réessayés automatiquement, les erreurs sont listées à la fin au lieu d'arrêter la copie avec une fenêtre qui attend un clic.</p></div>
+  </div>
+
+  <h2>Comparaison point par point</h2>
+  <table class="cmp">
+    <tr><th style="width:46%">Besoin</th><th style="width:27%">Explorateur Windows</th><th style="width:27%">Fidelis Copy</th></tr>
+    <tr><td>Vérifier que la copie est identique à l'original</td><td class="n">Non</td><td class="y">Oui, empreinte de chaque fichier</td></tr>
+    <tr><td>Relire ce qui est réellement écrit sur le disque, pas la mémoire cache</td><td class="n">Non</td><td class="y">Oui, relecture sans cache</td></tr>
+    <tr><td>Chemins de plus de 260 caractères</td><td class="n">Souvent refusés</td><td class="y">Oui</td></tr>
+    <tr><td>Journal : quel fichier, d'où, vers où, avec quelle empreinte</td><td class="n">Aucun</td><td class="y">Complet, archivable, scellé</td></tr>
+    <tr><td>Ne recopier que ce qui a changé</td><td class="n">Non (questions fichier par fichier)</td><td class="y">Mode Différentielle</td></tr>
+    <tr><td>Destination miroir exacte de la source</td><td class="n">Non</td><td class="y">Mode Synchroniser, avec simulation</td></tr>
+    <tr><td>Déplacer sans risque de perdre l'original</td><td>Supprime après copie, sans vérifier</td><td class="y">Supprime seulement après vérification réussie</td></tr>
+    <tr><td>Comportement sur un fichier ouvert ou une erreur</td><td>S'arrête et attend une réponse</td><td class="y">Réessaie, continue, signale à la fin</td></tr>
+    <tr><td>Copie interrompue</td><td>Fichier partiel possible, tout à refaire</td><td class="y">Aucun fichier partiel, reprise en Différentielle</td></tr>
+    <tr><td>Annuler une copie et retirer ce qui a déjà été copié</td><td class="n">Non, les fichiers copiés restent</td><td class="y">Arrêt d'urgence avec effacement de la copie partielle</td></tr>
+    <tr><td>Savoir combien de temps a pris la copie</td><td class="n">Non</td><td class="y">Durée affichée et inscrite au rapport</td></tr>
+    <tr><td>Rejouer et planifier la même copie</td><td class="n">Non</td><td class="y">Tâches enregistrées, Planificateur Windows</td></tr>
+    <tr><td>Doser l'effort du processeur</td><td class="n">Non</td><td class="y">Discret, Équilibré, Maximal</td></tr>
+    <tr><td>Limiter le débit réseau</td><td class="n">Non</td><td class="y">Oui, en Mo/s</td></tr>
+    <tr><td>Paramètres imposés par l'administrateur</td><td class="n">Non</td><td class="y">Stratégies de groupe (ADMX)</td></tr>
+  </table>
+
+  <h2>Comment la fidélité est garantie</h2>
+  <div class="flow">
+    <div class="b"><b>1. Lecture</b>L'original est lu une seule fois. Son empreinte A est calculée pendant la lecture.</div><div class="a">→</div>
+    <div class="b"><b>2. Écriture</b>Les données sont écrites sous un nom temporaire, puis forcées sur le disque.</div><div class="a">→</div>
+    <div class="b"><b>3. Relecture</b>Le fichier copié est relu sans la mémoire cache de Windows. Empreinte B.</div><div class="a">→</div>
+    <div class="b ok"><b>4. Comparaison</b>A = B : le fichier est renommé et validé. Sinon : nouvelle copie, puis erreur signalée.</div>
+  </div>
+
+  <h2>Et la vitesse ?</h2>
+  <p>Une copie vérifiée demande plus de travail qu'une copie simple : la destination est relue. Fidelis Copy compense en copiant plusieurs fichiers en parallèle, en lisant et écrivant en même temps sur les gros fichiers (tampons de 4 Mo), et en ne relisant jamais la source. Sur des dossiers contenant beaucoup de petits fichiers, ou vers un NAS, le gain du parallélisme est généralement net par rapport à l'Explorateur, qui copie un fichier après l'autre.</p>
+  <p><b>Pour mesurer sur votre poste :</b> chronométrez la même copie avec l'Explorateur, puis avec Fidelis Copy en mode <span class="ui">Tout copier</span>. La carte « Durée » donne le temps exact.</p>
+</section>
+
+<!-- ───────── 2. Installation ───────── -->
+<section class="chapter">
+  <div class="kicker">Chapitre 2</div>
+  <h1><span class="num">2</span>Installer Fidelis Copy</h1>
+  <ol class="steps">
+    <li>Double-cliquez sur <b>FidelisCopy-1.0.0-setup.exe</b>.</li>
+    <li>Choisissez <span class="ui">Installer pour tous les utilisateurs</span> (droits administrateur) ou <span class="ui">pour moi uniquement</span> (aucun droit particulier).</li>
+    <li>Acceptez la licence (GNU GPL v3), puis gardez les options proposées :
+      <br>• <b>Intégrer à l'Explorateur Windows</b> : ajoute « Coller avec Fidelis Copy » au clic droit et Fidelis Copy au menu <i>Envoyer vers</i>.
+      <br>• <b>Ajouter fidelisc.exe au PATH</b> : seulement si vous comptez utiliser la ligne de commande.
+      <br>• <b>Créer une icône sur le Bureau</b>.</li>
+    <li>Cliquez sur <span class="ui">Installer</span>, puis <span class="ui">Terminer</span>. Fidelis Copy se lance.</li>
+  </ol>
+  <div class="note"><b>Avertissement Windows SmartScreen.</b> Tant que le programme n'est pas signé par un certificat de signature de code, Windows peut afficher « Windows a protégé votre ordinateur ». Cliquez sur <span class="ui">Informations complémentaires</span> puis <span class="ui">Exécuter quand même</span>.</div>
+  <p>En installation administrateur, l'installeur active aussi la prise en charge des chemins longs dans Windows (<code>LongPathsEnabled</code>). Fidelis Copy fonctionne avec des chemins longs même sans ce réglage.</p>
+  <h2>Ce qui est installé</h2>
+  <table>
+    <tr><th style="width:35%">Élément</th><th>Rôle</th></tr>
+    <tr><td><code>fidelis.exe</code></td><td>Le logiciel avec son interface.</td></tr>
+    <tr><td><code>fidelisc.exe</code></td><td>La version en ligne de commande, pour les scripts, la planification et les serveurs.</td></tr>
+    <tr><td><code>GPO\</code></td><td>Modèles de stratégie de groupe (FidelisCopy.admx, .adml français et anglais).</td></tr>
+    <tr><td><code>Deploiement\</code></td><td>Script d'installation silencieuse pour le déploiement en entreprise.</td></tr>
+    <tr><td>Manuel PDF</td><td>Ce document, accessible depuis le menu Démarrer.</td></tr>
+  </table>
+  <p>Vos tâches et paramètres sont enregistrés dans <code>%APPDATA%\FidelisCopy</code>, l'historique et les journaux dans <code>%LOCALAPPDATA%\FidelisCopy\runs</code>, les archives dans <code>Documents\Fidelis Copy\Archives</code>. La désinstallation (Paramètres Windows › Applications) les conserve.</p>
+</section>
+
+<!-- ───────── 3. Écran principal ───────── -->
+<section class="chapter">
+  <div class="kicker">Chapitre 3</div>
+  <h1><span class="num">3</span>Découvrir l'écran principal</h1>
+  <figure class="anno">
+    <img src="img/m_ready.png" alt="Écran Nouvelle copie">
+    <span class="dot" style="left:9%;top:12.7%">1</span>
+    <span class="dot" style="left:27%;top:16.5%">2</span>
+    <span class="dot" style="left:46%;top:24.9%">3</span>
+    <span class="dot" style="left:27%;top:36.4%">4</span>
+    <span class="dot" style="left:23%;top:50%">5</span>
+    <span class="dot" style="left:23%;top:59%">6</span>
+    <span class="dot" style="left:46%;top:59%">7</span>
+    <span class="dot" style="left:23%;top:72%">8</span>
+    <span class="dot" style="left:23%;top:83.6%">9</span>
+    <span class="dot" style="left:68%;top:13.4%">10</span>
+    <span class="dot" style="left:83%;top:88%">11</span>
+    <span class="dot" style="left:70%;top:5.3%">12</span>
+  </figure>
+  <div class="legend">
+    <div><b>1 Barre latérale</b> : nouvelle copie, tâches enregistrées, historique, paramètres, aide.</div>
+    <div><b>2 Nom de la tâche</b> : il apparaît dans le journal, le rapport et le nom de l'archive.</div>
+    <div><b>3 Ajouter des sources</b> : fichiers, dossiers, ou ce que vous avez copié avec <span class="kbd">Ctrl</span>+<span class="kbd">C</span> dans l'Explorateur.</div>
+    <div><b>4 Destination</b> : dossier local, clé USB, disque externe ou partage réseau <code>\\serveur\partage</code>. La pastille orange signale un chemin de plus de 260 caractères.</div>
+    <div><b>5 Mode</b> : Tout copier, Différentielle, Synchroniser, Déplacer.</div>
+    <div><b>6 Empreinte</b> : SHA-256, SHA-512 ou BLAKE3.</div>
+    <div><b>7 Processeur</b> : Discret, Équilibré ou Maximal.</div>
+    <div><b>8 Options</b> : vérification, droits NTFS, écriture garantie, simulation, archivage.</div>
+    <div><b>9 Exclusions, threads, limite de débit</b>.</div>
+    <div><b>10 Progression</b> : pourcentage, débit, durée (temps écoulé et temps restant), fichiers, erreurs, courbe de débit, activité de chaque thread.</div>
+    <div><b>11 Lancer</b> la copie (orange) ou la simulation (bleu clair), puis Pause ou Arrêt d'urgence pendant l'exécution.</div>
+    <div><b>12 Thème</b> clair ou sombre, nouvelle tâche, enregistrement de la tâche.</div>
+  </div>
+  <div class="tip"><b>Infobulles :</b> laissez la souris une demi-seconde sur un bouton, une option ou un mode : une bulle explique en une phrase à quoi il sert. Pratique pour découvrir le logiciel sans ouvrir l'aide.</div>
+  <h2>Pendant la copie</h2>
+  <figure class="f78"><img src="img/m_run.png" alt="Copie en cours"><figcaption>Deux barres avancent en parallèle : la verte « Copie » montre ce qui est déjà écrit sur la destination, l'orange « Vérification » ce qui a été relu et reconnu identique à l'original. À la fin d'une copie fidèle, les deux barres sont pleines et superposées à 100 %. Chaque ligne « Threads actifs » montre le fichier traité par un thread et son étape : copie, écriture, vérification. La carte « Durée » affiche le temps écoulé et, en dessous, le temps restant estimé.</figcaption></figure>
+</section>
+
+<section>
+  <h2>Arrêt d'urgence</h2>
+  <figure class="f78"><img src="img/m_stop.png" alt="Arrêt d'urgence"><figcaption>Le bouton rouge <span class="ui">Arrêt d'urgence</span> fige la copie à l'instant, puis demande quoi faire.</figcaption></figure>
+  <table style="break-inside:avoid">
+    <tr><th style="width:30%">Choix</th><th>Ce qui se passe</th></tr>
+    <tr><td><b>Reprendre la copie</b></td><td>La copie continue là où elle était. Rien n'est perdu.</td></tr>
+    <tr><td><b>Arrêter et conserver</b></td><td>La copie s'arrête. Les fichiers déjà copiés et vérifiés restent dans la destination. Relancer plus tard en mode <span class="ui">Différentielle</span> reprend là où vous vous étiez arrêté.</td></tr>
+    <tr><td><b>Arrêter et effacer la copie</b></td><td>La copie s'arrête et tous les fichiers et dossiers <i>créés par cette copie</i> sont supprimés de la destination. Les fichiers qui existaient déjà avant ne sont jamais effacés. Le journal liste chaque fichier effacé (ligne <code>EFFACE</code>).</td></tr>
+  </table>
+  <div class="note"><b>Jamais de fichier à moitié copié :</b> chaque fichier est écrit sous un nom provisoire, vérifié, puis seulement renommé. Un arrêt, une coupure de courant ou un câble débranché ne laissent donc jamais un fichier tronqué sous son vrai nom dans la destination.</div>
+  <h2>Simulation : le bouton passe en bleu clair</h2>
+  <figure class="f78"><img src="img/m_sim.png" alt="Simulation"><figcaption>Quand <span class="ui">Simulation</span> est cochée, le bouton devient bleu clair et affiche « Lancer la simulation (rien n'est écrit) ». Une vraie copie garde le bouton orange : impossible de confondre les deux. En simulation, la barre verte s'appelle « Analyse » et la barre « Vérification » reste vide, puisque rien n'est écrit.</figcaption></figure>
+</section>
+
+<section>
+  <h2>À la fin de la copie</h2>
+  <figure class="f78"><img src="img/m_done.png" alt="Copie terminée"><figcaption>« Copie fidèle ✓ » : tous les fichiers ont été relus et leurs empreintes sont identiques à celles des originaux. La carte « Durée » indique le temps total de la tâche, aussi inscrit dans le journal, le rapport HTML et l'historique. Les liens ouvrent le journal, le rapport HTML et le dossier des archives.</figcaption></figure>
+  <h2>Thème clair</h2>
+  <figure class="f78"><img src="img/m_light.png" alt="Thème clair"><figcaption>Bouton <span class="ui">Thème clair</span> en haut à droite, ou page Paramètres. Le choix est mémorisé.</figcaption></figure>
+</section>
+
+<!-- ───────── 4. Exemples ───────── -->
+<section class="chapter">
+  <div class="kicker">Chapitre 4</div>
+  <h1><span class="num">4</span>Six exemples pas à pas</h1>
+  <p class="lead">Ces exemples ne demandent aucune connaissance informatique. Suivez les étapes dans l'ordre.</p>
+
+  <h2>Exemple 1 · Sauvegarder « Mes documents » sur une clé USB</h2>
+  <ol class="steps">
+    <li>Branchez la clé USB et ouvrez Fidelis Copy.</li>
+    <li>Dans <span class="ui">Nom de la tâche</span>, écrivez par exemple <i>Documents sur clé USB</i>.</li>
+    <li>Cliquez sur <span class="ui">+ Dossier</span> et choisissez votre dossier <i>Documents</i>.</li>
+    <li>À côté de <span class="ui">Destination</span>, cliquez sur <span class="ui">Parcourir</span> et choisissez la clé USB (par exemple <code>F:\</code>).</li>
+    <li>Laissez le mode <span class="ui">Différentielle</span> et la vérification <span class="ui">SHA-256</span>.</li>
+    <li>Cliquez sur <span class="ui">Lancer la copie</span>. Attendez « Copie fidèle ✓ ».</li>
+    <li>Cliquez sur <span class="ui">Enregistrer la tâche</span>. La prochaine fois, ouvrez <span class="ui">Tâches enregistrées</span> et cliquez sur <span class="ui">Exécuter</span> : seuls les fichiers nouveaux ou modifiés seront copiés.</li>
+  </ol>
+  <div class="tip"><b>Pourquoi c'est mieux qu'un glisser-déposer ?</b> Une clé USB bon marché peut écrire des données abîmées sans aucun message d'erreur. Ici, chaque fichier est relu sur la clé : si un fichier est mal écrit, vous le savez tout de suite.</div>
+
+  <h2>Exemple 2 · Remettre un dossier à un client avec une preuve</h2>
+  <ol class="steps">
+    <li>Nommez la tâche, par exemple <i>Remise plans Atelier Martin – indice F</i>.</li>
+    <li>Ajoutez le dossier des plans comme source, la clé ou le partage du client comme destination.</li>
+    <li>Choisissez le mode <span class="ui">Tout copier</span> et laissez <span class="ui">Archiver le rapport</span> coché.</li>
+    <li>Lancez la copie. À la fin, cliquez sur <span class="ui">Dossier des archives</span> : l'archive .zip contient la liste de chaque fichier remis avec son empreinte.</li>
+    <li>Conservez cette archive. Si un jour un fichier est contesté, son empreinte prouve ce qui a été remis.</li>
+  </ol>
+
+  <h2>Exemple 3 · Copier depuis l'Explorateur, comme d'habitude</h2>
+  <ol class="steps">
+    <li>Dans l'Explorateur, sélectionnez les fichiers ou dossiers et faites <span class="kbd">Ctrl</span>+<span class="kbd">C</span> (ou <span class="kbd">Ctrl</span>+<span class="kbd">X</span> pour déplacer).</li>
+    <li>Allez dans le dossier de destination, faites un clic droit dans un espace vide, puis <span class="ui">Coller avec Fidelis Copy</span>. Sous Windows 11, ouvrez d'abord <span class="ui">Afficher d'autres options</span> (ou <span class="kbd">Maj</span>+<span class="kbd">F10</span>).</li>
+    <li>Fidelis Copy s'ouvre et démarre aussitôt, avec vérification. Après un <span class="kbd">Ctrl</span>+<span class="kbd">X</span>, il passe en mode <span class="ui">Déplacer</span> : les originaux ne sont supprimés qu'une fois la copie vérifiée.</li>
+  </ol>
+  <p>Autre méthode : clic droit sur des fichiers › <span class="ui">Envoyer vers</span> › <span class="ui">Fidelis Copy</span>. Les fichiers sont ajoutés comme sources, il ne reste qu'à choisir la destination.</p>
+</section>
+
+<section class="chapter">
+  <h2 style="margin-top:0">Exemple 4 · Une sauvegarde automatique chaque soir</h2>
+  <ol class="steps">
+    <li>Préparez la copie (sources, destination sur le NAS, mode <span class="ui">Différentielle</span>), donnez-lui un nom et cliquez sur <span class="ui">Enregistrer la tâche</span>.</li>
+    <li>Ouvrez <span class="ui">Tâches enregistrées</span> et cliquez sur <span class="ui">Planifier…</span> sur la ligne de la tâche.</li>
+    <li>Dans la fenêtre de planification, choisissez <span class="ui">Certains jours de la semaine</span>, cochez du lundi au vendredi, tapez l'heure <i>20:00</i>, puis cliquez sur <span class="ui">Enregistrer</span>. Fidelis Copy transmet ces réglages au <b>Planificateur de tâches de Windows</b> et vérifie qu'ils y sont bien. La ligne affiche alors en vert la prochaine exécution.</li>
+    <li>Chaque soir, c'est Windows qui lance la copie, sans fenêtre, même si Fidelis Copy est fermé. Le résultat apparaît dans <span class="ui">Historique &amp; rapports</span>.</li>
+    <li>Pour suspendre l'automatisme, décochez <span class="ui">Planification active</span>. Pour l'arrêter définitivement, cliquez sur <span class="ui">Supprimer la planification</span>. Supprimer la tâche retire aussi sa planification.</li>
+  </ol>
+  <figure><img src="img/m_tasks.png" alt="Tâches enregistrées"><figcaption>Une tâche planifiée affiche en vert sa fréquence et sa prochaine exécution, puis sa dernière exécution et son résultat. L'infobulle explique chaque bouton.</figcaption></figure>
+  <div class="tip"><b>Conseil :</b> réglez le processeur sur <span class="ui">Discret</span> pour une tâche qui tourne pendant que vous travaillez, et sur <span class="ui">Maximal</span> pour une tâche de nuit.</div>
+
+  <h2>Exemple 5 · Déplacer les photos de l'appareil vers le serveur</h2>
+  <ol class="steps">
+    <li>Source : la carte mémoire (par exemple <code>G:\DCIM</code>). Destination : <code>\\NAS\Photos\2026</code>.</li>
+    <li>Mode <span class="ui">Déplacer</span>. Empreinte <span class="ui">BLAKE3</span> pour aller plus vite sur de gros volumes.</li>
+    <li>Le bouton devient <span class="ui">Lancer le déplacement</span>. Cliquez : une fenêtre rouge « Action à risque » demande de taper exactement <b>OUI JE VEUX DEPLACER</b>. Le bouton <span class="ui">Lancer</span> ne s'active qu'une fois la phrase exacte saisie. En cas de doute, <span class="ui">Simuler d'abord</span>.</li>
+    <li>Chaque photo n'est effacée de la carte qu'après avoir été relue et reconnue identique sur le serveur. Une photo en erreur reste sur la carte.</li>
+  </ol>
+  <figure style="width:75%"><img src="img/m_move.png" alt="Confirmation du déplacement"><figcaption>Le déplacement supprime les originaux : il faut taper la phrase de confirmation pour le lancer.</figcaption></figure>
+
+  <h2>Exemple 6 · Vérifier, des mois plus tard, qu'une sauvegarde est intacte</h2>
+  <ol class="steps">
+    <li>Ouvrez <span class="ui">Historique &amp; rapports</span> et cliquez sur la copie concernée.</li>
+    <li>Cliquez sur <span class="ui">Revérifier la destination</span>.</li>
+    <li>Fidelis Copy relit chaque fichier copié et compare son empreinte à celle enregistrée le jour de la copie. Les fichiers qui étaient déjà identiques ce jour-là (non recopiés en mode Différentielle) sont aussi contrôlés : leur copie est comparée à l'original actuel. Le résultat s'affiche : « N fichiers conformes », ou la liste des fichiers modifiés, abîmés ou disparus.</li>
+  </ol>
+  <div class="note"><b>À faire avant de supprimer des originaux :</b> une revérification confirme que la sauvegarde est toujours lisible et intacte sur son support.</div>
+</section>
+
+<!-- ───────── 5. Réglages ───────── -->
+<section class="chapter">
+  <div class="kicker">Chapitre 5</div>
+  <h1><span class="num">5</span>Les réglages expliqués simplement</h1>
+  <h2>Les quatre modes</h2>
+  <table>
+    <tr><th style="width:22%">Mode</th><th>Ce qu'il fait</th><th style="width:30%">Quand l'utiliser</th></tr>
+    <tr><td><b>Tout copier</b></td><td>Copie tout et remplace les fichiers existants.</td><td>Première copie, remise à un client.</td></tr>
+    <tr><td><b>Différentielle</b></td><td>Ignore les fichiers déjà identiques (même taille, même date de modification). Copie les nouveaux et les modifiés.</td><td>Sauvegardes régulières, reprise d'une copie interrompue. Conseillé par défaut.</td></tr>
+    <tr><td><b>Synchroniser</b></td><td>Comme Différentielle, puis supprime de la destination ce qui n'existe plus dans la source. Une confirmation propose d'abord une simulation.</td><td>Garder un miroir exact. Attention : une suppression dans la source se répercute.</td></tr>
+    <tr><td><b>Déplacer</b></td><td>Copie, vérifie, puis supprime l'original. Jamais de suppression si la vérification échoue. Demande de taper « OUI JE VEUX DEPLACER » avant de commencer.</td><td>Vider une carte mémoire, archiver un projet terminé.</td></tr>
+  </table>
+  <figure style="width:75%"><img src="img/m_confirm.png" alt="Confirmation de synchronisation"><figcaption>Avant une synchronisation, Fidelis Copy propose une simulation qui liste ce qui serait supprimé, sans rien toucher.</figcaption></figure>
+  <h2>L'empreinte</h2>
+  <p>L'empreinte est une signature calculée à partir du contenu d'un fichier. Deux fichiers différents d'un seul octet ont des empreintes complètement différentes. Comparer les empreintes de l'original et de la copie prouve qu'ils sont identiques.</p>
+  <table>
+    <tr><th style="width:22%">Algorithme</th><th>Caractéristiques</th></tr>
+    <tr><td><b>SHA-256</b></td><td>La référence, reconnue par tous les outils et dans les procédures d'audit. Conseillé.</td></tr>
+    <tr><td><b>SHA-512</b></td><td>Empreinte plus longue, pour les exigences les plus strictes. Souvent plus rapide que SHA-256 sur les processeurs sans accélération SHA.</td></tr>
+    <tr><td><b>BLAKE3</b></td><td>Aussi sûr, plusieurs fois plus rapide. Idéal pour de très gros volumes sur des disques rapides.</td></tr>
+  </table>
+  <h2>Utilisation du processeur</h2>
+  <table>
+    <tr><th style="width:22%">Niveau</th><th>Effet</th></tr>
+    <tr><td><b>Discret</b></td><td>Priorité basse pour le processeur et pour les accès disque. Le poste reste fluide, la copie prend un peu plus de temps.</td></tr>
+    <tr><td><b>Équilibré</b></td><td>Environ la moitié des cœurs du processeur, priorité normale. Réglage par défaut.</td></tr>
+    <tr><td><b>Maximal</b></td><td>Tous les cœurs, priorité haute : la copie monopolise la machine pour finir au plus vite.</td></tr>
+  </table>
+  <p>Le nombre de threads est calculé à partir du nombre de cœurs de la machine et du type de disque. Sur un disque dur à plateaux, Fidelis Copy limite volontairement à 1 ou 2 threads : au-delà, la tête de lecture ferait des allers-retours et la copie ralentirait. Le champ <span class="ui">Threads</span> permet de forcer une valeur (0 = automatique).</p>
+  <h2>Options</h2>
+  <table>
+    <tr><th style="width:34%">Option</th><th>Rôle</th></tr>
+    <tr><td>Relire et vérifier la destination</td><td>Le cœur de la fidélité. À laisser coché.</td></tr>
+    <tr><td>Écriture garantie sur disque</td><td>Oblige Windows à écrire physiquement chaque fichier avant de continuer. Protège d'une coupure de courant ou d'un retrait de clé USB.</td></tr>
+    <tr><td>Copier les droits NTFS (ACL)</td><td>Reproduit les autorisations d'accès des fichiers. Utile entre serveurs d'un même domaine.</td></tr>
+    <tr><td>Simulation</td><td>N'écrit rien : le journal indique ce qui serait copié, ignoré ou supprimé.</td></tr>
+    <tr><td>Archiver le rapport</td><td>Crée l'archive .zip scellée en fin de copie.</td></tr>
+    <tr><td>Exclure</td><td>Motifs séparés par « ; », par exemple <code>*.tmp; Thumbs.db; ~$*</code> (fichiers temporaires d'Office).</td></tr>
+    <tr><td>Limite Mo/s</td><td>Plafonne le débit pour ne pas saturer le réseau pendant les heures de bureau. 0 = sans limite.</td></tr>
+  </table>
+  <p>La page <span class="ui">Paramètres</span> permet de choisir le dossier des archives et d'enregistrer les options actuelles comme valeurs par défaut.</p>
+</section>
+
+<!-- ───────── 6. Journal ───────── -->
+<section class="chapter">
+  <div class="kicker">Chapitre 6</div>
+  <h1><span class="num">6</span>Journal, rapport et archive scellée</h1>
+  <figure><img src="img/m_hist.png" alt="Historique et rapports"><figcaption>Page Historique &amp; rapports : chaque exécution, son journal coloré (vert = copié et vérifié) et les actions possibles.</figcaption></figure>
+  <h2>Ce que contient chaque exécution</h2>
+  <table>
+    <tr><th style="width:30%">Fichier</th><th>Contenu</th></tr>
+    <tr><td><code>journal.log</code></td><td>Une ligne par fichier : heure, statut, empreinte, chemin source, chemin destination, taille. En tête : tâche, mode, sources, destination, nombre de threads et niveau processeur. En fin : bilan.</td></tr>
+    <tr><td><code>rapport.html</code></td><td>Rapport lisible et imprimable, avec le verdict et le tableau des fichiers.</td></tr>
+    <tr><td><code>rapport.csv</code></td><td>Le même tableau pour Excel (séparateur point-virgule).</td></tr>
+    <tr><td><code>manifeste.sha256</code></td><td>Liste des empreintes au format standard, vérifiable avec d'autres outils (<code>sha256sum</code>, <code>b3sum</code>…).</td></tr>
+    <tr><td><code>SCEAU.txt</code></td><td>Empreinte SHA-256 de chacun des documents ci-dessus : toute modification ultérieure d'un rapport est détectable.</td></tr>
+  </table>
+  <h2>Extrait de journal</h2>
+<pre>[11:04:23] TÂCHE « Sauvegarde Projets – Décembre 2026 »  mode=Différentielle  hachage=SHA-256
+[11:04:23] SOURCE D:\Clients
+[11:04:23] DESTINATION \\NAS-BUREAU\Sauvegardes\Projets
+[11:04:23] ANALYSE 144 fichiers, 2,3 Go · source SSD · destination réseau · 6 threads · processeur Équilibré (8 cœurs)
+<span class="ok">[11:04:24] OK</span>      9f2c1a7e…b04d  D:\Clients\…\Révisions indice F\PLAN-CM-204-F.dwg  →  \\NAS-BUREAU\…\PLAN-CM-204-F.dwg  (6,1 Mo)
+<span class="m">[11:04:24] IDEM</span>    E:\Photos\Chantiers\2026-10\DSC_03188.NEF  (déjà identique, ignoré)
+<span class="ok">[11:04:25] OK</span>      c7a90b52…1f6e  E:\Photos\Chantiers\2026-11\DSC_04412.NEF  →  \\NAS-BUREAU\…\DSC_04412.NEF  (8,4 Mo)
+<span class="ok">[11:04:51] OK</span>      5e0b71c4…a91c  E:\Photos\Chantiers\2026-11\Releve.xlsx  →  \\NAS-BUREAU\…\Releve.xlsx  (212 Ko)  <span class="w">[1 nouvelle(s) tentative(s)]</span>
+[11:04:59] FIN    144 fichiers copiés · 0 identiques · 0 supprimés · 0 erreur(s) · 2,3 Go · 11 s · 213 Mo/s</pre>
+  <p>Dans le journal réel, les empreintes sont écrites en entier (64 caractères pour SHA-256) ; elles sont abrégées ici pour la lisibilité.</p>
+  <h2>L'archive</h2>
+  <p>L'archive <code>AAAA-MM-JJ_HHMMSS_Nom-de-la-tache.zip</code> regroupe tous ces fichiers. Elle est créée automatiquement si l'option est cochée, ou à la demande avec <span class="ui">Archiver le rapport</span> dans l'historique. Le dossier par défaut est <code>Documents\Fidelis Copy\Archives</code> ; il peut être placé sur un serveur, y compris par stratégie de groupe.</p>
+</section>
+
+<!-- ───────── 7. Tâches ───────── -->
+<section class="chapter">
+  <div class="kicker">Chapitre 7</div>
+  <h1><span class="num">7</span>Tâches enregistrées et planification</h1>
+  <p>Une tâche enregistrée mémorise tout : nom, sources, destination, mode, empreinte, niveau processeur, options, exclusions et limite de débit. Le bouton <span class="ui">Enregistrer la tâche</span> crée ou met à jour la tâche portant ce nom.</p>
+  <h2>Tout se règle dans Fidelis Copy</h2>
+  <p>Vous n'avez jamais besoin d'ouvrir le Planificateur de tâches de Windows : création, modification, activation, test et suppression se font dans Fidelis Copy, avec le bouton <span class="ui">Planifier…</span> (ou <span class="ui">Planification…</span>) de chaque tâche.</p>
+  <figure class="f78"><img src="img/m_sched.png" alt="Fenêtre de planification"><figcaption>La fenêtre de planification : fréquence, heure, jours, activation, rattrapage, et l'état réel lu dans Windows.</figcaption></figure>
+  <table>
+    <tr><th style="width:32%">Réglage ou bouton</th><th>Effet</th></tr>
+    <tr><td><b>Planification active</b></td><td>Décochez pour suspendre la planification sans la perdre ; recochez pour la reprendre.</td></tr>
+    <tr><td><b>Fréquence</b></td><td>Chaque jour ; certains jours de la semaine (cochez les jours) ; chaque mois (jour 1 à 28, pour exister dans tous les mois).</td></tr>
+    <tr><td><b>Heure</b></td><td>Heure de départ au format HH:MM (« 7:30 » est accepté et devient « 07:30 »).</td></tr>
+    <tr><td><b>Rattraper une copie manquée</b></td><td>Si le PC était éteint ou en veille à l'heure prévue, Windows lance la copie dès qu'il redevient disponible.</td></tr>
+    <tr><td><b>Enregistrer</b></td><td>Transmet les réglages à Windows, puis relit Windows pour confirmer qu'ils y sont bien enregistrés. En cas de refus, le message de Windows s'affiche dans la fenêtre et rien n'est modifié.</td></tr>
+    <tr><td><b>Tester maintenant</b></td><td>Demande à Windows de lancer la tâche tout de suite. Le résultat apparaît dans <span class="ui">Historique &amp; rapports</span>.</td></tr>
+    <tr><td><b>Supprimer la planification</b></td><td>Retire l'entrée de Windows, vérifie qu'elle a disparu. La tâche enregistrée est conservée.</td></tr>
+  </table>
+  <h2>Qui exécute la planification ?</h2>
+  <p><b>Ce n'est pas Fidelis Copy qui exécute la planification, c'est Windows.</b> Fidelis Copy paramètre le <b>Planificateur de tâches de Windows</b>, un module intégré à Windows 10, 11 et Windows Server, avec une définition complète de la tâche. À l'heure prévue, c'est ce module qui lance <code>fidelisc.exe run "Nom de la tâche"</code> (le moteur sans fenêtre). Fidelis Copy n'a donc pas besoin d'être ouvert. Il faut seulement que le PC soit allumé et votre session ouverte. Les entrées sont rangées dans le dossier <i>Fidelis Copy</i> du Planificateur.</p>
+  <h2>Suivi et fiabilité</h2>
+  <ul>
+    <li>Chaque tâche planifiée affiche sa fréquence, sa <b>prochaine exécution</b>, sa <b>dernière exécution</b> et son <b>résultat</b> (réussie, terminée avec erreurs, jamais exécutée…), lus directement dans Windows.</li>
+    <li>Si l'entrée a été supprimée dans Windows en dehors de Fidelis Copy, la tâche s'affiche en rouge avec le bouton <span class="ui">Réparer…</span> : un clic sur <span class="ui">Enregistrer</span> la rétablit.</li>
+    <li>Une planification créée par une version précédente est reconnue et peut être reprise en main.</li>
+    <li>Supprimer une tâche enregistrée retire aussi sa planification ; la désinstallation retire toutes les planifications de Fidelis Copy.</li>
+    <li>Modifier une tâche enregistrée (<span class="ui">Enregistrer la tâche</span>) s'applique aux prochaines exécutions planifiées, sans rien refaire.</li>
+    <li>Une copie déjà en cours n'est jamais lancée une seconde fois en parallèle. Une tâche planifiée en mode Déplacer ne redemande pas la phrase de confirmation, puisque vous l'avez préparée vous-même.</li>
+  </ul>
+  <div class="note"><b>Copie vers un partage réseau planifiée :</b> la tâche s'exécute avec votre compte. Si le partage demande un autre identifiant, enregistrez-le une fois dans le Gestionnaire d'identification Windows.</div>
+  <h2>Aide intégrée</h2>
+  <figure><img src="img/m_help.png" alt="Page Aide"><figcaption>La page Aide reprend les explications essentielles, sans quitter le logiciel.</figcaption></figure>
+</section>
+
+<!-- ───────── 8. CLI ───────── -->
+<section class="chapter">
+  <div class="kicker">Chapitre 8</div>
+  <h1><span class="num">8</span>Ligne de commande et serveurs</h1>
+  <p><code>fidelisc.exe</code> offre le même moteur sans interface, pour Windows Server, les scripts et les outils de supervision.</p>
+<pre>fidelisc copy &lt;source&gt;... --to &lt;destination&gt; [options]
+fidelisc run "Nom de tâche enregistrée" [--dry-run]
+fidelisc list                      tâches enregistrées
+fidelisc history                   20 dernières exécutions
+fidelisc verify &lt;dossier d'exécution&gt;   revérifie une copie passée
+
+--name &lt;nom&gt;        --mode all|diff|sync|move     --hash sha256|sha512|blake3
+--cpu discret|equilibre|maximal     --threads &lt;n&gt;     --exclude &lt;motif&gt; (répétable)
+--limit &lt;Mo/s&gt;      --no-verify   --acl   --dry-run   --no-archive   --save
+--oui-je-veux-deplacer   obligatoire avec --mode move (sauf --dry-run)</pre>
+  <h2>Exemples</h2>
+<pre>fidelisc copy "D:\Projets" --to "\\NAS\Sauvegardes" --name "Projets" --mode diff
+fidelisc copy "E:\Export" --to "F:\" --hash blake3 --cpu maximal --name "Export client"
+fidelisc copy "D:\Data" --to "\\SRV2\Data" --mode sync --acl --dry-run
+fidelisc copy "G:\DCIM" --to "\\NAS\Photos" --mode move --oui-je-veux-deplacer
+fidelisc run "Sauvegarde Projets"</pre>
+  <table>
+    <tr><th style="width:22%">Code de retour</th><th>Signification</th></tr>
+    <tr><td>0</td><td>Succès : tout est copié et vérifié.</td></tr>
+    <tr><td>1</td><td>Terminé avec au moins une erreur (voir le journal).</td></tr>
+    <tr><td>2</td><td>Commande ou tâche invalide.</td></tr>
+    <tr><td>3</td><td>Annulé.</td></tr>
+  </table>
+</section>
+
+<!-- ───────── 9. GPO ───────── -->
+<section class="chapter">
+  <div class="kicker">Chapitre 9</div>
+  <h1><span class="num">9</span>Déploiement en entreprise par stratégie de groupe</h1>
+  <p class="lead">Cette partie s'adresse à l'administrateur du domaine Active Directory.</p>
+  <h2>Installation silencieuse</h2>
+<pre>FidelisCopy-1.0.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS /TASKS="explorer,addpath" /LOG="C:\Windows\Temp\FidelisCopy-install.log"</pre>
+  <p><code>/TASKS</code> choisit les options : <code>explorer</code> (intégration à l'Explorateur), <code>addpath</code> (fidelisc dans le PATH), <code>desktopicon</code> (icône sur le Bureau). Désinstallation silencieuse : <code>"C:\Program Files\Fidelis Copy\unins000.exe" /VERYSILENT</code>.</p>
+  <h2>Déployer sur les postes</h2>
+  <p>L'installeur produit par Inno Setup est un .exe et non un .msi : on le déploie par <b>script de démarrage ordinateur</b>, ce qui fonctionne avec toutes les versions de Windows Server.</p>
+  <ol class="steps">
+    <li>Copiez <code>FidelisCopy-1.0.0-setup.exe</code> et <code>Installer-FidelisCopy.cmd</code> (dossier <i>Deploiement</i> de l'installation) dans un partage accessible en lecture aux <i>Ordinateurs du domaine</i>, par exemple <code>\\domaine\NETLOGON\FidelisCopy\</code>.</li>
+    <li>Dans la console Gestion des stratégies de groupe, créez une GPO liée à l'unité d'organisation des postes.</li>
+    <li>Configuration ordinateur › Stratégies › Paramètres Windows › Scripts › <span class="ui">Démarrage</span> › Ajouter › <code>\\domaine\NETLOGON\FidelisCopy\Installer-FidelisCopy.cmd</code>.</li>
+    <li>Au démarrage suivant, le script installe Fidelis Copy s'il est absent ou dans une autre version, puis ne fait plus rien. Journal : <code>C:\Windows\Temp\FidelisCopy-install.log</code>.</li>
+  </ol>
+  <div class="tip"><b>Mise à jour :</b> remplacez le setup par la nouvelle version, modifiez la ligne <code>set VERSION=</code> du script : chaque poste se met à jour au démarrage suivant. Les outils comme Intune, SCCM/MECM ou PDQ acceptent aussi la commande silencieuse ci-dessus.</div>
+  <h2>Imposer des réglages : modèles d'administration</h2>
+  <ol class="steps">
+    <li>Copiez <code>FidelisCopy.admx</code> dans <code>\\domaine\SYSVOL\domaine\Policies\PolicyDefinitions\</code> et <code>FidelisCopy.adml</code> dans les sous-dossiers <code>fr-FR\</code> et <code>en-US\</code>.</li>
+    <li>Dans l'éditeur de GPO : Configuration ordinateur (ou utilisateur) › Modèles d'administration › <span class="ui">Fidelis Copy</span>.</li>
+  </ol>
+  <table>
+    <tr><th style="width:36%">Stratégie</th><th>Effet</th></tr>
+    <tr><td>Imposer la vérification par empreinte</td><td>Relecture obligatoire (ou désactivée pour tous).</td></tr>
+    <tr><td>Imposer l'algorithme d'empreinte</td><td>SHA-256, SHA-512 ou BLAKE3, non modifiable.</td></tr>
+    <tr><td>Imposer le niveau d'utilisation du processeur</td><td>Discret, Équilibré ou Maximal.</td></tr>
+    <tr><td>Nombre maximal de threads de copie</td><td>Plafond de 1 à 64.</td></tr>
+    <tr><td>Limiter le débit de copie</td><td>Plafond en Mo/s.</td></tr>
+    <tr><td>Dossier des archives de rapports</td><td>Par exemple <code>\\serveur\Audit\FidelisCopy\%USERNAME%</code> : centralise les preuves de copie.</td></tr>
+    <tr><td>Imposer l'archivage des rapports</td><td>Chaque copie produit son archive scellée.</td></tr>
+    <tr><td>Désactiver le mode Synchroniser</td><td>Empêche les suppressions en destination.</td></tr>
+    <tr><td>Désactiver le mode Déplacer</td><td>Empêche la suppression des originaux.</td></tr>
+    <tr><td>Imposer le thème de l'interface</td><td>Sombre ou clair (configuration utilisateur).</td></tr>
+  </table>
+  <p>Les valeurs sont écrites sous <code>HKLM</code> (ou <code>HKCU</code>) <code>\Software\Policies\FidelisCopy</code>, la valeur ordinateur l'emportant. Dans le logiciel, les réglages imposés sont grisés et un bandeau orange indique « Réglages imposés par votre administrateur ». Ils s'appliquent aussi à <code>fidelisc.exe</code> et aux tâches planifiées.</p>
+</section>
+
+<!-- ───────── 10. FAQ ───────── -->
+<section class="chapter">
+  <div class="kicker">Chapitre 10</div>
+  <h1><span class="num">10</span>Questions fréquentes et dépannage</h1>
+  <h3>Un fichier est « utilisé par un autre processus ».</h3>
+  <p>Fidelis Copy réessaie 3 fois avec un délai croissant. S'il reste verrouillé, il est signalé en erreur et la copie continue. Fermez le programme qui l'utilise (Outlook pour un .pst, par exemple) et relancez la tâche en mode Différentielle : seuls les fichiers manquants seront copiés.</p>
+  <h3>La copie a été interrompue (coupure, réseau, arrêt du PC).</h3>
+  <p>Relancez la même tâche en mode Différentielle. Les fichiers déjà copiés sont ignorés. Aucun fichier à moitié copié n'existe en destination : un fichier interrompu porte l'extension <code>.fidelis-tmp</code> et est remplacé à la copie suivante.</p>
+  <h3>« Empreintes différentes » dans le journal.</h3>
+  <p>Le fichier écrit ne correspond pas à l'original : support défaillant (clé USB, disque), problème réseau ou mémoire. Fidelis Copy a déjà refait la copie ; si l'erreur persiste, changez de support et faites tester le disque.</p>
+  <h3>Pourquoi un fichier est-il « IDEM » alors que je l'ai modifié ?</h3>
+  <p>Le mode Différentielle compare la taille et la date de modification. Un programme qui modifie un fichier sans changer ni sa taille ni sa date est très rare ; dans ce cas, utilisez le mode Tout copier.</p>
+  <h3>Liens symboliques et jonctions.</h3>
+  <p>Ils ne sont pas suivis, pour éviter les boucles et les copies en double. Ils sont listés dans le journal avec la mention « LIEN ».</p>
+  <h3>La destination est à l'intérieur de la source.</h3>
+  <p>Fidelis Copy refuse de lancer une copie qui ne finirait jamais (copier <code>D:\Projets</code> dans <code>D:\Projets\Sauvegarde</code>).</p>
+  <h3>Des options sont grisées.</h3>
+  <p>Votre administrateur les a imposées par stratégie de groupe (bandeau orange en haut de l'écran).</p>
+  <h3>Où sont mes journaux ?</h3>
+  <p>Dans <code>%LOCALAPPDATA%\FidelisCopy\runs</code>, un dossier par exécution, et dans les archives .zip. Le chemin du journal s'affiche en bas de l'écran après chaque copie.</p>
+</section>
+
+<!-- ───────── 11. Technique ───────── -->
+<section class="chapter">
+  <div class="kicker">Chapitre 11</div>
+  <h1><span class="num">11</span>Caractéristiques techniques</h1>
+  <table>
+    <tr><td style="width:38%"><b>Systèmes</b></td><td>Windows 10, Windows 11, Windows Server 2016 et suivants, 64 bits (x64).</td></tr>
+    <tr><td><b>Moteur</b></td><td>Rust, exécutable natif sans runtime. Interface Slint, rendu logiciel (fonctionne aussi en Bureau à distance et sans carte graphique).</td></tr>
+    <tr><td><b>Parallélisme</b></td><td>Jusqu'à 48 threads ; automatique selon les cœurs logiques, le niveau processeur et le type de disque (détection SSD / disque dur / réseau).</td></tr>
+    <tr><td><b>Entrées-sorties</b></td><td>Tampons alignés de 4 Mo ; lecture et écriture simultanées au-delà de 8 Mo ; pré-allocation de la destination ; relecture de vérification sans cache (FILE_FLAG_NO_BUFFERING) ; FlushFileBuffers optionnel.</td></tr>
+    <tr><td><b>Empreintes</b></td><td>SHA-256, SHA-512 (RustCrypto), BLAKE3. Empreinte de la source calculée pendant la lecture (lecture unique).</td></tr>
+    <tr><td><b>Chemins</b></td><td>Chemins étendus <code>\\?\</code> et <code>\\?\UNC\</code>, manifeste longPathAware : longueur jusqu'à 32 767 caractères.</td></tr>
+    <tr><td><b>Métadonnées</b></td><td>Dates de création, de modification et d'accès, attributs (lecture seule, caché, système, archive), dates des dossiers, droits NTFS (DACL) en option.</td></tr>
+    <tr><td><b>Atomicité</b></td><td>Écriture sous nom temporaire puis renommage ; aucune suppression de source avant vérification (mode Déplacer) ; synchronisation annulée si la source n'a pas pu être lue entièrement.</td></tr>
+    <tr><td><b>Priorité</b></td><td>Discret : PROCESS_MODE_BACKGROUND (processeur et disque) ; Équilibré : normale ; Maximal : HIGH_PRIORITY_CLASS.</td></tr>
+    <tr><td><b>Données</b></td><td>Paramètres et tâches : <code>%APPDATA%\FidelisCopy</code> ; exécutions : <code>%LOCALAPPDATA%\FidelisCopy\runs</code>.</td></tr>
+    <tr><td><b>Stratégies</b></td><td><code>Software\Policies\FidelisCopy</code> (HKLM puis HKCU), modèles ADMX/ADML fournis.</td></tr>
+    <tr><td><b>Accélération GPU</b></td><td>Non utilisée, volontairement : le calcul des empreintes sur le processeur est déjà plus rapide que les disques et les réseaux. Le goulot d'étranglement est le support de stockage.</td></tr>
+  </table>
+  <h2>Licence et composants tiers</h2>
+  <p style="font-size:9pt;color:#4C5875"><b>Licence :</b> Fidelis Copy est un logiciel libre, © 2026 S.BAILLEUL, distribué sous licence GNU GPL version 3. Vous pouvez l'utiliser, l'étudier, le modifier et le redistribuer selon les termes de cette licence. Code source : https://github.com/laboseb/fidelis-copy</p>
+  <p style="font-size:9pt;color:#4C5875">Slint (licence libre de redevances pour applications de bureau), sha2, blake3, zip, rfd, serde, chrono, crossbeam, windows-sys, polices Inter et JetBrains Mono (SIL Open Font License). Détail dans THIRD-PARTY-NOTICES.txt.</p>
+  
+</section>
+</body>
+</html>

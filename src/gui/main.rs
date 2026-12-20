@@ -1,0 +1,1289 @@
+//! Fidelis Copy – application graphique.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+mod help;
+
+use fidelis_copy::engine::{self, report, CpuLevel, HashAlgo, Mode, Progress, RunSummary, TaskSpec};
+use fidelis_copy::settings::{self, Policy, Settings};
+use fidelis_copy::{schedule, cli, shell};
+use slint::{Model, ModelRc, SharedString, VecModel};
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+slint::include_modules!();
+
+const MODES: [Mode; 4] = [Mode::All, Mode::Differential, Mode::Mirror, Mode::Move];
+const ALGOS: [HashAlgo; 3] = [HashAlgo::Sha256, HashAlgo::Sha512, HashAlgo::Blake3];
+const CPUS: [CpuLevel; 3] = [CpuLevel::Discret, CpuLevel::Equilibre, CpuLevel::Maximal];
+
+type Shared<T> = Arc<Mutex<Option<T>>>;
+
+struct App {
+    settings: Settings,
+    policy: Policy,
+    sources: Vec<PathBuf>,
+    progress: Option<Arc<Progress>>,
+    result: Shared<Result<RunSummary, String>>,
+    reverify_result: Shared<Result<(u64, u64, Vec<String>), String>>,
+    last: Option<RunSummary>,
+    samples: VecDeque<f64>,
+    last_sample: (Instant, u64),
+    started: Instant,
+    history: Vec<RunSummary>,
+    toast_until: Option<Instant>,
+    /// Pause en cours avant l'arrêt d'urgence (pour la rétablir si l'utilisateur reprend).
+    was_paused: bool,
+    cpu_key: String,
+}
+
+fn idx<T: PartialEq + Copy>(arr: &[T], v: T) -> i32 {
+    arr.iter().position(|x| *x == v).unwrap_or(0) as i32
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(first) = args.first() {
+        let f = first.to_lowercase();
+        if ["copy", "run", "list", "history", "verify", "help", "--help", "-h", "/?"].contains(&f.as_str()) {
+            attach_console();
+            std::process::exit(cli::main(args));
+        }
+    }
+    if let Err(e) = gui(args) {
+        eprintln!("{e}");
+    }
+}
+
+#[cfg(windows)]
+fn attach_console() {
+    use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+    unsafe {
+        AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+#[cfg(not(windows))]
+fn attach_console() {}
+
+fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
+    let ui = AppWindow::new()?;
+    let settings = settings::load_settings();
+    let policy = Policy::load();
+    let app = Rc::new(RefCell::new(App {
+        settings: settings.clone(),
+        policy: policy.clone(),
+        sources: vec![],
+        progress: None,
+        result: Arc::new(Mutex::new(None)),
+        reverify_result: Arc::new(Mutex::new(None)),
+        last: None,
+        samples: VecDeque::new(),
+        last_sample: (Instant::now(), 0),
+        started: Instant::now(),
+        history: vec![],
+        toast_until: None,
+        was_paused: false,
+        cpu_key: String::new(),
+    }));
+
+    ui.set_version(env!("CARGO_PKG_VERSION").into());
+    ui.set_dark(settings.dark_theme);
+    ui.set_cpu_info(format!("Processeur : {} cœurs logiques", engine::fsutil::cpu_cores()).into());
+    ui.set_archive_dir(settings.archive_dir.display().to_string().into());
+    ui.set_help(ModelRc::new(VecModel::from(
+        help::SECTIONS.iter().map(|(t, b)| HelpSection { title: (*t).into(), body: (*b).into() }).collect::<Vec<_>>(),
+    )));
+    apply_policy_ui(&ui, &policy);
+    apply_settings_ui(&ui, &settings);
+    refresh_tasks(&ui);
+
+    // Arguments venant de l'Explorateur : « paste <dossier> », « sendto <fichiers…> », « open <chemin> ».
+    let mut autostart = false;
+    match args.first().map(|s| s.to_lowercase()) {
+        Some(c) if c == "paste" => {
+            if let Some(dir) = args.get(1) {
+                ui.set_dest(dir.trim_end_matches('"').into());
+            }
+            if let Some((files, cut)) = shell::clipboard_files() {
+                app.borrow_mut().sources = files;
+                if cut && !policy.disable_move {
+                    ui.set_mode(idx(&MODES, Mode::Move));
+                }
+                ui.set_task_name(format!("Collage du {}", chrono::Local::now().format("%d/%m/%Y %H:%M")).into());
+                autostart = true;
+            } else {
+                toast(&ui, &app, "Le presse-papiers ne contient pas de fichiers copiés depuis l'Explorateur.");
+            }
+        }
+        Some(c) if c == "sendto" || c == "open" => {
+            app.borrow_mut().sources = args[1..].iter().map(PathBuf::from).collect();
+        }
+        _ => {}
+    }
+    refresh_sources(&ui, &app);
+
+    // ── Sources ──
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_add_files(move || {
+            if let Some(files) = rfd::FileDialog::new().set_title("Fichiers à copier").pick_files() {
+                let ui = w.unwrap();
+                add_sources(&a, files);
+                refresh_sources(&ui, &a);
+            }
+        });
+    }
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_add_folder(move || {
+            if let Some(dirs) = rfd::FileDialog::new().set_title("Dossiers à copier").pick_folders() {
+                let ui = w.unwrap();
+                add_sources(&a, dirs);
+                refresh_sources(&ui, &a);
+            }
+        });
+    }
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_paste_clipboard(move || {
+            let ui = w.unwrap();
+            match shell::clipboard_files() {
+                Some((files, _)) => {
+                    add_sources(&a, files);
+                    refresh_sources(&ui, &a);
+                }
+                None => toast(&ui, &a, "Aucun fichier dans le presse-papiers : sélectionnez-les dans l'Explorateur puis Ctrl+C."),
+            }
+        });
+    }
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_remove_source(move |i| {
+            let ui = w.unwrap();
+            let mut app = a.borrow_mut();
+            if (i as usize) < app.sources.len() {
+                app.sources.remove(i as usize);
+            }
+            drop(app);
+            refresh_sources(&ui, &a);
+        });
+    }
+    {
+        let w = ui.as_weak();
+        ui.on_browse_dest(move || {
+            if let Some(d) = rfd::FileDialog::new().set_title("Dossier de destination").pick_folder() {
+                w.unwrap().set_dest(d.display().to_string().into());
+            }
+        });
+    }
+
+    // ── Lancement ──
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_start(move || {
+            let ui = w.unwrap();
+            if !ask_confirmation(&ui) {
+                start_copy(&ui, &a, None);
+            }
+        });
+    }
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_confirm(move |choice| {
+            let ui = w.unwrap();
+            // Double contrôle côté programme : la phrase doit être exacte.
+            if choice == 2 && !ui.get_confirm_phrase().is_empty() && ui.get_confirm_input().trim() != ui.get_confirm_phrase().as_str() {
+                return;
+            }
+            ui.set_confirm_open(false);
+            ui.set_confirm_input("".into());
+            match choice {
+                1 => start_copy(&ui, &a, Some(true)),
+                2 => start_copy(&ui, &a, Some(false)),
+                _ => {}
+            }
+        });
+    }
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_pause_resume(move || {
+            let ui = w.unwrap();
+            if let Some(p) = &a.borrow().progress {
+                let now = !p.pause.load(Ordering::Relaxed);
+                p.pause.store(now, Ordering::Relaxed);
+                ui.set_paused(now);
+                ui.set_phase(if now { "En pause".into() } else { running_phase(&ui).into() });
+            }
+        });
+    }
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_emergency_stop(move || {
+            let ui = w.unwrap();
+            let mut app = a.borrow_mut();
+            let Some(p) = app.progress.clone() else { return };
+            // Fige immédiatement tous les threads (au bloc de 4 Mo près).
+            app.was_paused = p.pause.swap(true, Ordering::Relaxed);
+            let dry = ui.get_run_sim();
+            if dry {
+                p.cancel.store(true, Ordering::Relaxed);
+                p.pause.store(false, Ordering::Relaxed);
+                ui.set_phase("Arrêt de la simulation…".into());
+                return;
+            }
+            ui.set_phase("Figé (arrêt d'urgence)".into());
+            ui.set_stop_text(
+                format!(
+                    "La copie est figée. {} fichier(s) déjà traité(s).\n\n« Arrêter et conserver » garde les fichiers déjà copiés et vérifiés.\n« Arrêter et effacer la copie » supprime de la destination tous les fichiers et dossiers créés par cette copie. Les fichiers qui existaient déjà avant ne sont jamais effacés. Le journal garde la trace de tout.",
+                    group(p.done_files.load(Ordering::Relaxed))
+                )
+                .into(),
+            );
+            ui.set_stop_open(true);
+        });
+    }
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_stop_choice(move |choice| {
+            let ui = w.unwrap();
+            ui.set_stop_open(false);
+            let app = a.borrow();
+            let Some(p) = &app.progress else { return };
+            if choice == 0 {
+                p.pause.store(app.was_paused, Ordering::Relaxed);
+                ui.set_paused(app.was_paused);
+                ui.set_phase(if app.was_paused { "En pause".into() } else { running_phase(&ui).into() });
+                return;
+            }
+            p.rollback.store(choice == 2, Ordering::Relaxed);
+            p.cancel.store(true, Ordering::Relaxed);
+            p.pause.store(false, Ordering::Relaxed);
+            ui.set_phase(if choice == 2 { "Arrêt et effacement de la copie…".into() } else { "Arrêt…".into() });
+        });
+    }
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_cancel(move || {
+            if let Some(p) = &a.borrow().progress {
+                p.cancel.store(true, Ordering::Relaxed);
+                p.pause.store(false, Ordering::Relaxed);
+                w.unwrap().set_phase("Annulation…".into());
+            }
+        });
+    }
+
+    // ── Tâches ──
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_new_task(move || {
+            let ui = w.unwrap();
+            a.borrow_mut().sources.clear();
+            ui.set_task_name("".into());
+            ui.set_dest("".into());
+            ui.set_has_result(false);
+            let s = a.borrow().settings.clone();
+            apply_settings_ui(&ui, &s);
+            reset_progress(&ui);
+            refresh_sources(&ui, &a);
+        });
+    }
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_save_task(move || {
+            let ui = w.unwrap();
+            let t = task_from_ui(&ui, &a);
+            if t.name.trim().is_empty() {
+                toast(&ui, &a, "Donnez d'abord un nom à la tâche.");
+                return;
+            }
+            match settings::save_task(&t) {
+                Ok(()) => {
+                    toast(&ui, &a, &format!("Tâche « {} » enregistrée.", t.name));
+                    refresh_tasks(&ui);
+                }
+                Err(e) => toast(&ui, &a, &format!("Enregistrement impossible : {e}")),
+            }
+        });
+    }
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_load_task(move |name| {
+            let ui = w.unwrap();
+            if let Some(t) = settings::find_task(&name) {
+                load_task_ui(&ui, &a, &t);
+                ui.set_page(0);
+            }
+        });
+    }
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_run_task(move |name| {
+            let ui = w.unwrap();
+            if let Some(t) = settings::find_task(&name) {
+                load_task_ui(&ui, &a, &t);
+                ui.set_page(0);
+                if !ask_confirmation(&ui) {
+                    start_copy(&ui, &a, None);
+                }
+            }
+        });
+    }
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_delete_task(move |name| {
+            let ui = w.unwrap();
+            let _ = settings::delete_task(&name);
+            // La planification Windows de cette tâche est retirée aussi : sinon elle échouerait chaque jour.
+            let msg = match schedule::remove(&name) {
+                Ok(true) => format!("Tâche « {name} » supprimée, ainsi que sa planification (retirée du Planificateur de tâches Windows)."),
+                Ok(false) => format!("Tâche « {name} » supprimée."),
+                Err(e) => format!("Tâche « {name} » supprimée, mais Windows a refusé de retirer sa planification : {e}"),
+            };
+            refresh_tasks(&ui);
+            toast(&ui, &a, &msg);
+        });
+    }
+    {
+        let w = ui.as_weak();
+        ui.on_refresh_tasks(move || refresh_tasks(&w.unwrap()));
+    }
+    {
+        let w = ui.as_weak();
+        ui.on_sched_edit(move |name| {
+            let ui = w.unwrap();
+            let st = schedule::status(&name);
+            let s = match &st {
+                schedule::Status::Active(s, _) | schedule::Status::Missing(s) => s.clone(),
+                _ => schedule::Schedule::new(&name),
+            };
+            ui.set_sched_task(name.clone());
+            ui.set_sched_enabled(s.enabled);
+            ui.set_sched_freq(match s.freq {
+                schedule::Freq::Daily => 0,
+                schedule::Freq::Weekly => 1,
+                schedule::Freq::Monthly => 2,
+            });
+            ui.set_sched_time(s.time.clone().into());
+            ui.set_sched_dom(s.day_of_month.to_string().into());
+            ui.set_sched_catchup(s.catch_up);
+            let d = s.days;
+            ui.set_sd0(d[0]);
+            ui.set_sd1(d[1]);
+            ui.set_sd2(d[2]);
+            ui.set_sd3(d[3]);
+            ui.set_sd4(d[4]);
+            ui.set_sd5(d[5]);
+            ui.set_sd6(d[6]);
+            ui.set_sched_exists(!matches!(st, schedule::Status::None));
+            ui.set_sched_in_windows(matches!(st, schedule::Status::Active(..) | schedule::Status::Orphan(_)));
+            ui.set_sched_state_text(state_text(&st).into());
+            ui.set_sched_error("".into());
+            ui.set_sched_open(true);
+        });
+    }
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_sched_save(move || {
+            let ui = w.unwrap();
+            let s = schedule::Schedule {
+                task: ui.get_sched_task().to_string(),
+                freq: [schedule::Freq::Daily, schedule::Freq::Weekly, schedule::Freq::Monthly][ui.get_sched_freq().clamp(0, 2) as usize],
+                time: normalize_time(&ui.get_sched_time()),
+                days: [ui.get_sd0(), ui.get_sd1(), ui.get_sd2(), ui.get_sd3(), ui.get_sd4(), ui.get_sd5(), ui.get_sd6()],
+                day_of_month: ui.get_sched_dom().trim().parse().unwrap_or(0),
+                enabled: ui.get_sched_enabled(),
+                catch_up: ui.get_sched_catchup(),
+            };
+            match schedule::apply(&s) {
+                Ok(_) => {
+                    ui.set_sched_open(false);
+                    refresh_tasks(&ui);
+                    toast(&ui, &a, &format!("Planification de « {} » enregistrée et confirmée par le Planificateur de tâches Windows : {}.", s.task, s.describe()));
+                }
+                Err(e) => ui.set_sched_error(format!("Non enregistrée : {e}").into()),
+            }
+        });
+    }
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_sched_remove(move || {
+            let ui = w.unwrap();
+            let name = ui.get_sched_task().to_string();
+            match schedule::remove(&name) {
+                Ok(_) => {
+                    ui.set_sched_open(false);
+                    refresh_tasks(&ui);
+                    toast(&ui, &a, &format!("Planification de « {name} » supprimée (retirée du Planificateur de tâches Windows). La tâche reste enregistrée."));
+                }
+                Err(e) => ui.set_sched_error(format!("Suppression refusée par Windows : {e}").into()),
+            }
+        });
+    }
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_sched_test(move || {
+            let ui = w.unwrap();
+            let name = ui.get_sched_task().to_string();
+            match schedule::run_now(&name) {
+                Ok(()) => {
+                    ui.set_sched_open(false);
+                    toast(&ui, &a, &format!("Windows lance « {name} » maintenant. Le résultat apparaîtra dans Historique & rapports dès la fin de la copie."));
+                }
+                Err(e) => ui.set_sched_error(format!("Test impossible : {e}").into()),
+            }
+        });
+    }
+    {
+        let w = ui.as_weak();
+        ui.on_sched_close(move || w.unwrap().set_sched_open(false));
+    }
+    ui.on_open_scheduler(shell::open_scheduler);
+
+    // ── Résultats ──
+    {
+        let a = app.clone();
+        ui.on_open_log(move || {
+            if let Some(s) = &a.borrow().last {
+                shell::open_path(&s.run_dir.join("journal.log"));
+            }
+        });
+    }
+    {
+        let a = app.clone();
+        ui.on_open_report(move || {
+            if let Some(s) = &a.borrow().last {
+                shell::open_path(&s.run_dir.join("rapport.html"));
+            }
+        });
+    }
+    {
+        let a = app.clone();
+        ui.on_open_archives(move || {
+            let d = a.borrow().settings.archive_dir.clone();
+            let _ = std::fs::create_dir_all(&d);
+            shell::open_path(&d);
+        });
+    }
+
+    // ── Historique ──
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_refresh_history(move || refresh_history(&w.unwrap(), &a));
+    }
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_hist_select(move |i| {
+            let ui = w.unwrap();
+            let app = a.borrow();
+            if let Some(s) = app.history.get(i as usize) {
+                let log = std::fs::read_to_string(s.run_dir.join("journal.log")).unwrap_or_default();
+                let log = log.trim_start_matches('\u{feff}');
+                set_lines(&ui, log.lines().map(|l| l.to_string()).collect());
+                ui.set_hist_title(s.task.name.clone().into());
+                ui.set_hist_verdict(verdict(s).into());
+                ui.set_hist_ok(s.success());
+            }
+        });
+    }
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_hist_archive(move || {
+            let ui = w.unwrap();
+            let (dir, arch) = {
+                let app = a.borrow();
+                match app.history.get(ui.get_hist_sel() as usize) {
+                    Some(s) => (s.run_dir.clone(), app.settings.archive_dir.clone()),
+                    None => return,
+                }
+            };
+            match report::archive_run(&dir, &arch) {
+                Ok(z) => {
+                    toast(&ui, &a, &format!("Archive créée : {}", z.display()));
+                    refresh_history(&ui, &a);
+                }
+                Err(e) => toast(&ui, &a, &format!("Archivage impossible : {e}")),
+            }
+        });
+    }
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_hist_open_report(move || {
+            let ui = w.unwrap();
+            if let Some(s) = a.borrow().history.get(ui.get_hist_sel() as usize) {
+                shell::open_path(&s.run_dir.join("rapport.html"));
+            }
+        });
+    }
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_hist_open_folder(move || {
+            let ui = w.unwrap();
+            if let Some(s) = a.borrow().history.get(ui.get_hist_sel() as usize) {
+                shell::open_path(&s.run_dir);
+            }
+        });
+    }
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_hist_reverify(move || {
+            let ui = w.unwrap();
+            let dir = match a.borrow().history.get(ui.get_hist_sel() as usize) {
+                Some(s) => s.run_dir.clone(),
+                None => return,
+            };
+            let slot = a.borrow().reverify_result.clone();
+            let p = Progress::new();
+            std::thread::spawn(move || {
+                let r = engine::copy::reverify(&dir, p).map_err(|e| e.to_string());
+                *slot.lock().unwrap() = Some(r);
+            });
+            ui.set_hist_verdict("Revérification en cours…".into());
+        });
+    }
+
+    // ── Paramètres ──
+    {
+        let w = ui.as_weak();
+        ui.on_browse_archive(move || {
+            if let Some(d) = rfd::FileDialog::new().set_title("Dossier des archives").pick_folder() {
+                w.unwrap().set_archive_dir(d.display().to_string().into());
+            }
+        });
+    }
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_save_defaults(move || {
+            let ui = w.unwrap();
+            let t = task_from_ui(&ui, &a);
+            let mut app = a.borrow_mut();
+            let s = &mut app.settings;
+            s.mode = t.mode;
+            s.algo = t.algo;
+            s.cpu = t.cpu;
+            s.threads = t.threads;
+            s.verify = t.verify;
+            s.flush = t.flush;
+            s.copy_acl = t.copy_acl;
+            s.archive = t.archive;
+            s.excludes = t.excludes.clone();
+            s.bandwidth_mbs = t.bandwidth_mbs;
+            s.dark_theme = ui.get_dark();
+            s.archive_dir = PathBuf::from(ui.get_archive_dir().to_string());
+            let s = s.clone();
+            let pol = app.policy.clone();
+            drop(app);
+            let mut s2 = s.clone();
+            pol.apply(&mut s2);
+            a.borrow_mut().settings = s2;
+            match settings::save_settings(&s) {
+                Ok(()) => toast(&ui, &a, "Valeurs par défaut enregistrées."),
+                Err(e) => toast(&ui, &a, &format!("Enregistrement impossible : {e}")),
+            }
+        });
+    }
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_theme_changed(move || {
+            let ui = w.unwrap();
+            let mut app = a.borrow_mut();
+            app.settings.dark_theme = ui.get_dark();
+            let mut on_disk = settings::load_settings();
+            on_disk.dark_theme = ui.get_dark();
+            let _ = settings::save_settings(&on_disk);
+        });
+    }
+
+    // ── Rafraîchissement périodique ──
+    let timer = slint::Timer::default();
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
+        timer.start(slint::TimerMode::Repeated, Duration::from_millis(250), move || {
+            if let Some(ui) = w.upgrade() {
+                tick(&ui, &a);
+            }
+        });
+    }
+
+    if autostart {
+        let (w, a) = (ui.as_weak(), app.clone());
+        slint::Timer::single_shot(Duration::from_millis(300), move || {
+            if let Some(ui) = w.upgrade() {
+                start_copy(&ui, &a, None);
+            }
+        });
+    }
+    ui.run()
+}
+
+fn toast(ui: &AppWindow, app: &Rc<RefCell<App>>, msg: &str) {
+    ui.set_toast(msg.into());
+    app.borrow_mut().toast_until = Some(Instant::now() + Duration::from_secs(7));
+}
+
+fn add_sources(app: &Rc<RefCell<App>>, v: Vec<PathBuf>) {
+    let mut a = app.borrow_mut();
+    for p in v {
+        if !a.sources.contains(&p) {
+            a.sources.push(p);
+        }
+    }
+}
+
+/// Réécriture d'affichage pour les captures du manuel (variable FIDELIS_DEMO_PATHS="avant=>après;…").
+fn shown(s: &str) -> String {
+    let mut out = s.to_string();
+    if let Ok(map) = std::env::var("FIDELIS_DEMO_PATHS") {
+        for pair in map.split(';') {
+            if let Some((a, b)) = pair.split_once("=>") {
+                if out.starts_with(a) {
+                    out = format!("{}{}", b, &out[a.len()..]).replace('/', "\\");
+                }
+            }
+        }
+    }
+    out
+}
+
+fn unshown(s: &str) -> String {
+    if let Ok(map) = std::env::var("FIDELIS_DEMO_PATHS") {
+        for pair in map.split(';') {
+            if let Some((a, b)) = pair.split_once("=>") {
+                let b = b.replace('/', "\\");
+                if let Some(rest) = s.strip_prefix(&b) {
+                    return format!("{}{}", a, rest.replace('\\', "/"));
+                }
+            }
+        }
+    }
+    s.to_string()
+}
+
+fn shown_line(l: &str) -> String {
+    let mut out = l.to_string();
+    if let Ok(map) = std::env::var("FIDELIS_DEMO_PATHS") {
+        for pair in map.split(';') {
+            if let Some((a, b)) = pair.split_once("=>") {
+                while let Some(i) = out.find(a) {
+                    let end = out[i..].find("  ").map(|e| i + e).unwrap_or(out.len());
+                    let seg = format!("{}{}", b, &out[i + a.len()..end]).replace('/', "\\");
+                    out.replace_range(i..end, &seg);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Calcule, pour chaque niveau de processeur, le nombre de copies simultanées sur cette machine
+/// (selon les cœurs et le type des disques source et destination).
+fn refresh_cpu_threads(ui: &AppWindow, app: &Rc<RefCell<App>>) {
+    if ui.get_running() {
+        return;
+    }
+    let dest = unshown(ui.get_dest().trim().trim_matches('"'));
+    let src = app.borrow().sources.first().cloned();
+    let key = format!("{:?}|{}", src, dest);
+    if app.borrow().cpu_key == key {
+        return;
+    }
+    app.borrow_mut().cpu_key = key;
+    let kind = |p: &std::path::Path| {
+        if p.as_os_str().is_empty() {
+            engine::fsutil::DriveKind::Unknown
+        } else {
+            engine::fsutil::drive_kind(p)
+        }
+    };
+    let sk = src.as_deref().map(kind).unwrap_or(engine::fsutil::DriveKind::Unknown);
+    let dk = kind(std::path::Path::new(&dest));
+    let max = app.borrow().policy.max_threads.unwrap_or(0);
+    let v: Vec<i32> = CPUS
+        .iter()
+        .map(|c| {
+            let t = engine::fsutil::auto_threads(sk, dk, *c);
+            (if max > 0 { t.min(max) } else { t }) as i32
+        })
+        .collect();
+    ui.set_cpu_threads(ModelRc::new(VecModel::from(v)));
+}
+
+fn refresh_sources(ui: &AppWindow, app: &Rc<RefCell<App>>) {
+    let v: Vec<SharedString> = app.borrow().sources.iter().map(|p| shown(&engine::fsutil::display(p)).into()).collect();
+    ui.set_sources(ModelRc::new(VecModel::from(v)));
+}
+
+fn refresh_tasks(ui: &AppWindow) {
+    let v: Vec<TaskRow> = settings::load_tasks()
+        .iter()
+        .map(|t| {
+            let st = schedule::status(&t.name);
+            let (state, text, sub, ok) = match &st {
+                schedule::Status::None => (0, String::new(), String::new(), 0),
+                schedule::Status::Active(s, w) => {
+                    let ok = match w.last_ok {
+                        Some(true) => 1,
+                        Some(false) => 2,
+                        None => 0,
+                    };
+                    let sub = format!("Dernière exécution : {} ({})", w.last_run, w.last_result);
+                    if s.enabled {
+                        (1, format!("⏰ {} · prochaine : {}", s.describe(), w.next_run), sub, ok)
+                    } else {
+                        (4, format!("⏸ Planification désactivée ({})", s.describe_base()), sub, ok)
+                    }
+                }
+                schedule::Status::Missing(s) => (
+                    2,
+                    format!("⚠ {} : absente du Planificateur de tâches Windows. Cliquez sur « Réparer… » puis « Enregistrer ».", s.describe()),
+                    String::new(),
+                    0,
+                ),
+                schedule::Status::Orphan(w) => (
+                    3,
+                    format!("⏰ Planifiée par une version précédente · prochaine : {} · ouvrez « Planification… » pour la reprendre en main", w.next_run),
+                    String::new(),
+                    0,
+                ),
+            };
+            TaskRow {
+                name: t.name.clone().into(),
+                detail: format!(
+                    "{} · {} · {} source(s) → {}",
+                    t.mode.label(),
+                    t.algo.label(),
+                    t.sources.len(),
+                    shown(&engine::fsutil::display(&t.dest))
+                )
+                .into(),
+                sched_state: state,
+                sched_text: text.into(),
+                sched_sub: sub.into(),
+                sched_ok: ok,
+            }
+        })
+        .collect();
+    ui.set_tasks(ModelRc::new(VecModel::from(v)));
+}
+
+/// État lu dans le Planificateur de tâches Windows, en clair.
+fn state_text(st: &schedule::Status) -> String {
+    match st {
+        schedule::Status::None => "Pas encore planifiée. Choisissez les réglages puis « Enregistrer ».".into(),
+        schedule::Status::Active(s, w) => format!(
+            "Enregistrée dans Windows ({}{}).\nProchaine exécution : {}\nDernière exécution : {} ({})",
+            schedule::entry_name(&s.task),
+            if s.enabled { "" } else { ", désactivée" },
+            w.next_run,
+            w.last_run,
+            w.last_result
+        ),
+        schedule::Status::Missing(_) => "Absente de Windows : elle a été supprimée en dehors de Fidelis Copy. « Enregistrer » la rétablit.".into(),
+        schedule::Status::Orphan(w) => format!(
+            "Créée par une version précédente. Prochaine exécution : {}. « Enregistrer » la remplace par ces réglages.",
+            w.next_run
+        ),
+    }
+}
+
+/// « 7:5 » → « 07:05 » ; une valeur invalide est laissée telle quelle (la validation la refusera).
+fn normalize_time(t: &str) -> String {
+    match schedule::parse_time(t) {
+        Some((h, m)) => format!("{h:02}:{m:02}"),
+        None => t.trim().to_string(),
+    }
+}
+
+fn verdict(s: &RunSummary) -> String {
+    if s.cancelled && s.rolled_back > 0 {
+        "Arrêtée, copie effacée".into()
+    } else if s.cancelled {
+        "Arrêtée".into()
+    } else if s.task.dry_run {
+        "Simulation".into()
+    } else if s.errors > 0 {
+        format!("{} erreur(s)", s.errors)
+    } else if s.task.verify {
+        "Fidèle à 100 %".into()
+    } else {
+        "Copié (non vérifié)".into()
+    }
+}
+
+fn refresh_history(ui: &AppWindow, app: &Rc<RefCell<App>>) {
+    let h = settings::history();
+    let rows: Vec<HistRow> = h
+        .iter()
+        .map(|s| HistRow {
+            name: s.task.name.clone().into(),
+            date: s.started.clone().into(),
+            files: group(s.files_ok + s.files_same).into(),
+            volume: report::human_bytes(s.bytes).into(),
+            duration: report::hms(s.seconds).into(),
+            algo: s.task.algo.label().into(),
+            result: format!("{}{}", verdict(s), if s.archive.is_some() { " · archivé" } else { "" }).into(),
+            ok: s.success(),
+        })
+        .collect();
+    ui.set_history(ModelRc::new(VecModel::from(rows)));
+    app.borrow_mut().history = h;
+    ui.set_hist_sel(-1);
+    set_lines(ui, vec![]);
+    ui.set_hist_title("".into());
+    ui.set_hist_verdict("".into());
+}
+
+fn set_lines(ui: &AppWindow, lines: Vec<String>) {
+    let v: Vec<LogLine> = lines
+        .into_iter()
+        .map(|l| {
+            let body = l.get(11..).unwrap_or("");
+            let kind = if body.starts_with("OK") || body.starts_with("DEPLACE") {
+                1
+            } else if body.starts_with("ERREUR") || l.starts_with("MODIFI") || l.starts_with("ILLISIBLE") {
+                2
+            } else if body.starts_with("SIMUL") || body.starts_with("SUPPR") || body.starts_with("ATTENTION") {
+                3
+            } else if body.starts_with("IDEM") || body.starts_with("LIEN") {
+                4
+            } else {
+                0
+            };
+            LogLine { text: shown_line(&l).into(), kind }
+        })
+        .collect();
+    ui.set_hist_lines(ModelRc::new(VecModel::from(v)));
+}
+
+fn apply_settings_ui(ui: &AppWindow, s: &Settings) {
+    ui.set_mode(idx(&MODES, s.mode));
+    ui.set_algo(idx(&ALGOS, s.algo));
+    ui.set_cpu(idx(&CPUS, s.cpu));
+    ui.set_threads_text(s.threads.to_string().into());
+    ui.set_verify(s.verify);
+    ui.set_acl(s.copy_acl);
+    ui.set_flush(s.flush);
+    ui.set_archive(s.archive);
+    ui.set_dry_run(false);
+    ui.set_excludes(s.excludes.join("; ").into());
+    ui.set_limit_text(s.bandwidth_mbs.to_string().into());
+}
+
+fn apply_policy_ui(ui: &AppWindow, p: &Policy) {
+    ui.set_lock_algo(p.algo.is_some());
+    ui.set_lock_verify(p.force_verify.is_some());
+    ui.set_lock_cpu(p.cpu.is_some());
+    ui.set_lock_archive(p.force_archive.is_some() || p.archive_dir.is_some());
+    ui.set_no_mirror(p.disable_mirror);
+    ui.set_no_move(p.disable_move);
+    if p.any() {
+        let mut parts = vec![];
+        if let Some(a) = p.algo {
+            parts.push(format!("empreinte {}", a.label()));
+        }
+        if let Some(v) = p.force_verify {
+            parts.push(if v { "vérification obligatoire".into() } else { "vérification désactivée".into() });
+        }
+        if let Some(c) = p.cpu {
+            parts.push(format!("processeur {}", c.label()));
+        }
+        if let Some(m) = p.max_threads {
+            parts.push(format!("{m} threads maximum"));
+        }
+        if let Some(b) = p.bandwidth_mbs {
+            parts.push(format!("débit limité à {b} Mo/s"));
+        }
+        if p.archive_dir.is_some() || p.force_archive.is_some() {
+            parts.push("archivage imposé".into());
+        }
+        if p.disable_mirror {
+            parts.push("mode Synchroniser désactivé".into());
+        }
+        if p.disable_move {
+            parts.push("mode Déplacer désactivé".into());
+        }
+        ui.set_policy_note(format!("Réglages imposés par votre administrateur : {}.", parts.join(", ")).into());
+    }
+}
+
+fn load_task_ui(ui: &AppWindow, app: &Rc<RefCell<App>>, t: &TaskSpec) {
+    ui.set_task_name(t.name.clone().into());
+    ui.set_dest(shown(&engine::fsutil::display(&t.dest)).into());
+    ui.set_mode(idx(&MODES, t.mode));
+    ui.set_algo(idx(&ALGOS, t.algo));
+    ui.set_cpu(idx(&CPUS, t.cpu));
+    ui.set_threads_text(t.threads.to_string().into());
+    ui.set_verify(t.verify);
+    ui.set_acl(t.copy_acl);
+    ui.set_flush(t.flush);
+    ui.set_archive(t.archive);
+    ui.set_dry_run(t.dry_run);
+    ui.set_excludes(t.excludes.join("; ").into());
+    ui.set_limit_text(t.bandwidth_mbs.to_string().into());
+    app.borrow_mut().sources = t.sources.clone();
+    refresh_sources(ui, app);
+}
+
+fn task_from_ui(ui: &AppWindow, app: &Rc<RefCell<App>>) -> TaskSpec {
+    let a = app.borrow();
+    TaskSpec {
+        name: ui.get_task_name().trim().to_string(),
+        sources: a.sources.clone(),
+        dest: PathBuf::from(unshown(ui.get_dest().trim().trim_matches('"'))),
+        mode: MODES[ui.get_mode().clamp(0, 3) as usize],
+        algo: ALGOS[ui.get_algo().clamp(0, 2) as usize],
+        threads: ui.get_threads_text().trim().parse().unwrap_or(0),
+        verify: ui.get_verify(),
+        preserve_times: true,
+        preserve_attrs: true,
+        copy_acl: ui.get_acl(),
+        flush: ui.get_flush(),
+        dry_run: ui.get_dry_run(),
+        bandwidth_mbs: ui.get_limit_text().trim().parse().unwrap_or(0),
+        excludes: ui.get_excludes().split(';').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
+        retries: a.settings.retries,
+        archive: ui.get_archive(),
+        cpu: CPUS[ui.get_cpu().clamp(0, 2) as usize],
+        max_threads: 0,
+    }
+}
+
+/// Refuse une destination située à l'intérieur d'une source (copie sans fin).
+fn check_task(t: &TaskSpec) -> Result<(), String> {
+    if t.sources.is_empty() {
+        return Err("Ajoutez au moins une source.".into());
+    }
+    if t.dest.as_os_str().is_empty() {
+        return Err("Choisissez un dossier de destination.".into());
+    }
+    let norm = |p: &Path| engine::fsutil::display(&engine::fsutil::long_path(p)).to_lowercase().trim_end_matches('\\').trim_end_matches('/').to_string();
+    let d = norm(&t.dest);
+    for s in &t.sources {
+        let sn = norm(s);
+        if s.is_dir() && (d == sn || d.starts_with(&format!("{sn}\\")) || d.starts_with(&format!("{sn}/"))) {
+            return Err(format!("La destination est à l'intérieur de la source {} : la copie ne finirait jamais.", engine::fsutil::display(s)));
+        }
+    }
+    Ok(())
+}
+
+fn reset_progress(ui: &AppWindow) {
+    ui.set_pct_copied(0.0);
+    ui.set_pct_verified(0.0);
+    ui.set_pct_text("0".into());
+    ui.set_volume_text("".into());
+    ui.set_speed_text("–".into());
+    ui.set_eta_text("–".into());
+    ui.set_elapsed_text("0:00:00".into());
+    ui.set_files_text("0".into());
+    ui.set_files_sub(" ".into());
+    ui.set_errors(0);
+    ui.set_speed_path("M 0 69 L 400 69".into());
+    ui.set_phase("Prêt".into());
+}
+
+fn start_copy(ui: &AppWindow, app: &Rc<RefCell<App>>, force_dry: Option<bool>) {
+    if app.borrow().progress.is_some() {
+        return;
+    }
+    let mut t = task_from_ui(ui, app);
+    if let Some(d) = force_dry {
+        t.dry_run = d;
+    }
+    if t.name.is_empty() {
+        t.name = format!("Copie du {}", chrono::Local::now().format("%d-%m-%Y %H:%M"));
+        ui.set_task_name(t.name.clone().into());
+    }
+    if let Err(e) = check_task(&t) {
+        toast(ui, app, &e);
+        return;
+    }
+    let policy = app.borrow().policy.clone();
+    if let Err(e) = policy.apply_task(&mut t) {
+        toast(ui, app, &e);
+        return;
+    }
+    let p = Progress::new();
+    let archive_dir = PathBuf::from(ui.get_archive_dir().to_string());
+    let slot = app.borrow().result.clone();
+    let p2 = p.clone();
+    ui.set_run_sim(t.dry_run);
+    ui.set_run_verify(t.verify && !t.dry_run);
+    std::thread::spawn(move || {
+        let r = engine::run_task(&t, p2, &settings::data_dir(), &archive_dir).map_err(|e| e.to_string());
+        *slot.lock().unwrap() = Some(r);
+    });
+    {
+        let mut a = app.borrow_mut();
+        a.progress = Some(p);
+        a.samples.clear();
+        a.last_sample = (Instant::now(), 0);
+        a.started = Instant::now();
+    }
+    reset_progress(ui);
+    ui.set_has_result(false);
+    ui.set_running(true);
+    ui.set_paused(false);
+    ui.set_phase("Analyse des sources…".into());
+    ui.set_log_path("".into());
+}
+
+fn fmt_eta(secs: f64) -> String {
+    if !secs.is_finite() || secs <= 0.0 {
+        return "–".into();
+    }
+    let s = secs.round() as u64;
+    if s < 60 {
+        format!("{s} s")
+    } else if s < 3600 {
+        format!("{} min {:02}", s / 60, s % 60)
+    } else {
+        format!("{} h {:02}", s / 3600, (s % 3600) / 60)
+    }
+}
+
+fn fmt_speed(bps: f64) -> String {
+    if bps >= 1024.0 * 1024.0 * 1024.0 {
+        format!("{:.2} Go/s", bps / 1073741824.0).replace('.', ",")
+    } else {
+        format!("{:.0} Mo/s", bps / 1048576.0)
+    }
+}
+
+fn group(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push('\u{202f}');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn tick(ui: &AppWindow, app: &Rc<RefCell<App>>) {
+    refresh_cpu_threads(ui, app);
+    if let Some(t) = app.borrow().toast_until {
+        if Instant::now() > t {
+            ui.set_toast("".into());
+        }
+    }
+    // Revérification terminée ?
+    let rv = app.borrow().reverify_result.lock().unwrap().take();
+    if let Some(r) = rv {
+        match r {
+            Ok((ok, 0, _)) => {
+                ui.set_hist_verdict(if ok == 0 { "Revérification : aucun fichier à revérifier dans cette exécution".to_string() } else { format!("Revérification : {} fichiers conformes", group(ok)) }.into());
+                ui.set_hist_ok(true);
+            }
+            Ok((ok, bad, problems)) => {
+                ui.set_hist_verdict(format!("Revérification : {} fichier(s) en écart, {} conformes", group(bad), group(ok)).into());
+                ui.set_hist_ok(false);
+                set_lines(ui, problems);
+            }
+            Err(e) => {
+                ui.set_hist_verdict(format!("Revérification impossible : {e}").into());
+                ui.set_hist_ok(false);
+            }
+        }
+    }
+
+    let Some(p) = app.borrow().progress.clone() else { return };
+    let verify = ui.get_verify();
+    let total = p.total_bytes.load(Ordering::Relaxed);
+    let copied = p.copied_bytes.load(Ordering::Relaxed);
+    let verified = if verify { p.verified_bytes.load(Ordering::Relaxed) } else { copied };
+    let scanning = p.scanning.load(Ordering::Relaxed);
+    let tot_files = p.total_files.load(Ordering::Relaxed);
+    let done_files = p.done_files.load(Ordering::Relaxed);
+    let work_total = (total as f64) * if verify { 2.0 } else { 1.0 };
+    let work = copied as f64 + if verify { verified as f64 } else { 0.0 };
+    let frac = if work_total > 0.0 { (work / work_total).min(1.0) } else { 0.0 };
+
+    {
+        let mut a = app.borrow_mut();
+        let (t0, b0) = a.last_sample;
+        let dt = t0.elapsed().as_secs_f64();
+        if dt >= 1.0 {
+            let speed = (copied.saturating_sub(b0)) as f64 / dt;
+            a.samples.push_back(speed);
+            if a.samples.len() > 60 {
+                a.samples.pop_front();
+            }
+            a.last_sample = (Instant::now(), copied);
+        }
+    }
+    let a = app.borrow();
+    let recent: Vec<f64> = a.samples.iter().rev().take(5).copied().collect();
+    let speed = if recent.is_empty() { 0.0 } else { recent.iter().sum::<f64>() / recent.len() as f64 };
+    let elapsed = a.started.elapsed().as_secs_f64().max(0.001);
+    let work_rate = work / elapsed;
+    let eta = if work_rate > 0.0 { (work_total - work) / work_rate } else { f64::NAN };
+    if !a.samples.is_empty() {
+        let max = a.samples.iter().cloned().fold(1.0, f64::max);
+        let n = a.samples.len();
+        let mut path = String::new();
+        for (i, v) in a.samples.iter().enumerate() {
+            let x = if n == 1 { 400.0 } else { i as f64 * 400.0 / (n - 1) as f64 };
+            let y = 66.0 - v / max * 58.0;
+            path.push_str(&format!("{} {:.1} {:.1} ", if i == 0 { "M" } else { "L" }, x, y));
+        }
+        if n == 1 {
+            path = format!("M 0 {0:.1} L 400 {0:.1}", 66.0 - 58.0);
+        }
+        ui.set_speed_path(path.into());
+    }
+    drop(a);
+
+    ui.set_pct_copied(if total > 0 { copied as f32 / total as f32 } else { 0.0 });
+    ui.set_pct_verified(if total > 0 { verified as f32 / total as f32 } else { 0.0 });
+    ui.set_pct_text(format!("{}", (frac * 100.0).floor() as u32).into());
+    ui.set_volume_text(format!("{} sur {}", report::human_bytes(copied), report::human_bytes(total)).into());
+    ui.set_speed_text(if speed > 0.0 { fmt_speed(speed).into() } else { "–".into() });
+    ui.set_eta_text(fmt_eta(eta).into());
+    ui.set_elapsed_text(report::hms(elapsed).into());
+    ui.set_files_text(group(done_files).into());
+    ui.set_files_sub(format!("sur {}", group(tot_files)).into());
+    ui.set_errors(p.errors.load(Ordering::Relaxed) as i32);
+    if !p.pause.load(Ordering::Relaxed) && !p.cancelled() {
+        ui.set_phase(if scanning { format!("Analyse… {} fichiers trouvés", group(tot_files)).into() } else { running_phase(&ui).into() });
+    }
+    let rows: Vec<ThreadRow> = p
+        .slots
+        .lock()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .map(|(i, s)| ThreadRow {
+            id: format!("{:02}", i + 1).into(),
+            file: if s.file.is_empty() { "—".into() } else { shorten(&shown(&s.file)).into() },
+            step: if s.step.is_empty() { "libre".into() } else { s.step.clone().into() },
+            pct: s.pct,
+        })
+        .take(10)
+        .collect();
+    let current = ui.get_thread_rows();
+    if current.row_count() != rows.len() {
+        ui.set_thread_rows(ModelRc::new(VecModel::from(rows)));
+    } else if let Some(vm) = current.as_any().downcast_ref::<VecModel<ThreadRow>>() {
+        for (i, r) in rows.into_iter().enumerate() {
+            vm.set_row_data(i, r);
+        }
+    } else {
+        ui.set_thread_rows(ModelRc::new(VecModel::from(rows)));
+    }
+
+    // Fin de tâche ?
+    let res = app.borrow().result.lock().unwrap().take();
+    if let Some(r) = res {
+        app.borrow_mut().progress = None;
+        ui.set_stop_open(false);
+        ui.set_running(false);
+        ui.set_paused(false);
+        ui.set_has_result(true);
+        match r {
+            Ok(s) => {
+                ui.set_elapsed_text(report::hms(s.seconds).into());
+                if !s.cancelled {
+                    ui.set_pct_copied(1.0);
+                    ui.set_pct_verified(if s.errors == 0 && ui.get_run_verify() { 1.0 } else { 0.0 });
+                }
+                ui.set_result_ok(s.success());
+                ui.set_result_title(
+                    if s.cancelled && s.rolled_back > 0 {
+                        "Copie arrêtée et effacée"
+                    } else if s.cancelled {
+                        "Copie arrêtée"
+                    } else if s.task.dry_run {
+                        "Simulation terminée"
+                    } else if s.errors > 0 {
+                        "Terminée avec erreurs"
+                    } else if s.task.verify {
+                        "Copie fidèle ✓"
+                    } else {
+                        "Copie terminée"
+                    }
+                    .into(),
+                );
+                let mut text = format!(
+                    "{} fichiers copiés{} · {} identiques ignorés · {} supprimés · {} erreur(s)\n{} en {} · {:.0} Mo/s moyens · {} threads",
+                    group(s.files_ok),
+                    if s.task.verify { " et vérifiés" } else { "" },
+                    group(s.files_same),
+                    s.files_deleted,
+                    s.errors,
+                    report::human_bytes(s.bytes),
+                    report::human_duration(s.seconds),
+                    s.speed_mbs(),
+                    s.threads
+                );
+                if s.cancelled && s.rolled_back > 0 {
+                    text = format!("Arrêt d'urgence : {} fichier(s) créés par cette copie ont été effacés de la destination. Les fichiers qui existaient déjà avant ont été conservés. Le journal détaille chaque fichier.", group(s.rolled_back));
+                }
+                if s.task.dry_run {
+                    text = "Rien n'a été écrit. Ouvrez le journal pour voir ce qui serait copié, ignoré ou supprimé.".into();
+                }
+                if let Some(z) = &s.archive {
+                    text.push_str(&format!("\nArchive : {}", shown(&z.display().to_string())));
+                }
+                ui.set_result_text(text.into());
+                ui.set_phase(if s.cancelled { "Arrêté".into() } else if s.success() { "Terminé".into() } else { "Terminé avec erreurs".into() });
+                ui.set_pct_text(if s.cancelled { ui.get_pct_text() } else { "100".into() });
+                ui.set_log_path(shown(&s.run_dir.join("journal.log").display().to_string()).into());
+                app.borrow_mut().last = Some(s);
+            }
+            Err(e) => {
+                ui.set_result_ok(false);
+                ui.set_result_title("Échec".into());
+                ui.set_result_text(e.into());
+                ui.set_phase("Échec".into());
+            }
+        }
+    }
+}
+
+fn shorten(s: &str) -> String {
+    let n = s.chars().count();
+    if n > 70 {
+        let tail: String = s.chars().skip(n - 66).collect();
+        format!("…{tail}")
+    } else {
+        s.to_string()
+    }
+}
+
+fn running_phase(ui: &AppWindow) -> &'static str {
+    if ui.get_run_sim() {
+        "Simulation en cours : rien n'est écrit"
+    } else {
+        "Copie et vérification en cours"
+    }
+}
+
+/// Phrase à taper pour autoriser un déplacement réel.
+const MOVE_PHRASE: &str = "OUI JE VEUX DEPLACER";
+
+/// Ouvre la fenêtre de confirmation pour les modes à risque. Renvoie true si elle a été ouverte.
+fn ask_confirmation(ui: &AppWindow) -> bool {
+    if ui.get_dry_run() {
+        return false;
+    }
+    match MODES[ui.get_mode().clamp(0, 3) as usize] {
+        Mode::Mirror => {
+            ui.set_confirm_phrase("".into());
+            ui.set_confirm_text("La synchronisation supprime de la destination les fichiers qui n'existent plus dans la source. Voulez-vous d'abord lancer une simulation pour voir ce qui serait supprimé ?".into());
+        }
+        Mode::Move => {
+            ui.set_confirm_phrase(MOVE_PHRASE.into());
+            ui.set_confirm_text("Le mode Déplacer SUPPRIME les fichiers de la source une fois copiés et vérifiés. Les originaux ne seront plus à leur emplacement actuel.\nFaites d'abord une simulation si vous avez un doute.".into());
+        }
+        _ => return false,
+    }
+    ui.set_confirm_input("".into());
+    ui.set_confirm_open(true);
+    true
+}

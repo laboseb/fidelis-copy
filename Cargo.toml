@@ -1,0 +1,46 @@
+[package]
+name = "fidelis-copy"
+version = "1.0.0"
+license = "GPL-3.0-only"
+edition = "2021"
+description = "Fidelis Copy - copie de fichiers rapide et verifiee"
+build = "build.rs"
+
+[lib]
+name = "fidelis_copy"
+path = "src/lib.rs"
+
+[[bin]]
+name = "fidelis"
+path = "src/gui/main.rs"
+
+[[bin]]
+name = "fidelisc"
+path = "src/bin/fidelisc.rs"
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility"] }
+sha2 = "0.10"
+blake3 = "1.5"
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
+rfd = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+crossbeam-channel = "0.5"
+anyhow = "1"
+dirs = "5"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_UI_Shell", "Win32_System_Com", "Win32_System_Registry", "Win32_System_Threading"] }
+
+[build-dependencies]
+slint-build = "1.19"
+embed-resource = "2.4"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "abort"

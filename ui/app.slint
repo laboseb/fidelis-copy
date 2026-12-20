@@ -1,0 +1,1164 @@
+// Fidelis Copy – interface (Slint)
+import { LineEdit, ScrollView, ListView, Palette, AboutSlint } from "std-widgets.slint";
+import "fonts/Inter-Regular.otf";
+import "fonts/Inter-Medium.otf";
+import "fonts/Inter-SemiBold.otf";
+import "fonts/Inter-Bold.otf";
+import "fonts/JetBrainsMono-Regular.ttf";
+
+export global Theme {
+    in-out property <bool> dark: true;
+    out property <color> bg: dark ? #0A1128 : #F4F2EE;
+    out property <color> pn: dark ? #111B3A : #FFFFFF;
+    out property <color> pn2: dark ? #17244A : #F0F2F7;
+    out property <color> pn2h: dark ? #1E2E5C : #E4E8F1;
+    out property <color> line: dark ? #26365F : #D8DDE8;
+    out property <color> tx: dark ? #E9EDF7 : #0E1A3A;
+    out property <color> mu: dark ? #A3AECB : #4C5875;
+    out property <color> acc: dark ? #F2924F : #A3461A;
+    out property <color> btn: #B5521A;
+    out property <color> btnh: #C9601F;
+    out property <color> ok: dark ? #4CC38A : #1C7A4F;
+    out property <color> err: dark ? #FF8A7A : #B3261E;
+    out property <color> sb: dark ? #060C1F : #0E1A3A;
+    out property <color> chip: dark ? #1D2B55 : #E9ECF4;
+    out property <color> logbg: dark ? #060C1F : #F7F8FB;
+    out property <string> font: "Inter";
+    out property <string> mono: "JetBrains Mono";
+}
+
+export struct ThreadRow { id: string, file: string, step: string, pct: float }
+// sched-state : 0 aucune, 1 active, 2 absente de Windows, 3 trouvée dans Windows seulement, 4 désactivée
+export struct TaskRow { name: string, detail: string, sched-state: int, sched-text: string, sched-sub: string, sched-ok: int }
+export struct HistRow { name: string, date: string, files: string, volume: string, duration: string, algo: string, result: string, ok: bool }
+export struct LogLine { text: string, kind: int }
+export struct HelpSection { title: string, body: string }
+
+component Icon inherits Path {
+    in property <color> c: Theme.tx;
+    stroke: c;
+    stroke-width: 2px;
+    fill: transparent;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    width: 18px;
+    height: 18px;
+}
+
+component Lbl inherits Text {
+    color: Theme.mu;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 1px;
+}
+
+// Infobulle partagée : un seul affichage, au-dessus de tout, piloté par l'élément survolé.
+global Tip {
+    in-out property <string> text;
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <length> h;
+    in-out property <bool> visible;
+}
+
+// Déclenche l'infobulle après un court survol de la souris.
+component TipArea inherits TouchArea {
+    in property <string> tip;
+    Timer {
+        interval: 550ms;
+        running: root.has-hover && root.tip != "" && !(Tip.visible && Tip.text == root.tip);
+        triggered => {
+            Tip.text = root.tip;
+            Tip.x = root.absolute-position.x;
+            Tip.y = root.absolute-position.y;
+            Tip.h = root.height;
+            Tip.visible = true;
+        }
+    }
+    changed has-hover => {
+        if (!self.has-hover && Tip.text == root.tip) { Tip.visible = false; }
+    }
+}
+
+component Btn inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    // Bleu clair : action de simulation (rien n'est écrit).
+    in property <bool> sim;
+    // Rouge : arrêt d'urgence.
+    in property <bool> danger;
+    in property <string> tip;
+    in property <bool> enabled: true;
+    in property <length> fsize: 14px;
+    callback clicked;
+    min-height: 42px;
+    border-radius: 10px;
+    background: danger ? (ta.has-hover ? #E5484D : #C62F35)
+        : sim ? (ta.has-hover ? #8FD0FF : #6CBEFA)
+        : primary ? (ta.has-hover ? Theme.btnh : Theme.btn) : (ta.has-hover ? Theme.pn2h : Theme.pn2);
+    border-width: (primary || sim || danger) ? 0px : 1px;
+    border-color: Theme.line;
+    opacity: enabled ? 1 : 0.45;
+    accessible-role: button;
+    accessible-label: text;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        Text {
+            text: root.text;
+            color: root.sim ? #0A1A33 : (root.primary || root.danger) ? #FFFFFF : Theme.tx;
+            font-weight: (root.primary || root.sim || root.danger) ? 700 : 500;
+            font-size: root.fsize;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+    ta := TipArea {
+        tip: root.tip;
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { Tip.visible = false; root.clicked(); }
+    }
+}
+
+component LinkBtn inherits Text {
+    in property <string> tip;
+    callback clicked;
+    color: ta.has-hover ? Theme.tx : Theme.acc;
+    font-size: 13px;
+    font-weight: 600;
+    accessible-role: button;
+    ta := TipArea { tip: root.tip; mouse-cursor: pointer; clicked => { Tip.visible = false; root.clicked(); } }
+}
+
+component Seg inherits Rectangle {
+    in property <[string]> items;
+    in-out property <int> selected;
+    in property <bool> enabled: true;
+    in property <[bool]> disabled-items: [];
+    in property <[string]> tips: [];
+    callback changed(int);
+    background: Theme.pn2;
+    border-radius: 10px;
+    height: 42px;
+    opacity: enabled ? 1 : 0.55;
+    HorizontalLayout {
+        padding: 4px;
+        spacing: 2px;
+        for it[i] in root.items: Rectangle {
+            property <bool> off: root.disabled-items.length > i && root.disabled-items[i];
+            border-radius: 8px;
+            background: i == root.selected ? Theme.btn : (t.has-hover && root.enabled && !off ? Theme.pn2h : transparent);
+            accessible-role: button;
+            accessible-label: it;
+            accessible-checked: i == root.selected;
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                Text {
+                    text: it;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                    font-size: 13px;
+                    color: i == root.selected ? #FFFFFF : (off ? Theme.line : Theme.mu);
+                    font-weight: i == root.selected ? 600 : 500;
+                }
+            }
+            t := TipArea {
+                tip: root.tips.length > i ? root.tips[i] : "";
+                enabled: root.enabled && !off;
+                mouse-cursor: pointer;
+                clicked => { root.selected = i; root.changed(i); }
+            }
+        }
+    }
+}
+
+component CheckBox inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    in property <string> tip;
+    height: 28px;
+    opacity: enabled ? 1 : 0.5;
+    accessible-role: checkbox;
+    accessible-label: text;
+    accessible-checked: checked;
+    HorizontalLayout {
+        spacing: 10px;
+        Rectangle {
+            width: 18px;
+            height: 18px;
+            y: 5px;
+            border-radius: 4px;
+            background: root.checked ? Theme.btn : transparent;
+            border-width: root.checked ? 0px : 1.5px;
+            border-color: ta.has-hover ? Theme.acc : Theme.mu;
+            if root.checked: Path {
+                commands: "M 4 9.5 L 7.5 13 L 14 5.5";
+                stroke: #FFFFFF;
+                stroke-width: 2px;
+                fill: transparent;
+                viewbox-width: 18;
+                viewbox-height: 18;
+            }
+        }
+        Text { text: root.text; color: Theme.tx; font-size: 13px; vertical-alignment: center; }
+    }
+    ta := TipArea {
+        tip: root.tip;
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.checked = !root.checked; }
+    }
+}
+
+component Card inherits Rectangle {
+    background: Theme.pn;
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: Theme.line;
+}
+
+component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> active;
+    in property <string> tip;
+    callback clicked;
+    height: 44px;
+    border-radius: 10px;
+    background: active ? #F2924F29 : (ta.has-hover ? #FFFFFF12 : transparent);
+    accessible-role: button;
+    accessible-label: text;
+    HorizontalLayout {
+        padding-left: 14px;
+        spacing: 12px;
+        alignment: LayoutAlignment.start;
+        Icon { commands: root.icon; c: root.active ? #FFB27A : #C9D2EA; y: (parent.height - self.height) / 2; }
+        Text {
+            text: root.text;
+            color: root.active ? #FFB27A : #C9D2EA;
+            font-size: 14px;
+            font-weight: root.active ? 600 : 400;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component Stat inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <string> sub;
+    in property <color> vcolor: Theme.tx;
+    background: Theme.pn2;
+    border-radius: 12px;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 4px;
+        Lbl { text: root.label; }
+        Text { text: root.value; font-size: 18px; font-weight: 700; color: root.vcolor; overflow: elide; }
+        if root.sub != "": Text { text: root.sub; font-size: 12px; color: Theme.mu; }
+    }
+}
+
+component Field inherits VerticalLayout {
+    in property <string> label;
+    spacing: 8px;
+    Lbl { text: root.label; }
+    @children
+}
+
+export component AppWindow inherits Window {
+    title: "Fidelis Copy";
+    icon: @image-url("../assets/icon-256.png");
+    preferred-width: 1360px;
+    preferred-height: 880px;
+    min-width: 1080px;
+    min-height: 720px;
+    background: Theme.bg;
+    default-font-family: "Inter";
+
+    in-out property <bool> dark <=> Theme.dark;
+    in-out property <int> page: 0;
+    // Tâche en cours d'édition
+    in-out property <string> task-name;
+    in property <[string]> sources;
+    in-out property <string> dest;
+    in-out property <int> mode: 1;
+    in-out property <int> algo: 0;
+    in-out property <int> cpu: 1;
+    in-out property <string> threads-text: "0";
+    in-out property <bool> verify: true;
+    in-out property <bool> acl: false;
+    in-out property <bool> flush: true;
+    in-out property <bool> dry-run: false;
+    in-out property <bool> archive: true;
+    in-out property <string> excludes;
+    in-out property <string> limit-text: "0";
+    in property <string> cpu-info;
+    // Verrous de stratégie de groupe
+    in property <string> policy-note;
+    in property <bool> lock-algo;
+    in property <bool> lock-verify;
+    in property <bool> lock-cpu;
+    in property <bool> lock-archive;
+    in property <bool> no-mirror;
+    in property <bool> no-move;
+    // Progression
+    in property <bool> running;
+    // Un bouton qui disparaît (Pause → Lancer) ne doit pas laisser son infobulle affichée.
+    changed running => { Tip.visible = false; }
+    in property <bool> paused;
+    in property <bool> has-result;
+    in property <bool> result-ok;
+    in property <string> result-title;
+    in property <string> result-text;
+    in property <string> phase: "Prêt";
+    in property <float> pct-copied;
+    in property <float> pct-verified;
+    in property <string> pct-text: "0";
+    in property <string> volume-text;
+    in property <string> speed-text: "–";
+    in property <string> eta-text: "–";
+    in property <string> elapsed-text: "–";
+    in property <string> files-text: "0";
+    in property <string> files-sub;
+    in property <int> errors;
+    in property <string> speed-path: "M 0 69 L 400 69";
+    in property <[ThreadRow]> thread-rows;
+    in property <string> log-path;
+    in property <string> toast;
+    // Tâches, historique, paramètres, aide
+    in property <[TaskRow]> tasks;
+    in property <[HistRow]> history;
+    in-out property <int> hist-sel: -1;
+    in property <[LogLine]> hist-lines;
+    in property <string> hist-title;
+    in property <string> hist-verdict;
+    in property <bool> hist-ok;
+    in-out property <string> archive-dir;
+    // Éditeur de planification
+    in property <bool> sched-open;
+    in property <string> sched-task;
+    in property <bool> sched-exists;
+    in property <bool> sched-in-windows;
+    in property <string> sched-state-text;
+    in property <string> sched-error;
+    in-out property <bool> sched-enabled: true;
+    in-out property <int> sched-freq: 0;
+    in-out property <string> sched-time: "20:00";
+    in-out property <string> sched-dom: "1";
+    in-out property <bool> sched-catchup: true;
+    in-out property <bool> sd0: true;
+    in-out property <bool> sd1: true;
+    in-out property <bool> sd2: true;
+    in-out property <bool> sd3: true;
+    in-out property <bool> sd4: true;
+    in-out property <bool> sd5;
+    in-out property <bool> sd6;
+    in property <[HelpSection]> help;
+    in property <string> version: "1.0.0";
+    // Confirmation
+    in property <bool> confirm-open;
+    in property <string> confirm-text;
+    // Phrase à recopier pour autoriser une action risquée (vide = pas de saisie demandée).
+    in property <string> confirm-phrase;
+    in-out property <string> confirm-input;
+
+    callback add-files();
+    callback add-folder();
+    callback paste-clipboard();
+    callback remove-source(int);
+    callback browse-dest();
+    callback start();
+    callback pause-resume();
+    callback cancel();
+    callback emergency-stop();
+    callback stop-choice(int);
+    in property <bool> stop-open;
+    // La tâche en cours est une simulation (indépendamment de la case à cocher).
+    in property <bool> run-sim;
+    // Faux si la tâche en cours ne relit pas la destination (vérification décochée).
+    in property <bool> run-verify: true;
+    in property <string> stop-text;
+    in property <[int]> cpu-threads: [0, 0, 0];
+    callback new-task();
+    callback save-task();
+    callback load-task(string);
+    callback run-task(string);
+    callback delete-task(string);
+    callback sched-edit(string);
+    callback sched-save();
+    callback sched-remove();
+    callback sched-test();
+    callback sched-close();
+    callback refresh-tasks();
+    callback open-scheduler();
+    callback open-log();
+    callback open-report();
+    callback open-archives();
+    callback hist-select(int);
+    callback hist-archive();
+    callback hist-reverify();
+    callback hist-open-report();
+    callback hist-open-folder();
+    callback refresh-history();
+    callback browse-archive();
+    callback save-defaults();
+    callback confirm(int);
+    callback theme-changed();
+
+    changed dark => { root.apply-palette(); }
+    init => { root.apply-palette(); }
+    function apply-palette() {
+        Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    HorizontalLayout {
+        // ───────────── Barre latérale ─────────────
+        Rectangle {
+            width: 240px;
+            background: Theme.sb;
+            VerticalLayout {
+                padding: 16px;
+                padding-top: 24px;
+                spacing: 28px;
+                HorizontalLayout {
+                    padding-left: 6px;
+                    spacing: 12px;
+                    alignment: LayoutAlignment.start;
+                    Rectangle {
+                        width: 38px;
+                        height: 38px;
+                        border-radius: 10px;
+                        background: #B5521A;
+                        Path {
+                            commands: "M 11 13 L 22 13 L 22 27 L 11 27 Z M 16 9 L 27 9 L 27 23 M 14 20 L 16.5 22.5 L 20 18";
+                            stroke: #FFFFFF;
+                            stroke-width: 2px;
+                            fill: transparent;
+                            viewbox-width: 38;
+                            viewbox-height: 38;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Text { text: "Fidelis Copy"; color: #E9EDF7; font-size: 19px; font-weight: 700; }
+                        Text { text: "Copie rapide · vérifiée"; color: #A3AECB; font-size: 12px; }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    NavItem { tip: "Préparer et lancer une nouvelle copie."; text: "Nouvelle copie"; icon: "M 12 5 L 12 19 M 5 12 L 19 12"; active: root.page == 0; clicked => { root.page = 0; } }
+                    NavItem { tip: "Vos copies enregistrées : les relancer en un clic ou les planifier."; text: "Tâches enregistrées"; icon: "M 4 6 L 20 6 M 4 12 L 20 12 M 4 18 L 14 18"; active: root.page == 1; clicked => { root.page = 1; root.refresh-tasks(); } }
+                    NavItem { tip: "Toutes les copies déjà faites, avec leur journal, leur rapport et leurs empreintes."; text: "Historique & rapports"; icon: "M 12 4 A 8 8 0 1 1 11.99 4 M 12 8 L 12 12 L 15 14"; active: root.page == 2; clicked => { root.page = 2; root.refresh-history(); } }
+                    NavItem { tip: "Réglages par défaut : dossier des archives, thème, options."; text: "Paramètres"; icon: "M 12 9 A 3 3 0 1 1 11.99 9 M 12 2 L 12 5 M 12 19 L 12 22 M 2 12 L 5 12 M 19 12 L 22 12 M 5 5 L 7 7 M 17 17 L 19 19 M 5 19 L 7 17 M 17 7 L 19 5"; active: root.page == 3; clicked => { root.page = 3; } }
+                    NavItem { tip: "Mode d'emploi complet, pas à pas."; text: "Aide"; icon: "M 12 3 A 9 9 0 1 1 11.99 3 M 9.5 9.5 A 2.5 2.5 0 1 1 12 12 L 12 14 M 12 17 L 12 17.5"; active: root.page == 4; clicked => { root.page = 4; } }
+                }
+                Rectangle { }
+                Rectangle {
+                    background: #111B3A;
+                    border-radius: 12px;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 3px;
+                        Text { text: "Moteur Rust · 64 bits"; color: #FFB27A; font-weight: 600; font-size: 13px; }
+                        Text { text: root.cpu-info; color: #C9D2EA; font-size: 12px; wrap: word-wrap; }
+                        Text { text: "Chemins longs (> 260 car.) activés"; color: #C9D2EA; font-size: 12px; wrap: word-wrap; }
+                        Text { text: "Version " + root.version; color: #C9D2EA; font-size: 12px; }
+                    }
+                }
+            }
+        }
+
+        // ───────────── Contenu ─────────────
+        Rectangle {
+            horizontal-stretch: 1;
+            // Page 0 : nouvelle copie
+            if root.page == 0: VerticalLayout {
+                padding: 24px;
+                padding-left: 32px;
+                padding-right: 32px;
+                spacing: 18px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout {
+                        alignment: center;
+                        Lbl { text: "TÂCHE DE COPIE"; }
+                        Text { text: root.task-name == "" ? "Nouvelle copie" : root.task-name; font-size: 26px; font-weight: 600; color: Theme.tx; overflow: elide; }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Btn { tip: "Basculer entre le thème sombre (bleu nuit) et le thème clair."; text: root.dark ? "Thème clair" : "Thème sombre"; height: 42px; y: (parent.height - self.height) / 2; clicked => { root.dark = !root.dark; root.theme-changed(); } }
+                    Btn { tip: "Vider le formulaire pour préparer une autre copie."; text: "Nouvelle tâche"; enabled: !root.running; height: 42px; y: (parent.height - self.height) / 2; clicked => { root.new-task(); } }
+                    Btn { tip: "Mémoriser ces réglages sous le nom de la tâche, pour la relancer ou la planifier plus tard."; text: "Enregistrer la tâche"; height: 42px; y: (parent.height - self.height) / 2; clicked => { root.save-task(); } }
+                }
+                if root.policy-note != "": Rectangle {
+                    background: Theme.chip;
+                    border-radius: 10px;
+                    HorizontalLayout {
+                        padding: 10px;
+                        Text { text: root.policy-note; color: Theme.acc; font-size: 12px; wrap: word-wrap; }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 20px;
+                    vertical-stretch: 1;
+                    // Colonne configuration
+                    VerticalLayout {
+                        horizontal-stretch: 55;
+                        spacing: 18px;
+                        Card {
+                            VerticalLayout {
+                                padding: 20px;
+                                spacing: 12px;
+                                Field {
+                                    label: "NOM DE LA TÂCHE";
+                                    LineEdit { text <=> root.task-name; placeholder-text: "Ex. : Sauvegarde Projets – Décembre"; enabled: !root.running; }
+                                }
+                                HorizontalLayout {
+                                    Lbl { text: "SOURCES"; vertical-alignment: center; }
+                                    Rectangle { horizontal-stretch: 1; }
+                                    HorizontalLayout {
+                                        spacing: 16px;
+                                        LinkBtn { tip: "Choisir un ou plusieurs fichiers à copier."; text: "+ Fichiers"; clicked => { root.add-files(); } }
+                                        LinkBtn { tip: "Choisir un dossier entier à copier, avec tout son contenu."; text: "+ Dossier"; clicked => { root.add-folder(); } }
+                                        LinkBtn { tip: "Reprendre les fichiers que vous avez copiés (Ctrl+C) dans l'Explorateur Windows."; text: "Coller (Ctrl+C Explorateur)"; clicked => { root.paste-clipboard(); } }
+                                    }
+                                }
+                                Rectangle {
+                                    min-height: 92px;
+                                    max-height: 150px;
+                                    background: Theme.pn2;
+                                    border-radius: 10px;
+                                    if root.sources.length == 0: Text {
+                                        text: "Ajoutez des fichiers ou des dossiers à copier";
+                                        color: Theme.mu;
+                                        font-size: 13px;
+                                    }
+                                    ListView {
+                                        for s[i] in root.sources: HorizontalLayout {
+                                            padding-left: 12px;
+                                            padding-right: 8px;
+                                            height: 34px;
+                                            spacing: 8px;
+                                            Text { text: s; font-family: Theme.mono; font-size: 12px; color: Theme.tx; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                            if s.character-count > 260: Rectangle {
+                                                width: 70px;
+                                                height: 22px;
+                                                y: 6px;
+                                                border-radius: 6px;
+                                                background: Theme.chip;
+                                                Text { text: s.character-count + " car."; color: Theme.acc; font-size: 11px; font-weight: 600; }
+                                            }
+                                            LinkBtn { tip: "Enlever cette source de la liste (rien n'est supprimé sur le disque)."; text: "Retirer"; vertical-alignment: center; clicked => { root.remove-source(i); } }
+                                        }
+                                    }
+                                }
+                                Field {
+                                    label: "DESTINATION";
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        LineEdit { text <=> root.dest; placeholder-text: "Dossier de destination (local, réseau \\\\serveur\\partage…)"; horizontal-stretch: 1; enabled: !root.running; }
+                                        Btn { tip: "Choisir le dossier où les fichiers seront copiés : disque, clé USB ou partage réseau."; text: "Parcourir"; enabled: !root.running; clicked => { root.browse-dest(); } }
+                                    }
+                                }
+                            }
+                        }
+                        Card {
+                            vertical-stretch: 1;
+                            VerticalLayout {
+                                padding: 20px;
+                                spacing: 14px;
+                                Field {
+                                    label: "MODE";
+                                    HorizontalLayout { alignment: LayoutAlignment.start; Seg { tips: ["Copie tous les fichiers, même ceux déjà présents.", "Ne copie que les fichiers nouveaux ou modifiés. Idéal pour les sauvegardes régulières.", "Rend la destination identique à la source : supprime aussi de la destination ce qui n'existe plus dans la source.", "Copie, vérifie, puis supprime les fichiers de la source. Une confirmation écrite est demandée."]; items: ["Tout copier", "Différentielle", "Synchroniser", "Déplacer"]; selected <=> root.mode; enabled: !root.running; disabled-items: [false, false, root.no-mirror, root.no-move]; } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 24px;
+                                    alignment: LayoutAlignment.start;
+                                    Field {
+                                        label: "VÉRIFICATION (EMPREINTE)";
+                                        Seg { tips: ["Empreinte standard, reconnue partout. Recommandée.", "Empreinte plus longue, pour les exigences de sécurité renforcées.", "Empreinte très rapide, idéale pour de gros volumes."]; items: ["SHA-256", "SHA-512", "BLAKE3"]; selected <=> root.algo; enabled: !root.running && !root.lock-algo; }
+                                    }
+                                    Field {
+                                        label: "UTILISATION DU PROCESSEUR";
+                                        Seg { tips: ["Le PC reste fluide : la copie passe après vos autres programmes.", "Bon compromis entre vitesse de copie et confort d'utilisation.", "La copie passe avant tout : la plus rapide, mais le PC peut ralentir."]; items: ["Discret", "Équilibré", "Maximal"]; selected <=> root.cpu; enabled: !root.running && !root.lock-cpu; }
+                                    }
+                                }
+                                Text {
+                                    text: (root.cpu == 0 ? "Discret : priorité basse (processeur et disque), le poste reste fluide pendant la copie."
+                                        : root.cpu == 1 ? "Équilibré : environ la moitié des cœurs, priorité normale."
+                                        : "Maximal : priorité haute, la copie monopolise la machine pour finir au plus vite.")
+                                        + (root.threads-text == "0" || root.threads-text == ""
+                                            ? " Sur cette machine : " + root.cpu-threads[root.cpu] + " fichier(s) copié(s) en même temps."
+                                            : " Nombre de threads forcé à " + root.threads-text + ".");
+                                    color: Theme.mu;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                }
+                                GridLayout {
+                                    spacing: 6px;
+                                    Row {
+                                        CheckBox { tip: "Relit chaque fichier copié et compare son empreinte avec l'original. À laisser coché : c'est la garantie d'une copie fidèle."; text: "Relire et vérifier la destination"; checked <=> root.verify; enabled: !root.running && !root.lock-verify; }
+                                        CheckBox { tip: "Reproduit les autorisations d'accès des fichiers. Utile surtout entre serveurs."; text: "Copier les droits NTFS (ACL)"; checked <=> root.acl; enabled: !root.running; }
+                                    }
+                                    Row {
+                                        CheckBox { tip: "Oblige Windows à écrire réellement chaque fichier avant de passer au suivant. Plus sûr si une clé USB est retirée ou en cas de coupure de courant."; text: "Écriture garantie sur disque"; checked <=> root.flush; enabled: !root.running; }
+                                        CheckBox { tip: "Montre ce qui serait copié, ignoré ou supprimé, sans rien écrire. Le bouton de lancement devient bleu clair."; text: "Simulation (n'écrit rien)"; checked <=> root.dry-run; enabled: !root.running; }
+                                    }
+                                    Row {
+                                        CheckBox { tip: "Range le journal et les rapports dans un fichier .zip scellé, preuve de la copie."; text: "Archiver le rapport (.zip scellé)"; checked <=> root.archive; enabled: !root.running && !root.lock-archive; }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 14px;
+                                    Field {
+                                        horizontal-stretch: 3;
+                                        label: "EXCLURE (SÉPARÉS PAR ;)";
+                                        LineEdit { text <=> root.excludes; placeholder-text: "*.tmp; Thumbs.db"; enabled: !root.running; }
+                                    }
+                                    Field {
+                                        horizontal-stretch: 1;
+                                        label: "THREADS (0 = AUTO)";
+                                        LineEdit { text <=> root.threads-text; input-type: number; enabled: !root.running && !root.lock-cpu; }
+                                    }
+                                    Field {
+                                        horizontal-stretch: 1;
+                                        label: "LIMITE MO/S (0 = AUCUNE)";
+                                        LineEdit { text <=> root.limit-text; input-type: number; enabled: !root.running; }
+                                    }
+                                }
+                                Rectangle { }
+                            }
+                        }
+                    }
+                    // Colonne progression
+                    Card {
+                        width: max(420px, (parent.width - 20px) * 0.42);
+                        VerticalLayout {
+                            padding: 22px;
+                            spacing: 14px;
+                            HorizontalLayout {
+                                Lbl { text: "PROGRESSION"; vertical-alignment: center; }
+                                Rectangle { horizontal-stretch: 1; }
+                                Text {
+                                    text: "● " + root.phase;
+                                    color: root.errors > 0 ? Theme.err : (root.running || root.result-ok ? Theme.ok : Theme.mu);
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                alignment: LayoutAlignment.start;
+                                Text { text: root.pct-text; font-size: 60px; font-weight: 700; color: Theme.tx; }
+                                Text { text: "%"; font-size: 30px; color: Theme.mu; vertical-alignment: bottom; }
+                                Text { text: "  " + root.volume-text; font-size: 14px; color: Theme.mu; vertical-alignment: bottom; }
+                            }
+                            // Deux lignes parallèles : copie (verte) et vérification (orange).
+                            // À la fin d'une copie fidèle, elles sont toutes deux pleines et superposables.
+                            GridLayout {
+                                spacing-horizontal: 10px;
+                                spacing-vertical: 8px;
+                                Row {
+                                    Text { text: root.run-sim ? "Analyse" : "Copie"; font-size: 12px; color: Theme.mu; width: 76px; vertical-alignment: center; }
+                                    Rectangle {
+                                        height: 10px;
+                                        border-radius: 5px;
+                                        background: Theme.pn2;
+                                        clip: true;
+                                        Rectangle { x: 0; width: parent.width * clamp(root.pct-copied, 0, 1); background: Theme.ok; }
+                                    }
+                                    Text { text: Math.floor(clamp(root.pct-copied, 0, 1) * 100) + " %"; font-size: 12px; color: Theme.ok; font-weight: 600; width: 44px; horizontal-alignment: right; vertical-alignment: center; }
+                                }
+                                Row {
+                                    Text { text: "Vérification"; font-size: 12px; color: Theme.mu; width: 76px; vertical-alignment: center; }
+                                    Rectangle {
+                                        height: 10px;
+                                        border-radius: 5px;
+                                        background: Theme.pn2;
+                                        clip: true;
+                                        Rectangle { x: 0; width: (root.run-sim || !root.run-verify) ? 0px : parent.width * clamp(root.pct-verified, 0, 1); background: Theme.btn; }
+                                    }
+                                    Text { text: (root.run-sim || !root.run-verify) ? "—" : Math.floor(clamp(root.pct-verified, 0, 1) * 100) + " %"; font-size: 12px; color: Theme.acc; font-weight: 600; width: 44px; horizontal-alignment: right; vertical-alignment: center; }
+                                }
+                            }
+                            stats := VerticalLayout {
+                                // Quatre cartes de largeur identique, quel que soit leur contenu.
+                                property <length> cw: (self.width - 10px) / 2;
+                                spacing: 10px;
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Stat { label: "DÉBIT"; value: root.speed-text; sub: " "; width: stats.cw; }
+                                    Stat { label: "DURÉE"; value: root.elapsed-text; sub: root.running ? "reste " + root.eta-text : (root.has-result ? "temps total de la tâche" : " "); width: stats.cw; }
+                                }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Stat { label: "FICHIERS"; value: root.files-text; sub: root.files-sub; width: stats.cw; }
+                                    Stat { label: "ERREURS"; value: root.errors; sub: " "; vcolor: root.errors > 0 ? Theme.err : Theme.ok; width: stats.cw; }
+                                }
+                            }
+                            Path {
+                                height: 64px;
+                                commands: root.speed-path;
+                                stroke: #E0702A;
+                                stroke-width: 2.5px;
+                                fill: transparent;
+                                viewbox-width: 400;
+                                viewbox-height: 70;
+                                accessible-role: image;
+                                accessible-label: "Courbe de débit";
+                                visible: root.running || root.has-result;
+                            }
+                            if root.has-result && !root.running: Rectangle {
+                                background: Theme.pn2;
+                                border-radius: 12px;
+                                VerticalLayout {
+                                    padding: 14px;
+                                    spacing: 6px;
+                                    Text { text: root.result-title; font-size: 18px; font-weight: 700; color: root.result-ok ? Theme.ok : Theme.err; }
+                                    Text { text: root.result-text; font-size: 12px; color: Theme.tx; wrap: word-wrap; }
+                                    HorizontalLayout {
+                                        spacing: 16px;
+                                        alignment: LayoutAlignment.start;
+                                        LinkBtn { tip: "Ouvrir le journal détaillé : chaque fichier, sa destination et son empreinte."; text: "Ouvrir le journal"; clicked => { root.open-log(); } }
+                                        LinkBtn { tip: "Ouvrir le rapport de la copie dans votre navigateur."; text: "Ouvrir le rapport"; clicked => { root.open-report(); } }
+                                        LinkBtn { tip: "Ouvrir le dossier où sont rangées les archives .zip."; text: "Dossier des archives"; clicked => { root.open-archives(); } }
+                                    }
+                                }
+                            }
+                            if root.running: VerticalLayout {
+                                spacing: 6px;
+                                Lbl { text: "THREADS ACTIFS"; }
+                                for t in root.thread-rows: HorizontalLayout {
+                                    spacing: 10px;
+                                    height: 20px;
+                                    Text { text: "#" + t.id; width: 30px; font-family: Theme.mono; font-size: 11px; color: Theme.mu; vertical-alignment: center; }
+                                    Text { text: t.file; font-family: Theme.mono; font-size: 11px; color: Theme.tx; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                                    Rectangle {
+                                        width: 70px;
+                                        height: 5px;
+                                        y: 8px;
+                                        border-radius: 3px;
+                                        background: Theme.pn2;
+                                        clip: true;
+                                        Rectangle { x: 0; width: parent.width * clamp(t.pct, 0, 1); background: t.step == "vérification" ? Theme.btn : Theme.ok; }
+                                    }
+                                    Text { text: t.step; width: 80px; font-size: 11px; color: Theme.mu; horizontal-alignment: right; vertical-alignment: center; }
+                                }
+                            }
+                            Rectangle { vertical-stretch: 1; }
+                            if !root.running: Btn {
+                                text: root.dry-run ? "Lancer la simulation (rien n'est écrit)" : root.mode == 3 ? "Lancer le déplacement" : "Lancer la copie";
+                                tip: root.dry-run ? "Simulation : montre ce qui serait fait, sans rien écrire. Décochez « Simulation » pour faire la vraie copie." : "Lancer la vraie copie, avec vérification de chaque fichier.";
+                                primary: !root.dry-run;
+                                sim: root.dry-run;
+                                fsize: 16px;
+                                min-height: 52px;
+                                clicked => { root.start(); }
+                            }
+                            if root.running: HorizontalLayout {
+                                spacing: 10px;
+                                Btn { tip: "Suspendre la copie, ou la reprendre là où elle en était."; text: root.paused ? "Reprendre" : "Pause"; primary: !root.run-sim; sim: root.run-sim; horizontal-stretch: 1; min-height: 52px; fsize: 16px; clicked => { root.pause-resume(); } }
+                                Btn { tip: "Figer immédiatement la copie, puis choisir : reprendre, arrêter en gardant les fichiers, ou arrêter en effaçant la copie partielle."; text: "■  Arrêt d'urgence"; danger: true; min-height: 52px; fsize: 15px; clicked => { root.emergency-stop(); } }
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 20px;
+                    Text { text: root.log-path == "" ? "" : "Journal : " + root.log-path; font-family: Theme.mono; font-size: 11px; color: Theme.mu; overflow: elide; horizontal-stretch: 1; }
+                    Text { text: root.toast; font-size: 12px; color: Theme.acc; font-weight: 600; }
+                }
+            }
+
+            // Page 1 : tâches enregistrées
+            if root.page == 1: VerticalLayout {
+                padding: 28px;
+                padding-left: 32px;
+                padding-right: 32px;
+                spacing: 18px;
+                Text { text: "Tâches enregistrées"; font-size: 26px; font-weight: 600; color: Theme.tx; }
+                Text { text: "Relancez une tâche en un clic, ou planifiez-la avec « Planification… ». Tout se règle ici : fréquence, heure, jours, activation, test et suppression. Fidelis Copy transmet ces réglages au Planificateur de tâches de Windows (un module intégré à Windows), qui lance la copie à l'heure prévue, même si Fidelis Copy est fermé. Le PC doit être allumé et votre session ouverte."; color: Theme.mu; font-size: 13px; wrap: word-wrap; }
+                if root.tasks.length == 0: Card {
+                    height: 120px;
+                    Text { text: "Aucune tâche enregistrée. Préparez une copie puis cliquez sur « Enregistrer la tâche »."; color: Theme.mu; font-size: 14px; }
+                }
+                ListView {
+                    vertical-stretch: 1;
+                    for t in root.tasks: VerticalLayout {
+                        padding-bottom: 10px;
+                        Card {
+                            HorizontalLayout {
+                                padding: 16px;
+                                spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    Text { text: t.name; font-size: 16px; font-weight: 600; color: Theme.tx; }
+                                    Text { text: t.detail; font-size: 12px; color: Theme.mu; overflow: elide; font-family: Theme.mono; }
+                                    if t.sched-state != 0: Text {
+                                        text: t.sched-text;
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                        wrap: word-wrap;
+                                        color: t.sched-state == 1 ? Theme.ok : t.sched-state == 4 ? Theme.mu : t.sched-state == 2 ? #E5484D : Theme.acc;
+                                    }
+                                    if t.sched-sub != "": Text {
+                                        text: t.sched-sub;
+                                        font-size: 12px;
+                                        wrap: word-wrap;
+                                        color: t.sched-ok == 2 ? #E5484D : Theme.mu;
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: LayoutAlignment.center;
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        Btn { tip: "Lancer cette tâche tout de suite."; text: "Exécuter"; primary: true; enabled: !root.running; clicked => { root.run-task(t.name); } }
+                                        Btn { tip: "Charger cette tâche dans le formulaire pour la modifier."; text: "Ouvrir"; enabled: !root.running; clicked => { root.load-task(t.name); } }
+                                        Btn { tip: "Créer, modifier, activer, tester ou supprimer la planification de cette tâche."; text: t.sched-state == 0 ? "Planifier…" : t.sched-state == 2 ? "Réparer…" : "Planification…"; danger: t.sched-state == 2; clicked => { root.sched-edit(t.name); } }
+                                        Btn { tip: "Supprimer cette tâche enregistrée et sa planification Windows. Les fichiers déjà copiés ne sont pas touchés."; text: "Supprimer"; clicked => { root.delete-task(t.name); } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Text { text: root.toast; font-size: 12px; color: Theme.acc; font-weight: 600; wrap: word-wrap; }
+            }
+
+            // Page 2 : historique
+            if root.page == 2: VerticalLayout {
+                padding: 28px;
+                padding-left: 32px;
+                padding-right: 32px;
+                spacing: 16px;
+                HorizontalLayout {
+                    Text { text: "Historique & rapports"; font-size: 26px; font-weight: 600; color: Theme.tx; }
+                    Rectangle { horizontal-stretch: 1; }
+                    Btn { tip: "Ouvrir le dossier où sont rangées les archives .zip."; text: "Dossier des archives"; clicked => { root.open-archives(); } }
+                }
+                Card {
+                    vertical-stretch: 1;
+                    min-height: 200px;
+                    VerticalLayout {
+                        hdr := Rectangle {
+                            property <length> u: (self.width - 32px - 60px) / 105;
+                            height: 40px;
+                            HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                spacing: 10px;
+                                Lbl { text: "TÂCHE"; width: hdr.u * 30; horizontal-alignment: left; vertical-alignment: center; }
+                                Lbl { text: "DATE"; width: hdr.u * 17; horizontal-alignment: left; vertical-alignment: center; }
+                                Lbl { text: "FICHIERS"; width: hdr.u * 9; horizontal-alignment: right; vertical-alignment: center; }
+                                Lbl { text: "VOLUME"; width: hdr.u * 10; horizontal-alignment: right; vertical-alignment: center; }
+                                Lbl { text: "DURÉE"; width: hdr.u * 9; horizontal-alignment: right; vertical-alignment: center; }
+                                Lbl { text: "EMPREINTE"; width: hdr.u * 10; horizontal-alignment: center; vertical-alignment: center; }
+                                Lbl { text: "RÉSULTAT"; width: hdr.u * 20; horizontal-alignment: left; vertical-alignment: center; }
+                            }
+                        }
+                        Rectangle { height: 1px; background: Theme.line; }
+                        ListView {
+                            for h[i] in root.history: row := Rectangle {
+                                property <length> u: (self.width - 32px - 60px) / 105;
+                                height: 42px;
+                                background: i == root.hist-sel ? #F2924F22 : (ta.has-hover ? Theme.pn2 : transparent);
+                                HorizontalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    spacing: 10px;
+                                    Text { text: h.name; width: row.u * 30; color: Theme.tx; font-weight: 600; font-size: 13px; vertical-alignment: center; overflow: elide; }
+                                    Text { text: h.date; width: row.u * 17; overflow: elide; color: Theme.tx; font-size: 13px; vertical-alignment: center; }
+                                    Text { text: h.files; width: row.u * 9; horizontal-alignment: right; color: Theme.tx; font-size: 13px; vertical-alignment: center; }
+                                    Text { text: h.volume; width: row.u * 10; horizontal-alignment: right; color: Theme.tx; font-size: 13px; vertical-alignment: center; }
+                                    Text { text: h.duration; width: row.u * 9; horizontal-alignment: right; color: Theme.tx; font-family: Theme.mono; font-size: 12px; vertical-alignment: center; }
+                                    Text { text: h.algo; width: row.u * 10; horizontal-alignment: center; color: Theme.tx; font-family: Theme.mono; font-size: 12px; vertical-alignment: center; }
+                                    Text { text: "● " + h.result; width: row.u * 20; color: h.ok ? Theme.ok : Theme.acc; font-weight: 600; font-size: 13px; vertical-alignment: center; overflow: elide; }
+                                }
+                                ta := TouchArea { mouse-cursor: pointer; clicked => { root.hist-sel = i; root.hist-select(i); } }
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 18px;
+                    height: 360px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        background: Theme.logbg;
+                        border-radius: 16px;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 8px;
+                            Lbl { text: root.hist-title == "" ? "JOURNAL" : "JOURNAL · " + root.hist-title; }
+                            if root.hist-lines.length == 0: Text { text: "Sélectionnez une exécution pour afficher son journal."; color: Theme.mu; font-size: 12px; }
+                            ListView {
+                                for l in root.hist-lines: Text {
+                                    height: 18px;
+                                    text: l.text;
+                                    font-family: Theme.mono;
+                                    font-size: 11px;
+                                    color: l.kind == 1 ? Theme.ok : l.kind == 2 ? Theme.err : l.kind == 3 ? Theme.acc : l.kind == 4 ? Theme.mu : Theme.tx;
+                                    overflow: elide;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            }
+                    }
+                    Card {
+                        width: 380px;
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 10px;
+                            Lbl { text: "RAPPORT DE L'EXÉCUTION"; }
+                            Text { text: root.hist-verdict == "" ? "–" : root.hist-verdict; font-size: 20px; font-weight: 700; color: root.hist-ok ? Theme.ok : Theme.acc; wrap: word-wrap; }
+                            Text { text: "Le journal liste pour chaque fichier la source, la destination et son empreinte. Le fichier SCEAU.txt prouve qu'aucun document n'a été modifié."; font-size: 12px; color: Theme.mu; wrap: word-wrap; }
+                            Rectangle { vertical-stretch: 1; }
+                            Btn { tip: "Créer une archive .zip scellée du journal et des rapports de cette copie."; text: "Archiver le rapport (.zip scellé)"; primary: true; enabled: root.hist-sel >= 0; clicked => { root.hist-archive(); } }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Btn { tip: "Ouvrir le rapport de cette copie dans votre navigateur."; text: "Rapport HTML"; horizontal-stretch: 1; enabled: root.hist-sel >= 0; clicked => { root.hist-open-report(); } }
+                                Btn { tip: "Ouvrir le dossier qui contient le journal et les rapports de cette copie."; text: "Dossier"; horizontal-stretch: 1; enabled: root.hist-sel >= 0; clicked => { root.hist-open-folder(); } }
+                            }
+                            Btn { tip: "Relire aujourd'hui les fichiers copiés et vérifier qu'ils n'ont pas changé depuis la copie."; text: "Revérifier la destination"; enabled: root.hist-sel >= 0 && !root.running; clicked => { root.hist-reverify(); } }
+                        }
+                    }
+                }
+                Text { text: root.toast; font-size: 12px; color: Theme.acc; font-weight: 600; wrap: word-wrap; }
+            }
+
+            // Page 3 : paramètres
+            if root.page == 3: VerticalLayout {
+                padding: 28px;
+                padding-left: 32px;
+                padding-right: 32px;
+                spacing: 18px;
+                alignment: LayoutAlignment.start;
+                Text { text: "Paramètres"; font-size: 26px; font-weight: 600; color: Theme.tx; }
+                Card {
+                    VerticalLayout {
+                        padding: 20px;
+                        spacing: 14px;
+                        Field {
+                            label: "DOSSIER DES ARCHIVES DE RAPPORTS";
+                            HorizontalLayout {
+                                spacing: 10px;
+                                LineEdit { text <=> root.archive-dir; horizontal-stretch: 1; enabled: !root.lock-archive; }
+                                Btn { tip: "Choisir le dossier où ranger les archives .zip."; text: "Parcourir"; enabled: !root.lock-archive; clicked => { root.browse-archive(); } }
+                            }
+                        }
+                        Field {
+                            label: "THÈME";
+                            HorizontalLayout { alignment: LayoutAlignment.start; Seg { items: ["Sombre (bleu nuit)", "Clair"]; selected: root.dark ? 0 : 1; changed(i) => { root.dark = i == 0; root.theme-changed(); } } }
+                        }
+                        Text {
+                            text: "Les options de la page « Nouvelle copie » (mode, empreinte, processeur, vérification, exclusions, limite de débit) deviennent les valeurs par défaut des prochaines copies quand vous cliquez ci-dessous.";
+                            color: Theme.mu;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout { alignment: LayoutAlignment.start; Btn { tip: "Utiliser ces réglages pour toutes les nouvelles copies."; text: "Enregistrer comme valeurs par défaut"; primary: true; clicked => { root.save-defaults(); } } }
+                    }
+                }
+                if root.policy-note != "": Card {
+                    VerticalLayout {
+                        padding: 20px;
+                        spacing: 8px;
+                        Lbl { text: "STRATÉGIES DE GROUPE"; }
+                        Text { text: root.policy-note; color: Theme.acc; font-size: 13px; wrap: word-wrap; }
+                    }
+                }
+                Text { text: root.toast; font-size: 12px; color: Theme.acc; font-weight: 600; wrap: word-wrap; }
+            }
+
+            // Page 4 : aide intégrée
+            if root.page == 4: VerticalLayout {
+                padding: 28px;
+                padding-left: 32px;
+                padding-right: 32px;
+                spacing: 14px;
+                Text { text: "Aide"; font-size: 26px; font-weight: 600; color: Theme.tx; }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 14px;
+                        padding-right: 16px;
+                        for h in root.help: Card {
+                            VerticalLayout {
+                                padding: 20px;
+                                spacing: 8px;
+                                Text { text: h.title; font-size: 17px; font-weight: 700; color: Theme.acc; wrap: word-wrap; }
+                                Text { text: h.body; font-size: 13px; color: Theme.tx; wrap: word-wrap; }
+                            }
+                        }
+                        HorizontalLayout { alignment: LayoutAlignment.start; AboutSlint { max-width: 300px; } }
+                    }
+                }
+            }
+
+            // Éditeur de planification (tout se règle ici ; Windows exécute)
+            if root.sched-open: Rectangle {
+                background: #000000A8;
+                TouchArea { }
+                Card {
+                    width: 640px;
+                    height: root.sched-freq == 1 ? 580px : 540px;
+                    VerticalLayout {
+                        padding: 24px;
+                        spacing: 12px;
+                        Text { text: "Planification de « " + root.sched-task + " »"; font-size: 20px; font-weight: 700; color: Theme.tx; overflow: elide; }
+                        Text {
+                            text: "Réglez tout ici. Fidelis Copy transmet ces réglages au Planificateur de tâches de Windows et vérifie qu'ils y sont bien enregistrés. C'est Windows qui lancera la copie, même si Fidelis Copy est fermé.";
+                            font-size: 12px; color: Theme.mu; wrap: word-wrap;
+                        }
+                        CheckBox { tip: "Décochez pour suspendre la planification sans la supprimer."; text: "Planification active"; checked <=> root.sched-enabled; }
+                        Field {
+                            label: "FRÉQUENCE";
+                            Seg {
+                                tips: ["Tous les jours à l'heure indiquée.", "Les jours de la semaine cochés ci-dessous.", "Une fois par mois, le jour indiqué."];
+                                items: ["Chaque jour", "Certains jours de la semaine", "Chaque mois"];
+                                selected <=> root.sched-freq;
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 20px;
+                            alignment: LayoutAlignment.start;
+                            Field {
+                                label: "HEURE (HH:MM)";
+                                LineEdit { text <=> root.sched-time; width: 110px; placeholder-text: "20:00"; }
+                            }
+                            if root.sched-freq == 2: Field {
+                                label: "JOUR DU MOIS (1 À 28)";
+                                LineEdit { text <=> root.sched-dom; width: 110px; input-type: number; }
+                            }
+                        }
+                        if root.sched-freq == 1: HorizontalLayout {
+                            spacing: 14px;
+                            alignment: LayoutAlignment.start;
+                            CheckBox { text: "Lun"; checked <=> root.sd0; }
+                            CheckBox { text: "Mar"; checked <=> root.sd1; }
+                            CheckBox { text: "Mer"; checked <=> root.sd2; }
+                            CheckBox { text: "Jeu"; checked <=> root.sd3; }
+                            CheckBox { text: "Ven"; checked <=> root.sd4; }
+                            CheckBox { text: "Sam"; checked <=> root.sd5; }
+                            CheckBox { text: "Dim"; checked <=> root.sd6; }
+                        }
+                        CheckBox {
+                            tip: "Si le PC était éteint ou en veille à l'heure prévue, Windows lance la copie dès qu'il redevient disponible.";
+                            text: "Rattraper une copie manquée (PC éteint à l'heure prévue)";
+                            checked <=> root.sched-catchup;
+                        }
+                        Rectangle {
+                            background: Theme.pn2;
+                            border-radius: 10px;
+                            min-height: 64px;
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 4px;
+                                Lbl { text: "ÉTAT DANS LE PLANIFICATEUR DE TÂCHES WINDOWS"; }
+                                Text { text: root.sched-state-text; font-size: 12.5px; color: Theme.tx; wrap: word-wrap; }
+                            }
+                        }
+                        if root.sched-error != "": Text { text: root.sched-error; font-size: 13px; font-weight: 600; color: #E5484D; wrap: word-wrap; }
+                        Rectangle { vertical-stretch: 1; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            if root.sched-exists: Btn { tip: "Retirer complètement cette planification de Windows. La tâche enregistrée est conservée."; text: "Supprimer la planification"; danger: true; clicked => { root.sched-remove(); } }
+                            if root.sched-in-windows: Btn { tip: "Demander à Windows de lancer la tâche tout de suite, pour vérifier que la planification fonctionne. Le résultat apparaît dans l'historique."; text: "Tester maintenant"; clicked => { root.sched-test(); } }
+                            Rectangle { horizontal-stretch: 1; }
+                            Btn { tip: "Fermer sans rien changer."; text: "Annuler"; clicked => { root.sched-close(); } }
+                            Btn { tip: "Enregistrer et transmettre au Planificateur de tâches Windows."; text: "Enregistrer"; primary: true; clicked => { root.sched-save(); } }
+                        }
+                    }
+                }
+            }
+
+            // Arrêt d'urgence : la copie est figée pendant que l'utilisateur choisit.
+            if root.stop-open: Rectangle {
+                background: #000000B0;
+                TouchArea { }
+                Card {
+                    width: 600px;
+                    height: 270px;
+                    VerticalLayout {
+                        padding: 24px;
+                        spacing: 14px;
+                        Text { text: "■  Copie figée : arrêt d'urgence"; font-size: 20px; font-weight: 700; color: #E5484D; }
+                        Text { text: root.stop-text; font-size: 14px; color: Theme.tx; wrap: word-wrap; vertical-stretch: 1; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: LayoutAlignment.end;
+                            Btn { tip: "Continuer la copie comme si de rien n'était."; text: "Reprendre la copie"; clicked => { root.stop-choice(0); } }
+                            Btn { tip: "Arrêter et garder dans la destination les fichiers déjà copiés et vérifiés."; text: "Arrêter et conserver"; primary: true; clicked => { root.stop-choice(1); } }
+                            Btn { tip: "Arrêter et supprimer de la destination tout ce que cette copie a créé. Les fichiers qui existaient avant ne sont jamais effacés."; text: "Arrêter et effacer la copie"; danger: true; clicked => { root.stop-choice(2); } }
+                        }
+                    }
+                }
+            }
+
+            // Fenêtre de confirmation
+            if root.confirm-open: Rectangle {
+                background: #000000A0;
+                TouchArea { }
+                Card {
+                    width: 560px;
+                    height: root.confirm-phrase == "" ? 240px : 340px;
+                    VerticalLayout {
+                        padding: 24px;
+                        spacing: 14px;
+                        Text { text: root.confirm-phrase == "" ? "Confirmation" : "⚠  Action à risque"; font-size: 20px; font-weight: 700; color: root.confirm-phrase == "" ? Theme.tx : #E5484D; }
+                        Text { text: root.confirm-text; font-size: 14px; color: Theme.tx; wrap: word-wrap; vertical-stretch: 1; }
+                        if root.confirm-phrase != "": VerticalLayout {
+                            spacing: 6px;
+                            Text { text: "Pour confirmer, tapez exactement : " + root.confirm-phrase; font-size: 13px; font-weight: 700; color: Theme.acc; }
+                            LineEdit { text <=> root.confirm-input; placeholder-text: "Tapez la phrase ici, en majuscules"; }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: LayoutAlignment.end;
+                            Btn { tip: "Ne rien faire et revenir au formulaire."; text: "Annuler"; clicked => { root.confirm(0); } }
+                            Btn { tip: "Faire d'abord une simulation pour voir ce qui se passerait, sans rien écrire."; text: "Simuler d'abord"; sim: true; clicked => { root.confirm(1); } }
+                            Btn {
+                                tip: root.confirm-phrase == "" ? "Lancer l'action réelle." : "Disponible une fois la phrase de confirmation tapée exactement.";
+                                text: "Lancer";
+                                primary: true;
+                                danger: root.confirm-phrase != "";
+                                enabled: root.confirm-phrase == "" || root.confirm-input == root.confirm-phrase;
+                                clicked => { root.confirm(2); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Infobulle (toujours au premier plan)
+    if Tip.visible: Rectangle {
+        property <length> w: min(380px, tipText.preferred-width + 24px);
+        property <length> below: Tip.y + Tip.h + 6px;
+        x: max(8px, min(Tip.x, root.width - self.w - 8px));
+        y: self.below + self.height > root.height - 8px ? Tip.y - self.height - 6px : self.below;
+        width: self.w;
+        height: tipText.height + 16px;
+        background: Theme.dark ? #F4F2EE : #0E1A3A;
+        border-radius: 8px;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #00000060;
+        tipText := Text {
+            x: 12px;
+            y: 8px;
+            width: parent.w - 24px;
+            text: Tip.text;
+            wrap: word-wrap;
+            font-size: 12.5px;
+            color: Theme.dark ? #0E1A3A : #F4F2EE;
+        }
+    }
+}

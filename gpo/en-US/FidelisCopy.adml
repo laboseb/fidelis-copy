@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>Fidelis Copy</displayName>
+  <description>Fidelis Copy</description>
+  <resources>
+    <stringTable>
+      <string id="SUPPORTED_Fidelis1">Fidelis Copy 1.0 and later</string>
+      <string id="Cat_FidelisCopy">Fidelis Copy</string>
+      <string id="ForceVerify">Enforce hash verification</string>
+      <string id="ForceVerify_Help">Enabled: every copied file is re-read on the destination and its hash compared with the original; users cannot turn this off.
+Disabled: verification is turned off for everyone.
+Not configured: users choose.</string>
+      <string id="HashAlgorithm">Enforce the hash algorithm</string>
+      <string id="HashAlgorithm_Help">Sets the algorithm used to verify copies: SHA-256, SHA-512 or BLAKE3.</string>
+      <string id="Algo_SHA256">SHA-256</string>
+      <string id="Algo_SHA512">SHA-512</string>
+      <string id="Algo_BLAKE3">BLAKE3</string>
+      <string id="CpuLevel">Enforce the CPU usage level</string>
+      <string id="CpuLevel_Help">Discret: low priority. Equilibre: about half the cores. Maximal: all cores, high priority.</string>
+      <string id="Cpu_Discret">Discret (low)</string>
+      <string id="Cpu_Equilibre">Équilibré (balanced)</string>
+      <string id="Cpu_Maximal">Maximal</string>
+      <string id="MaxThreads">Maximum number of copy threads</string>
+      <string id="MaxThreads_Help">Caps the number of simultaneous copies (1 to 64).</string>
+      <string id="BandwidthLimit">Limit copy throughput (MB/s)</string>
+      <string id="BandwidthLimit_Help">Caps total throughput in megabytes per second. 0 = no limit.</string>
+      <string id="ArchiveFolder">Report archive folder</string>
+      <string id="ArchiveFolder_Help">Folder for the sealed .zip report archives. Environment variables are allowed, e.g. \\server\Audit\FidelisCopy\%USERNAME%.</string>
+      <string id="ForceArchive">Enforce report archiving</string>
+      <string id="ForceArchive_Help">Enabled: every copy produces a sealed .zip archive. Disabled: no archive is created.</string>
+      <string id="DisableSyncMode">Disable Sync mode</string>
+      <string id="DisableSyncMode_Help">Enabled: Sync mode (deletes destination files missing from the source) is not available.</string>
+      <string id="DisableMoveMode">Disable Move mode</string>
+      <string id="DisableMoveMode_Help">Enabled: Move mode (deletes originals after a verified copy) is not available.</string>
+      <string id="Theme">Enforce the interface theme</string>
+      <string id="Theme_Help">Forces the dark (navy) or light theme.</string>
+      <string id="Theme_Dark">Dark (navy)</string>
+      <string id="Theme_Light">Light</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="HashAlgorithm"><dropdownList refId="HashAlgorithmEnum" noSort="true" defaultItem="0">Algorithm:</dropdownList></presentation>
+      <presentation id="CpuLevel"><dropdownList refId="CpuLevelEnum" noSort="true" defaultItem="1">Level:</dropdownList></presentation>
+      <presentation id="MaxThreads"><decimalTextBox refId="MaxThreadsValue" defaultValue="8">Maximum threads:</decimalTextBox></presentation>
+      <presentation id="BandwidthLimit"><decimalTextBox refId="BandwidthValue" defaultValue="200">MB/s:</decimalTextBox></presentation>
+      <presentation id="ArchiveFolder"><textBox refId="ArchiveFolderValue"><label>Folder:</label></textBox></presentation>
+      <presentation id="Theme"><dropdownList refId="ThemeEnum" noSort="true" defaultItem="0">Theme:</dropdownList></presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>
