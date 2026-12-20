@@ -11,6 +11,13 @@ Fidelis Copy utilise les composants suivants :
 - windows-sys (Microsoft) - MIT / Apache-2.0
 - dirs - MIT / Apache-2.0
 - anyhow - MIT / Apache-2.0
+- ssh2, libssh2-sys (liaison Rust) - MIT / Apache-2.0 ; libssh2 - licence BSD 3 clauses - https://libssh2.org
+- zlib (via libz-sys) - licence zlib
+- suppaftp (FTP / FTPS) - MIT / Apache-2.0
+- rustls, rustls-native-certs (TLS) - Apache-2.0 / ISC / MIT
+- ring (cryptographie) - Apache-2.0 et ISC
+- webpki-roots (autorités de certification Mozilla) - CDLA-Permissive-2.0
+- base64 - MIT / Apache-2.0
 - Police Inter (Rasmus Andersson) - SIL Open Font License 1.1
 - Police JetBrains Mono (JetBrains) - SIL Open Font License 1.1
 
