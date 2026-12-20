@@ -206,7 +206,7 @@ fn emergency_stop_rollback_keeps_preexisting() {
     assert!(s.cancelled);
     assert!(s.rolled_back >= 19, "effacés : {}", s.rolled_back);
     // Le fichier préexistant est conservé, tout ce que la copie a créé a disparu.
-    assert_eq!(walk_names(&dst), vec![dst.join("src").display().to_string(), dst.join("src/deja-la.bin").display().to_string()]);
+    assert_eq!(walk_names(&dst), vec![dst.join("src").display().to_string(), dst.join("src").join("deja-la.bin").display().to_string()]);
     let log = std::fs::read_to_string(s.run_dir.join("journal.log")).unwrap();
     assert!(log.contains("EFFACE"));
     let _ = std::fs::remove_dir_all(&base);
