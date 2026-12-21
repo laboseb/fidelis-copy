@@ -84,6 +84,25 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
         ui.set_usb_label("KINGSTON DT 64 Go".into());
         ui.set_usb_detail("Clé USB amovible · 41,3 Go utilisés sur 57,7 Go · 1 284 fichiers".into());
         ui.set_dest_usb("F:  KINGSTON DT 64 Go".into());
+        ui.set_src_size_text("Total à copier : 14,2 Go".into());
+        ui.set_src_size_detail("15 247 830 016 octets · 1 284 fichiers".into());
+        if matches!(std::env::var("FIDELIS_DEMO_SPACE").as_deref(), Ok("popup") | Ok("low")) {
+            ui.set_dest_free_text("Il manque 2,1 Go".into());
+            ui.set_dest_free_ok(false);
+            ui.set_dest_used_pct(0.79);
+            ui.set_dest_need_pct(0.25);
+            ui.set_space_title("ESPACE INSUFFISANT SUR LA DESTINATION".into());
+            ui.set_space_need("14,2 Go".into());
+            ui.set_space_free("12,1 Go".into());
+            ui.set_space_miss("2,1 Go".into());
+            ui.set_space_text("La copie ne tiendrait pas sur F: (KINGSTON DT 64 Go). Rien n'a été écrit. Retirez des sources, choisissez une autre destination, ou libérez de la place. La clé contient 41,3 Go de fichiers : l'effacer libérerait assez de place.".into());
+            ui.set_space_usb_fix(true);
+            ui.set_space_open(std::env::var("FIDELIS_DEMO_SPACE").as_deref() == Ok("popup"));
+        } else {
+            ui.set_dest_free_text("16,4 Go libres".into());
+            ui.set_dest_used_pct(0.716);
+            ui.set_dest_need_pct(0.246);
+        }
         if std::env::var("FIDELIS_DEMO_USB").as_deref() == Ok("popup") {
             ui.set_usb_open(true);
         }

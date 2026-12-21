@@ -175,6 +175,7 @@ component Seg inherits Rectangle {
             accessible-checked: i == root.selected;
             property <bool> pict: root.icons.length > i;
             HorizontalLayout {
+                alignment: pict ? LayoutAlignment.center : LayoutAlignment.stretch;
                 padding-left: pict ? 16px : 14px;
                 padding-right: pict ? 16px : 14px;
                 if pict: Icon {
@@ -262,6 +263,22 @@ component Card inherits Rectangle {
 }
 
 // Titre de carte, dans le bandeau jaune pâle.
+component CloseX inherits Rectangle {
+    callback clicked;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: ta.has-hover ? Theme.pn2h : transparent;
+    accessible-role: button;
+    accessible-label: "Fermer";
+    Icon { commands: "M 6 6 L 18 18 M 18 6 L 6 18"; c: Theme.mu; width: 16px; height: 16px; }
+    ta := TipArea {
+        tip: "Fermer sans rien changer (touche Échap).";
+        mouse-cursor: pointer;
+        clicked => { Tip.visible = false; root.clicked(); }
+    }
+}
+
 component CardTitle inherits Text {
     color: Theme.hdtx;
     font-size: 13px;
@@ -422,6 +439,22 @@ export component AppWindow inherits Window {
     in-out property <bool> usb-open;
     // Texte du badge « clé USB » à côté de DESTINATION (vide = pas une clé USB).
     in property <string> dest-usb;
+    // Taille totale des sources et espace libre de la destination.
+    in property <string> src-size-text;
+    in property <string> src-size-detail;
+    in property <string> dest-free-text;
+    in property <bool> dest-free-ok: true;
+    in property <float> dest-used-pct;
+    in property <float> dest-need-pct;
+    // Fenêtre « espace insuffisant »
+    in-out property <bool> space-open;
+    in property <string> space-title;
+    in property <string> space-text;
+    in property <string> space-need;
+    in property <string> space-free;
+    in property <string> space-miss;
+    in property <bool> space-usb-fix;
+    callback space-choice(int);
     in property <string> usb-drive;
     in property <string> usb-label;
     in property <string> usb-detail;
@@ -582,11 +615,33 @@ export component AppWindow inherits Window {
     callback theme-changed();
 
     changed dark => { root.apply-palette(); }
-    init => { root.apply-palette(); }
+    init => { root.apply-palette(); esc.focus(); }
+    // Touche Échap : ferme la fenêtre ouverte au premier plan (comme « Annuler »).
+    public function close-top() -> bool {
+        if root.confirm-open { root.confirm(0); return true; }
+        if root.usb-open { root.usb-choice(0); return true; }
+        if root.space-open { root.space-choice(0); return true; }
+        if root.pick-open { root.pick-open = false; return true; }
+        if root.mail-open { root.mail-open = false; return true; }
+        if root.me-open { root.me-open = false; return true; }
+        if root.conn-open { root.conn-close(); return true; }
+        if root.info-open { root.info-open = false; return true; }
+        if root.sched-open { root.sched-close(); return true; }
+        if root.stop-open { root.stop-choice(0); return true; }
+        return false;
+    }
     function apply-palette() {
         Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
     }
 
+    esc := FocusScope {
+    key-pressed(e) => {
+        if e.text == Key.Escape && root.close-top() {
+            Tip.visible = false;
+            return accept;
+        }
+        return reject;
+    }
     HorizontalLayout {
         // ───────────── Barre latérale ─────────────
         Rectangle {
@@ -713,7 +768,7 @@ export component AppWindow inherits Window {
                                     }
                                 }
                                 Rectangle {
-                                    min-height: 112px;
+                                    min-height: 96px;
                                     vertical-stretch: 1;
                                     background: Theme.pn2;
                                     border-radius: 10px;
@@ -755,13 +810,34 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                 }
+                                // Total des sources et flèche vers la destination
+                                if root.sources-total > 0: HorizontalLayout {
+                                    height: 22px;
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: root.src-size-text;
+                                        color: Theme.tx;
+                                        font-size: 12px;
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                    }
+                                    Icon { commands: "M 12 3 L 12 20 M 6 14 L 12 20 L 18 14"; c: Theme.tq; width: 22px; height: 22px; stroke-width: 2.4px; }
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: root.src-size-detail;
+                                        color: Theme.mu;
+                                        font-size: 11px;
+                                        horizontal-alignment: right;
+                                        vertical-alignment: center;
+                                    }
+                                }
                                 VerticalLayout {
                                     spacing: 8px;
                                     HorizontalLayout {
                                         spacing: 10px;
-                                        alignment: LayoutAlignment.start;
-                                        Lbl { text: "DESTINATION"; color: Theme.tq; vertical-alignment: center; }
+                                        Lbl { text: "DESTINATION"; color: Theme.tq; vertical-alignment: center; horizontal-stretch: 0; }
                                         if root.dest-usb != "": Rectangle {
+                                            horizontal-stretch: 0;
                                             height: 20px;
                                             border-radius: 10px;
                                             background: Theme.acc.with-alpha(0.16);
@@ -773,6 +849,22 @@ export component AppWindow inherits Window {
                                                 spacing: 6px;
                                                 Icon { commands: "M 9 2 L 15 2 L 15 7 L 9 7 Z M 7 7 L 17 7 L 17 20 A 2 2 0 0 1 15 22 L 9 22 A 2 2 0 0 1 7 20 Z M 10.5 4 L 10.5 5 M 13.5 4 L 13.5 5"; c: Theme.acc; width: 14px; height: 14px; stroke-width: 1.8px; y: 3px; }
                                                 Text { text: "CLÉ USB · " + root.dest-usb; color: Theme.acc; font-size: 11px; font-weight: 700; vertical-alignment: center; }
+                                            }
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                        if root.dest-free-text != "": HorizontalLayout {
+                                            horizontal-stretch: 0;
+                                            spacing: 8px;
+                                            Text { overflow: elide; text: root.dest-free-text; font-size: 11px; font-weight: 700; color: root.dest-free-ok ? Theme.ok : #E5484D; vertical-alignment: center; }
+                                            Rectangle {
+                                                width: 90px;
+                                                height: 8px;
+                                                y: (parent.height - self.height) / 2;
+                                                border-radius: 4px;
+                                                background: Theme.pn2;
+                                                // Occupé actuellement, puis besoin de la copie
+                                                Rectangle { x: 0; width: parent.width * root.dest-used-pct; height: parent.height; border-radius: 4px; background: Theme.mu.with-alpha(0.55); }
+                                                Rectangle { x: parent.width * root.dest-used-pct; width: parent.width * min(root.dest-need-pct, 1 - root.dest-used-pct); height: parent.height; border-radius: 4px; background: root.dest-free-ok ? Theme.ok : #E5484D; }
                                             }
                                         }
                                     }
@@ -795,7 +887,7 @@ export component AppWindow inherits Window {
                                 padding-right: 18px;
                                 spacing: 10px;
                                 CardTitle { text: "MODE"; }
-                                HorizontalLayout { alignment: LayoutAlignment.start; Seg { tips: ["Copie tous les fichiers, même ceux déjà présents.", "Ne copie que les fichiers nouveaux ou modifiés. Idéal pour les sauvegardes régulières.", "Rend la destination identique à la source : supprime aussi de la destination ce qui n'existe plus dans la source.", "Copie, vérifie, puis supprime les fichiers de la source. Une confirmation écrite est demandée."]; items: ["Tout copier", "Différentielle", "Synchroniser", "Déplacer"]; icons: ["M 9 8 L 20 8 L 20 21 L 9 21 Z M 6 17 L 4 17 L 4 3 L 15 3 L 15 6", "M 12 3 L 21 20 L 3 20 Z M 12 10 L 12 16 M 9 13 L 15 13", "M 4 11 A 8 8 0 0 1 18.5 6.5 M 19 2.5 L 19 7 L 14.5 7 M 20 13 A 8 8 0 0 1 5.5 17.5 M 5 21.5 L 5 17 L 9.5 17", "M 3 12 L 16 12 M 11 7 L 16 12 L 11 17 M 20 4 L 20 20"]; selected <=> root.mode; enabled: !root.running; disabled-items: [false, false, root.no-mirror, root.no-move]; } }
+                                HorizontalLayout { Seg { horizontal-stretch: 1; tips: ["Copie tous les fichiers, même ceux déjà présents.", "Ne copie que les fichiers nouveaux ou modifiés. Idéal pour les sauvegardes régulières.", "Rend la destination identique à la source : supprime aussi de la destination ce qui n'existe plus dans la source.", "Copie, vérifie, puis supprime les fichiers de la source. Une confirmation écrite est demandée."]; items: ["Tout copier", "Différentielle", "Synchroniser", "Déplacer"]; icons: ["M 9 8 L 20 8 L 20 21 L 9 21 Z M 6 17 L 4 17 L 4 3 L 15 3 L 15 6", "M 12 3 L 21 20 L 3 20 Z M 12 10 L 12 16 M 9 13 L 15 13", "M 4 11 A 8 8 0 0 1 18.5 6.5 M 19 2.5 L 19 7 L 14.5 7 M 20 13 A 8 8 0 0 1 5.5 17.5 M 5 21.5 L 5 17 L 9.5 17", "M 3 12 L 16 12 M 11 7 L 16 12 L 11 17 M 20 4 L 20 20"]; selected <=> root.mode; enabled: !root.running; disabled-items: [false, false, root.no-mirror, root.no-move]; } }
                                 HorizontalLayout {
                                     spacing: 24px;
                                     alignment: LayoutAlignment.start;
@@ -1361,6 +1453,7 @@ export component AppWindow inherits Window {
                 background: #000000A8;
                 TouchArea { }
                 Card {
+                    CloseX { x: parent.width - 42px; y: 12px; clicked => { root.sched-close(); } }
                     width: 640px;
                     height: root.sched-freq == 1 ? 580px : 540px;
                     VerticalLayout {
@@ -1461,6 +1554,7 @@ export component AppWindow inherits Window {
                 background: #000000A8;
                 TouchArea { }
                 Card {
+                    CloseX { x: parent.width - 42px; y: 12px; clicked => { root.info-open = false; } }
                     width: 560px;
                     height: 250px;
                     VerticalLayout {
@@ -1486,6 +1580,7 @@ export component AppWindow inherits Window {
                 background: #000000A8;
                 TouchArea { }
                 Card {
+                    CloseX { x: parent.width - 42px; y: 12px; clicked => { root.conn-close(); } }
                     width: 680px;
                     height: 720px;
                     VerticalLayout {
@@ -1570,6 +1665,7 @@ export component AppWindow inherits Window {
                 background: #000000A8;
                 TouchArea { }
                 Card {
+                    CloseX { x: parent.width - 42px; y: 12px; clicked => { root.me-open = false; } }
                     width: 700px;
                     height: 760px;
                     VerticalLayout {
@@ -1651,6 +1747,7 @@ export component AppWindow inherits Window {
                 background: #000000A8;
                 TouchArea { }
                 Card {
+                    CloseX { x: parent.width - 42px; y: 12px; clicked => { root.mail-open = false; } }
                     width: 640px;
                     height: 640px;
                     VerticalLayout {
@@ -1716,6 +1813,7 @@ export component AppWindow inherits Window {
                 background: #000000A8;
                 TouchArea { }
                 Card {
+                    CloseX { x: parent.width - 42px; y: 12px; clicked => { root.pick-open = false; } }
                     width: 640px;
                     height: 600px;
                     VerticalLayout {
@@ -1776,11 +1874,55 @@ export component AppWindow inherits Window {
                 }
             }
 
+            // Espace insuffisant sur la destination
+            if root.space-open: Rectangle {
+                background: #000000A0;
+                TouchArea { }
+                Card {
+                    CloseX { x: parent.width - 42px; y: 12px; clicked => { root.space-choice(0); } }
+                    width: 600px;
+                    height: 340px;
+                    head: 51px;
+                    VerticalLayout {
+                        padding: 22px;
+                        spacing: 14px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: LayoutAlignment.start;
+                            Text { text: "⚠"; color: #E5484D; font-size: 20px; vertical-alignment: center; }
+                            CardTitle { text: root.space-title; vertical-alignment: center; }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            for k[i] in [{l: "À COPIER", v: root.space-need, c: Theme.tx}, {l: "LIBRE SUR LA DESTINATION", v: root.space-free, c: Theme.tx}, {l: "IL MANQUE", v: root.space-miss, c: #E5484D}]: Rectangle {
+                                background: Theme.pn2;
+                                border-radius: 10px;
+                                height: 70px;
+                                VerticalLayout {
+                                    padding: 12px;
+                                    spacing: 4px;
+                                    Lbl { text: k.l; font-size: 11px; }
+                                    Text { text: k.v; font-size: 20px; font-weight: 800; color: k.c; }
+                                }
+                            }
+                        }
+                        Text { text: root.space-text; font-size: 13px; color: Theme.tx; wrap: word-wrap; vertical-stretch: 1; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: LayoutAlignment.end;
+                            Btn { tip: "Revenir au formulaire pour retirer des sources ou choisir une autre destination."; text: "Modifier la copie"; clicked => { root.space-choice(0); } }
+                            if root.space-usb-fix: Btn { tip: "Effacer toute la clé USB (confirmation écrite), ce qui libère assez de place, puis copier."; text: "Effacer la clé puis copier"; danger: true; primary: true; clicked => { root.space-choice(2); } }
+                        }
+                    }
+                }
+            }
+
             // Clé USB détectée en destination
             if root.usb-open: Rectangle {
                 background: #000000A0;
                 TouchArea { }
                 Card {
+                    CloseX { x: parent.width - 42px; y: 12px; clicked => { root.usb-choice(0); } }
                     width: 600px;
                     height: root.usb-erase ? 470px : 360px;
                     head: 51px;
@@ -1789,6 +1931,7 @@ export component AppWindow inherits Window {
                         spacing: 14px;
                         HorizontalLayout {
                             spacing: 10px;
+                            alignment: LayoutAlignment.start;
                             Icon { commands: "M 9 2 L 15 2 L 15 7 L 9 7 Z M 7 7 L 17 7 L 17 20 A 2 2 0 0 1 15 22 L 9 22 A 2 2 0 0 1 7 20 Z M 10.5 4 L 10.5 5 M 13.5 4 L 13.5 5"; c: Theme.hdtx; width: 22px; height: 22px; }
                             CardTitle { text: "CLÉ USB DÉTECTÉE EN DESTINATION"; vertical-alignment: center; }
                         }
@@ -1874,6 +2017,7 @@ export component AppWindow inherits Window {
                 }
             }
         }
+    }
     }
 
     // Infobulle (toujours au premier plan)
