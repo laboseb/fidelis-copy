@@ -12,7 +12,7 @@
 @page {
   size: A4;
   margin: 20mm 18mm 20mm 18mm;
-  @bottom-left { content: "© S.BAILLEUL - ver 1.4.0 - Dec. 2026"; font-family: Inter; font-size: 8pt; color: #4C5875; }
+  @bottom-left { content: "© S.BAILLEUL - ver 1.4.1 - Dec. 2026"; font-family: Inter; font-size: 8pt; color: #4C5875; }
   @bottom-right { content: "Fidelis Copy · page " counter(page); font-family: Inter; font-size: 8pt; color: #4C5875; }
 }
 @page cover { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
@@ -92,7 +92,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <div class="desc">La copie de fichiers rapide, multi-thread et vérifiée octet par octet. Chaque fichier est relu sur la destination et son empreinte SHA est comparée à l'original, avec un journal complet et une archive scellée comme preuve.</div>
   </div>
   <div class="shot"><img src="img/m_done.png" alt="Fenêtre principale de Fidelis Copy après une copie fidèle"></div>
-  <div class="foot"><span>© S.BAILLEUL - ver 1.4.0 - Dec. 2026</span><span>Windows 10 · Windows 11 · Windows Server</span></div>
+  <div class="foot"><span>© S.BAILLEUL - ver 1.4.1 - Dec. 2026</span><span>Windows 10 · Windows 11 · Windows Server</span></div>
 </section>
 
 <!-- ───────── Sommaire ───────── -->
@@ -171,7 +171,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   <div class="kicker">Chapitre 2</div>
   <h1><span class="num">2</span>Installer Fidelis Copy</h1>
   <ol class="steps">
-    <li>Double-cliquez sur <b>FidelisCopy-1.4.0-setup.exe</b>.</li>
+    <li>Double-cliquez sur <b>FidelisCopy-1.4.1-setup.exe</b>.</li>
     <li>Choisissez <span class="ui">Installer pour tous les utilisateurs</span> (droits administrateur) ou <span class="ui">pour moi uniquement</span> (aucun droit particulier).</li>
     <li>Acceptez la licence (GNU GPL v3), puis gardez les options proposées :
       <br>• <b>Intégrer à l'Explorateur Windows</b> : ajoute « Coller avec Fidelis Copy » au clic droit et Fidelis Copy au menu <i>Envoyer vers</i>.
@@ -200,19 +200,19 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   <figure class="anno">
     <img src="img/m_ready.png" alt="Écran Nouvelle copie">
     <span class="dot" style="left:9%;top:12.7%">1</span>
-    <span class="dot" style="left:19.5%;top:13.6%">2</span>
-    <span class="dot" style="left:49.4%;top:17.5%">3</span>
+    <span class="dot" style="left:19.5%;top:12.4%">2</span>
+    <span class="dot" style="left:49.4%;top:18.2%">3</span>
     <span class="dot" style="left:19.5%;top:40%">4</span>
-    <span class="dot" style="left:19.5%;top:58.4%">5</span>
-    <span class="dot" style="left:19.5%;top:67%">6</span>
-    <span class="dot" style="left:61.5%;top:67%">7</span>
-    <span class="dot" style="left:19.5%;top:79%">8</span>
-    <span class="dot" style="left:19.5%;top:91.4%">9</span>
-    <span class="dot" style="left:68%;top:13.2%">10</span>
+    <span class="dot" style="left:19.5%;top:59.3%">5</span>
+    <span class="dot" style="left:19.5%;top:68%">6</span>
+    <span class="dot" style="left:61.5%;top:68%">7</span>
+    <span class="dot" style="left:19.5%;top:79.5%">8</span>
+    <span class="dot" style="left:19.5%;top:92%">9</span>
+    <span class="dot" style="left:68%;top:11.9%">10</span>
     <span class="dot" style="left:83%;top:90%">11</span>
     <span class="dot" style="left:71%;top:5.3%">12</span>
-    <span class="dot" style="left:60.5%;top:83.6%">13</span>
-    <span class="dot" style="left:19.5%;top:33%">14</span>
+    <span class="dot" style="left:60.5%;top:84.1%">13</span>
+    <span class="dot" style="left:19.5%;top:33.4%">14</span>
     <span class="dot" style="left:49%;top:36.6%">15</span>
   </figure>
   <div class="legend">
@@ -593,12 +593,12 @@ fidelisc run "Sauvegarde Projets"</pre>
   <h1><span class="num">11</span>Déploiement en entreprise par stratégie de groupe</h1>
   <p class="lead">Cette partie s'adresse à l'administrateur du domaine Active Directory.</p>
   <h2>Installation silencieuse</h2>
-<pre>FidelisCopy-1.4.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS /TASKS="explorer,addpath" /LOG="C:\Windows\Temp\FidelisCopy-install.log"</pre>
+<pre>FidelisCopy-1.4.1-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS /TASKS="explorer,addpath" /LOG="C:\Windows\Temp\FidelisCopy-install.log"</pre>
   <p><code>/TASKS</code> choisit les options : <code>explorer</code> (intégration à l'Explorateur), <code>addpath</code> (fidelisc dans le PATH), <code>desktopicon</code> (icône sur le Bureau). Désinstallation silencieuse : <code>"C:\Program Files\Fidelis Copy\unins000.exe" /VERYSILENT</code>.</p>
   <h2>Déployer sur les postes</h2>
   <p>L'installeur produit par Inno Setup est un .exe et non un .msi : on le déploie par <b>script de démarrage ordinateur</b>, ce qui fonctionne avec toutes les versions de Windows Server.</p>
   <ol class="steps">
-    <li>Copiez <code>FidelisCopy-1.4.0-setup.exe</code> et <code>Installer-FidelisCopy.cmd</code> (dossier <i>Deploiement</i> de l'installation) dans un partage accessible en lecture aux <i>Ordinateurs du domaine</i>, par exemple <code>\\domaine\NETLOGON\FidelisCopy\</code>.</li>
+    <li>Copiez <code>FidelisCopy-1.4.1-setup.exe</code> et <code>Installer-FidelisCopy.cmd</code> (dossier <i>Deploiement</i> de l'installation) dans un partage accessible en lecture aux <i>Ordinateurs du domaine</i>, par exemple <code>\\domaine\NETLOGON\FidelisCopy\</code>.</li>
     <li>Dans la console Gestion des stratégies de groupe, créez une GPO liée à l'unité d'organisation des postes.</li>
     <li>Configuration ordinateur › Stratégies › Paramètres Windows › Scripts › <span class="ui">Démarrage</span> › Ajouter › <code>\\domaine\NETLOGON\FidelisCopy\Installer-FidelisCopy.cmd</code>.</li>
     <li>Au démarrage suivant, le script installe Fidelis Copy s'il est absent ou dans une autre version, puis ne fait plus rien. Journal : <code>C:\Windows\Temp\FidelisCopy-install.log</code>.</li>

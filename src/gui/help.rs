@@ -43,5 +43,5 @@ pub const SECTIONS: &[(&str, &str)] = &[
     ("En cas de problème",
      "Fichier utilisé par un autre programme : Fidelis Copy réessaie automatiquement 3 fois. S'il reste verrouillé, fermez le programme concerné et relancez la tâche en mode Différentielle : seuls les fichiers manquants seront copiés.\nCopie interrompue (coupure, réseau) : relancez la même tâche en mode Différentielle. Aucun fichier à moitié copié n'est laissé en place : chaque fichier est écrit sous un nom temporaire puis renommé une fois complet.\nOptions grisées : votre administrateur les a imposées par stratégie de groupe."),
     ("À propos",
-     "Fidelis Copy 1.4.0 · © S.BAILLEUL · Décembre 2026.\nLogiciel libre sous licence GNU GPL version 3 (voir LICENSE.txt dans le dossier d'installation).\nMoteur écrit en Rust. Interface réalisée avec Slint. Polices Inter et JetBrains Mono (licence SIL Open Font)."),
+     "Fidelis Copy 1.4.1 · © S.BAILLEUL · Décembre 2026.\nLogiciel libre sous licence GNU GPL version 3 (voir LICENSE.txt dans le dossier d'installation).\nMoteur écrit en Rust. Interface réalisée avec Slint. Polices Inter et JetBrains Mono (licence SIL Open Font)."),
 ];

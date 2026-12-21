@@ -74,7 +74,7 @@ fn open_editor(ui: &AppWindow, a: Option<&Account>) {
     ui.set_me_has_pass(!a.name.is_empty() && mail::has_password(&a));
     ui.set_me_from(a.from.clone().into());
     ui.set_me_insecure(a.insecure_tls);
-    ui.set_me_test_to(a.from_address().into());
+    ui.set_me_test_to(mail::remembered_test_to(&a.name).unwrap_or_else(|| a.from_address()).into());
     ui.set_me_hint(if a.is_policy() { "Serveur d'envoi imposé par votre administrateur : seul le mot de passe se règle ici (s'il en faut un)." } else { PRESETS[p].hint }.into());
     ui.set_me_locked(a.is_policy());
     ui.set_me_busy(false);
@@ -239,6 +239,7 @@ pub fn install(ui: &AppWindow, app: &Rc<RefCell<crate::App>>) {
                 return;
             }
             let to = ui.get_me_test_to().to_string();
+            mail::remember_test_to(acct.name.trim(), &to);
             let unlocked = ui.get_sec_unlocked() || !a.borrow().internal_pw.is_empty();
             ui.set_me_busy(true);
             let w2 = ui.as_weak();
@@ -264,6 +265,7 @@ pub fn install(ui: &AppWindow, app: &Rc<RefCell<crate::App>>) {
             let pw = if typed.is_empty() && !original.is_empty() { None } else { Some(typed.as_str()) };
             match mail::save_account(&original, &acct, pw) {
                 Ok(()) => {
+                    mail::remember_test_to(acct.name.trim(), &ui.get_me_test_to());
                     ui.set_me_open(false);
                     refresh(&ui);
                 }

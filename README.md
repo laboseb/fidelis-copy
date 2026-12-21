@@ -14,7 +14,7 @@ Chaque fichier copié est relu sur la destination (sans le cache Windows) et son
 **SHA-256, SHA-512 ou BLAKE3** est comparée à celle de l'original. Journal complet, rapports
 HTML/CSV, manifeste standard et archive `.zip` scellée.
 
-© S.BAILLEUL - ver 1.4.0 - Dec. 2026
+© S.BAILLEUL - ver 1.4.1 - Dec. 2026
 
 | Copie terminée et prouvée fidèle | Thème clair |
 |---|---|
@@ -68,7 +68,7 @@ HTML/CSV, manifeste standard et archive `.zip` scellée.
 
 - `Tout-Compiler.cmd` : enchaîne les trois étapes ci-dessous et ouvre `dist\`.
 - `1-Compiler-EXE.cmd` : tests puis `fidelis.exe` et `fidelisc.exe` dans `dist\` (Rust requis : https://rustup.rs).
-- `2-Compiler-Setup.cmd` : `dist\FidelisCopy-1.4.0-setup.exe` avec Inno Setup 7.1 (ISCC.exe trouvé automatiquement).
+- `2-Compiler-Setup.cmd` : `dist\FidelisCopy-1.4.1-setup.exe` avec Inno Setup 7.1 (ISCC.exe trouvé automatiquement).
 - `3-Generer-Manuel-PDF.cmd` : régénère le manuel PDF avec Microsoft Edge.
 
 ## Compiler (détail)

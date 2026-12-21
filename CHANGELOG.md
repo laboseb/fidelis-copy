@@ -1,5 +1,10 @@
 # Historique des versions
 
+## 1.4.1 (21/12/2026), correctifs
+
+- Bandeaux de titre : la hauteur suit maintenant le contenu, les boutons (« Ajouter une connexion », « Ajouter un compte »…) sont centrés dans le bandeau sur toutes les cartes, avec un écart régulier avant le contenu.
+- Email d'essai : l'adresse saisie est mémorisée pour chaque compte (y compris le compte imposé par GPO) au lieu de revenir à l'adresse d'expédition.
+
 ## 1.4.0 (21/12/2026), place disponible et clé USB
 
 - Garde-fou d'espace : au lancement (copie réelle et simulation), ce qui sera vraiment écrit est comparé à la place libre de la destination, avec une marge de sécurité. Si cela ne tient pas, rien n'est écrit et une fenêtre indique à copier / libre / il manque. NAS : espace demandé au serveur (SFTP avec « df », WebDAV avec quota RFC 4331), sinon « non vérifiable ».

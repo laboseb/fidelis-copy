@@ -250,6 +250,35 @@ fn path() -> PathBuf {
 }
 
 /// Comptes enregistrés par l'utilisateur (sans le compte imposé par stratégie).
+fn test_to_path() -> std::path::PathBuf {
+    path().with_file_name("email-essai.json")
+}
+
+/// Adresse mémorisée pour l'email d'essai d'un compte (y compris le compte imposé par GPO).
+pub fn remembered_test_to(account: &str) -> Option<String> {
+    let m: std::collections::BTreeMap<String, String> =
+        std::fs::read(test_to_path()).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default();
+    m.get(&account.to_lowercase()).filter(|v| !v.trim().is_empty()).cloned()
+}
+
+/// Mémorise l'adresse de l'email d'essai d'un compte.
+pub fn remember_test_to(account: &str, addr: &str) {
+    let addr = addr.trim();
+    if account.trim().is_empty() || addr.is_empty() {
+        return;
+    }
+    let p = test_to_path();
+    let mut m: std::collections::BTreeMap<String, String> =
+        std::fs::read(&p).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default();
+    m.insert(account.trim().to_lowercase(), addr.to_string());
+    if let Some(d) = p.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    if let Ok(j) = serde_json::to_vec_pretty(&m) {
+        let _ = std::fs::write(&p, j);
+    }
+}
+
 pub fn load_user_accounts() -> Vec<Account> {
     std::fs::read(path()).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default()
 }

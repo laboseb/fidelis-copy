@@ -739,15 +739,17 @@ export component AppWindow inherits Window {
                         spacing: 14px;
                         Card {
                             vertical-stretch: 1;
-                            head: 54px;
+                            head: hd1.height + 20px;
                             VerticalLayout {
                                 padding: 18px;
+                                padding-top: 10px;
                                 spacing: 10px;
-                                HorizontalLayout {
+                                hd1 := HorizontalLayout {
                                     spacing: 12px;
                                     CardTitle { text: "NOM DE LA TÂCHE"; vertical-alignment: center; }
                                     LineEdit { horizontal-stretch: 1; text <=> root.task-name; placeholder-text: "Ex. : Sauvegarde Projets – Décembre"; enabled: !root.running; }
                                 }
+                                Rectangle { height: 8px; }  // écart sous le bandeau de titre
                                 HorizontalLayout {
                                     Lbl { text: "SOURCES"; color: Theme.tq; vertical-alignment: center; }
                                     if root.sources-total > 0: Text { text: root.src-filter == "" ? "  (" + root.sources-total + ")" : "  (" + root.sources.length + " sur " + root.sources-total + ")"; color: Theme.mu; font-size: 12px; vertical-alignment: center; }
@@ -885,13 +887,15 @@ export component AppWindow inherits Window {
                         }
                         Card {
                             vertical-stretch: 0;
-                            head: 36px;
+                            head: hd2.height + 20px;
                             VerticalLayout {
                                 padding: 16px;
+                                padding-top: 10px;
                                 padding-left: 18px;
                                 padding-right: 18px;
                                 spacing: 10px;
-                                CardTitle { text: "MODE"; }
+                                hd2 := CardTitle { text: "MODE"; }
+                                Rectangle { height: 8px; }  // écart sous le bandeau de titre
                                 HorizontalLayout { Seg { horizontal-stretch: 1; tips: ["Copie tous les fichiers, même ceux déjà présents.", "Ne copie que les fichiers nouveaux ou modifiés. Idéal pour les sauvegardes régulières.", "Rend la destination identique à la source : supprime aussi de la destination ce qui n'existe plus dans la source.", "Copie, vérifie, puis supprime les fichiers de la source. Une confirmation écrite est demandée."]; items: ["Tout copier", "Différentielle", "Synchroniser", "Déplacer"]; icons: ["M 9 8 L 20 8 L 20 21 L 9 21 Z M 6 17 L 4 17 L 4 3 L 15 3 L 15 6", "M 12 3 L 21 20 L 3 20 Z M 12 10 L 12 16 M 9 13 L 15 13", "M 4 11 A 8 8 0 0 1 18.5 6.5 M 19 2.5 L 19 7 L 14.5 7 M 20 13 A 8 8 0 0 1 5.5 17.5 M 5 21.5 L 5 17 L 9.5 17", "M 3 12 L 16 12 M 11 7 L 16 12 L 11 17 M 20 4 L 20 20"]; selected <=> root.mode; enabled: !root.running; disabled-items: [false, false, root.no-mirror, root.no-move]; } }
                                 HorizontalLayout {
                                     spacing: 24px;
@@ -963,12 +967,13 @@ export component AppWindow inherits Window {
                     }
                     // Colonne progression
                     Card {
-                        head: 46px;
+                        head: hd3.height + 28px;
                         width: max(420px, (parent.width - 20px) * 0.42);
                         VerticalLayout {
                             padding: 22px;
+                            padding-top: 14px;
                             spacing: 14px;
-                            HorizontalLayout {
+                            hd3 := HorizontalLayout {
                                 CardTitle { text: "PROGRESSION"; vertical-alignment: center; }
                                 Rectangle { horizontal-stretch: 1; }
                                 Text {
@@ -978,6 +983,7 @@ export component AppWindow inherits Window {
                                     font-weight: 600;
                                 }
                             }
+                            Rectangle { height: 8px; }  // écart sous le bandeau de titre
                             HorizontalLayout {
                                 spacing: 4px;
                                 alignment: LayoutAlignment.start;
@@ -1240,12 +1246,14 @@ export component AppWindow inherits Window {
                             }
                     }
                     Card {
-                        head: 40px;
+                        head: hd4.height + 20px;
                         width: 380px;
                         VerticalLayout {
                             padding: 18px;
+                            padding-top: 10px;
                             spacing: 10px;
-                            CardTitle { text: "RAPPORT DE L'EXÉCUTION"; }
+                            hd4 := CardTitle { text: "RAPPORT DE L'EXÉCUTION"; }
+                            Rectangle { height: 8px; }  // écart sous le bandeau de titre
                             Text { text: root.hist-verdict == "" ? "–" : root.hist-verdict; font-size: 20px; font-weight: 700; color: root.hist-ok ? Theme.ok : Theme.acc; wrap: word-wrap; }
                             Text { text: "Le journal liste pour chaque fichier la source, la destination et son empreinte. Le fichier SCEAU.txt prouve qu'aucun document n'a été modifié."; font-size: 12px; color: Theme.mu; wrap: word-wrap; }
                             Rectangle { vertical-stretch: 1; }
@@ -1276,11 +1284,13 @@ export component AppWindow inherits Window {
                         padding-right: 16px;
                         alignment: LayoutAlignment.start;
                     Card {
-                        head: 45px;
+                        head: hd5.height + 28px;
                         VerticalLayout {
                             padding: 20px;
+                            padding-top: 14px;
                             spacing: 14px;
-                            CardTitle { text: "PRÉFÉRENCES GÉNÉRALES"; }
+                            hd5 := CardTitle { text: "PRÉFÉRENCES GÉNÉRALES"; }
+                            Rectangle { height: 8px; }  // écart sous le bandeau de titre
                             Field {
                                 label: "DOSSIER DES ARCHIVES DE RAPPORTS";
                                 HorizontalLayout {
@@ -1303,15 +1313,17 @@ export component AppWindow inherits Window {
                         }
                     }
                     Card {
-                        head: 61px;
+                        head: hd6.height + 20px;
                         VerticalLayout {
                             padding: 20px;
+                            padding-top: 10px;
                             spacing: 10px;
-                            HorizontalLayout {
+                            hd6 := HorizontalLayout {
                                 spacing: 10px;
                                 CardTitle { text: "CONNEXIONS AUX SERVEURS (NAS, CLOUD, SFTP, FTP)"; vertical-alignment: center; horizontal-stretch: 1; }
                                 Btn { tip: "Ajouter un NAS Synology, un kDrive Infomaniak, un serveur SFTP, WebDAV ou FTP."; text: "Ajouter une connexion"; primary: true; clicked => { root.conn-new(); } }
                             }
+                            Rectangle { height: 8px; }  // écart sous le bandeau de titre
                             Text {
                                 text: "Les mots de passe sont rangés dans le Gestionnaire d'identification de Windows, jamais dans les fichiers de Fidelis Copy, les journaux ou les rapports.";
                                 color: Theme.mu; font-size: 12px; wrap: word-wrap;
@@ -1338,15 +1350,17 @@ export component AppWindow inherits Window {
                         }
                     }
                     Card {
-                        head: 61px;
+                        head: hd7.height + 20px;
                         VerticalLayout {
                             padding: 20px;
+                            padding-top: 10px;
                             spacing: 10px;
-                            HorizontalLayout {
+                            hd7 := HorizontalLayout {
                                 spacing: 10px;
                                 CardTitle { text: "COMPTES D'ENVOI D'EMAIL (RAPPORTS)"; vertical-alignment: center; horizontal-stretch: 1; }
                                 if !root.mail-policy-account: Btn { tip: "Ajouter un compte Gmail, Infomaniak, Orange, Nordnet, Microsoft 365, Exchange ou un autre serveur d'envoi."; text: "Ajouter un compte"; primary: true; clicked => { root.macct-new(); } }
                             }
+                            Rectangle { height: 8px; }  // écart sous le bandeau de titre
                             Text {
                                 text: root.mail-policy-account ? "Le serveur d'envoi est imposé par votre administrateur (stratégie de groupe)." : "Compte utilisé pour envoyer le rapport d'une tâche par email. Le mot de passe va dans le Gestionnaire d'identification de Windows.";
                                 color: Theme.mu; font-size: 12px; wrap: word-wrap;
@@ -1373,11 +1387,13 @@ export component AppWindow inherits Window {
                         }
                     }
                     Card {
-                        head: 42px;
+                        head: hd8.height + 20px;
                         VerticalLayout {
                             padding: 20px;
+                            padding-top: 10px;
                             spacing: 10px;
-                            CardTitle { text: "SÉCURITÉ DES ENVOIS PAR EMAIL"; }
+                            hd8 := CardTitle { text: "SÉCURITÉ DES ENVOIS PAR EMAIL"; }
+                            Rectangle { height: 8px; }  // écart sous le bandeau de titre
                             Text {
                                 text: "Les rapports ne partent sans contrôle que vers les domaines autorisés (ex. toto-entreprise.fr). Tout envoi vers une autre adresse doit être autorisé avec le mot de passe interne : c'est une protection contre la sortie de données hors de l'entreprise. Laissez la liste vide pour ne rien restreindre.";
                                 color: Theme.mu; font-size: 12px; wrap: word-wrap;
@@ -1887,16 +1903,18 @@ export component AppWindow inherits Window {
                     CloseX { x: parent.width - 42px; y: 12px; clicked => { root.space-choice(0); } }
                     width: 600px;
                     height: 320px;
-                    head: 51px;
+                    head: hd9.height + 28px;
                     VerticalLayout {
                         padding: 22px;
+                        padding-top: 14px;
                         spacing: 14px;
-                        HorizontalLayout {
+                        hd9 := HorizontalLayout {
                             spacing: 10px;
                             alignment: LayoutAlignment.start;
                             Text { text: "⚠"; color: #E5484D; font-size: 20px; vertical-alignment: center; }
                             CardTitle { text: root.space-title; vertical-alignment: center; }
                         }
+                        Rectangle { height: 8px; }  // écart sous le bandeau de titre
                         HorizontalLayout {
                             spacing: 10px;
                             for k[i] in [{l: "À COPIER", v: root.space-need, c: Theme.tx}, {l: "LIBRE SUR LA DESTINATION", v: root.space-free, c: Theme.tx}, {l: "IL MANQUE", v: root.space-miss, c: #E5484D}]: Rectangle {
@@ -1930,16 +1948,18 @@ export component AppWindow inherits Window {
                     CloseX { x: parent.width - 42px; y: 12px; clicked => { root.usb-choice(0); } }
                     width: 600px;
                     height: root.usb-erase ? 420px : 330px;
-                    head: 51px;
+                    head: hd10.height + 28px;
                     VerticalLayout {
                         padding: 22px;
+                        padding-top: 14px;
                         spacing: 14px;
-                        HorizontalLayout {
+                        hd10 := HorizontalLayout {
                             spacing: 10px;
                             alignment: LayoutAlignment.start;
                             Icon { commands: "M 9 2 L 15 2 L 15 7 L 9 7 Z M 7 7 L 17 7 L 17 20 A 2 2 0 0 1 15 22 L 9 22 A 2 2 0 0 1 7 20 Z M 10.5 4 L 10.5 5 M 13.5 4 L 13.5 5"; c: Theme.hdtx; width: 22px; height: 22px; }
                             CardTitle { text: "CLÉ USB DÉTECTÉE EN DESTINATION"; vertical-alignment: center; }
                         }
+                        Rectangle { height: 8px; }  // écart sous le bandeau de titre
                         Rectangle {
                             background: Theme.pn2;
                             border-radius: 10px;

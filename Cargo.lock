@@ -1322,7 +1322,7 @@ dependencies = [
 
 [[package]]
 name = "fidelis-copy"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
