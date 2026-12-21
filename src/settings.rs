@@ -120,6 +120,10 @@ impl Policy {
 
     #[cfg(windows)]
     pub fn load() -> Policy {
+        #[cfg(test)]
+        if let Some(p) = Self::from_test_env() {
+            return p;
+        }
         let dw = |n: &str| reg::get_dword(n);
         let sz = |n: &str| reg::get_string(n);
         Policy {
@@ -146,23 +150,28 @@ impl Policy {
     }
     #[cfg(not(windows))]
     pub fn load() -> Policy {
-        // Essais automatiques : stratégie simulée par FIDELIS_TEST_POLICY (JSON).
-        let mut p = Policy::default();
-        if let Ok(j) = std::env::var("FIDELIS_TEST_POLICY") {
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&j) {
-                let g = |k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_string);
-                p.mail_host = g("MailServer");
-                p.mail_port = v.get("MailPort").and_then(|x| x.as_u64()).map(|x| x as u16);
-                p.mail_security = g("MailSecurity").and_then(|s| crate::mail::Security::parse(&s));
-                p.mail_user = g("MailUser");
-                p.mail_from = g("MailFrom");
-                p.mail_recipients = g("MailRecipients");
-                p.mail_when = g("MailWhen").and_then(|s| crate::mail::When::parse(&s));
-                p.mail_domains = g("MailAllowedDomains");
-                p.mail_internal_sha256 = g("MailInternalPasswordSha256");
-            }
-        }
-        p
+        Self::from_test_env().unwrap_or_default()
+    }
+
+    /// Essais automatiques : stratégie simulée par FIDELIS_TEST_POLICY (JSON).
+    /// Hors Windows elle remplace le registre ; sous Windows, seulement dans les tests.
+    #[cfg_attr(all(windows, not(test)), allow(dead_code))]
+    fn from_test_env() -> Option<Policy> {
+        let j = std::env::var("FIDELIS_TEST_POLICY").ok()?;
+        let v = serde_json::from_str::<serde_json::Value>(&j).ok()?;
+        let g = |k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_string);
+        Some(Policy {
+            mail_host: g("MailServer"),
+            mail_port: v.get("MailPort").and_then(|x| x.as_u64()).map(|x| x as u16),
+            mail_security: g("MailSecurity").and_then(|s| crate::mail::Security::parse(&s)),
+            mail_user: g("MailUser"),
+            mail_from: g("MailFrom"),
+            mail_recipients: g("MailRecipients"),
+            mail_when: g("MailWhen").and_then(|s| crate::mail::When::parse(&s)),
+            mail_domains: g("MailAllowedDomains"),
+            mail_internal_sha256: g("MailInternalPasswordSha256"),
+            ..Default::default()
+        })
     }
 
     /// Applique les valeurs imposées à des paramètres.
