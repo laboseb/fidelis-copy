@@ -1322,7 +1322,7 @@ dependencies = [
 
 [[package]]
 name = "fidelis-copy"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1332,6 +1332,7 @@ dependencies = [
  "dirs",
  "embed-resource",
  "lettre",
+ "libc",
  "raw-window-handle",
  "rfd",
  "rustls",

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-pub const USAGE: &str = "Fidelis Copy 1.3.0 - copie de fichiers rapide et vérifiée
+pub const USAGE: &str = "Fidelis Copy 1.4.0 - copie de fichiers rapide et vérifiée
 
 UTILISATION
   fidelisc copy <source>... --to <destination> [options]
@@ -239,13 +239,16 @@ fn execute(mut t: engine::TaskSpec) -> i32 {
                 report::human_duration(sum.seconds),
                 sum.speed_mbs()
             );
+            if let Some(sp) = &sum.space {
+                println!("{}", sp.line());
+            }
             println!("Journal : {}", sum.run_dir.join("journal.log").display());
             if let Some(a) = &sum.archive {
                 println!("Archive : {}", a.display());
             }
             if sum.cancelled {
                 3
-            } else if sum.errors > 0 {
+            } else if sum.errors > 0 || !sum.space_ok() {
                 1
             } else {
                 0

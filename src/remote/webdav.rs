@@ -352,6 +352,24 @@ impl WebDav {
         Ok(Some(parse_multistatus(&String::from_utf8_lossy(&xml))))
     }
 
+    /// Quota RFC 4331 (kDrive, Nextcloud, Synology WebDAV…).
+    fn quota(&mut self, path: &str) -> Option<(u64, Option<u64>)> {
+        const BODY: &str = r#"<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:prop><D:quota-available-bytes/><D:quota-used-bytes/></D:prop></D:propfind>"#;
+        let hdr = [("Depth", "0".to_string()), ("Content-Type", "application/xml; charset=utf-8".to_string())];
+        let mut body = BODY.as_bytes();
+        let r = self.send("PROPFIND", path, &hdr, Some((BODY.len() as u64, &mut body))).ok()?;
+        let mut xml = Vec::new();
+        self.read_body(&r, "PROPFIND", &mut |b| {
+            xml.extend_from_slice(b);
+            Ok(())
+        })
+        .ok()?;
+        if r.status != 207 {
+            return None;
+        }
+        parse_quota(&String::from_utf8_lossy(&xml))
+    }
+
     fn rel_of_href(&self, href: &str) -> String {
         let mut p = decode_path(href);
         // href absolu (http://hôte/…) ou chemin.
@@ -370,6 +388,19 @@ impl WebDav {
 }
 
 /// Analyse tolérante d'une réponse 207 (préfixes d'espace de noms quelconques).
+/// Lit quota-available-bytes / quota-used-bytes (quel que soit le préfixe d'espace de noms).
+fn parse_quota(xml: &str) -> Option<(u64, Option<u64>)> {
+    let val = |name: &str| -> Option<i64> {
+        let i = xml.find(&format!("{name}>"))?;
+        let rest = &xml[i + name.len() + 1..];
+        let end = rest.find('<')?;
+        rest[..end].trim().parse::<i64>().ok()
+    };
+    let avail = val("quota-available-bytes").filter(|v| *v >= 0)? as u64;
+    let used = val("quota-used-bytes").filter(|v| *v >= 0).map(|u| u as u64);
+    Some((avail, used.map(|u| u + avail)))
+}
+
 fn parse_multistatus(xml: &str) -> Vec<(String, Entry)> {
     fn local(tag: &str) -> &str {
         let t = tag.trim_start_matches('/');
@@ -427,6 +458,9 @@ fn parse_multistatus(xml: &str) -> Vec<(String, Entry)> {
 }
 
 impl Remote for WebDav {
+    fn space(&mut self, path: &str) -> Option<(u64, Option<u64>)> {
+        self.quota(path)
+    }
     fn stat(&mut self, path: &str) -> io::Result<Option<Entry>> {
         let Some(list) = self.propfind(path, "0")? else { return Ok(None) };
         Ok(list.into_iter().next().map(|(_, mut e)| {
@@ -489,6 +523,14 @@ impl Remote for WebDav {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn quota_props() {
+        let x = r#"<d:multistatus xmlns:d="DAV:"><d:response><d:propstat><d:prop><d:quota-available-bytes>1000</d:quota-available-bytes><d:quota-used-bytes>500</d:quota-used-bytes></d:prop></d:propstat></d:response></d:multistatus>"#;
+        assert_eq!(parse_quota(x), Some((1000, Some(1500))));
+        assert_eq!(parse_quota("<D:quota-available-bytes>-3</D:quota-available-bytes>"), None);
+        assert_eq!(parse_quota("<x/>"), None);
+    }
+
     #[test]
     fn multistatus_and_paths() {
         let x = r#"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/S/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response><d:response><d:href>/dav/S/a%20b.txt</d:href><d:propstat><d:prop><d:resourcetype/><d:getcontentlength>12</d:getcontentlength><d:getlastmodified>Sun, 20 Dec 2026 15:00:00 GMT</d:getlastmodified></d:prop></d:propstat></d:response></d:multistatus>"#;

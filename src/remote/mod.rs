@@ -118,6 +118,10 @@ pub trait Remote: Send {
     fn server_sha256(&mut self, _path: &str) -> Option<String> {
         None
     }
+    /// Place libre et taille totale (octets) du stockage qui porte `path`, si le serveur sait les donner.
+    fn space(&mut self, _path: &str) -> Option<(u64, Option<u64>)> {
+        None
+    }
 }
 
 /// Connecte une session. `secret` = mot de passe ou phrase de passe de la clé.

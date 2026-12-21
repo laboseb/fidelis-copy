@@ -5,6 +5,7 @@ pub mod hash;
 pub mod remote_copy;
 pub mod report;
 pub mod scan;
+pub mod space;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -115,6 +116,9 @@ pub struct TaskSpec {
     /// Envoi du rapport par email à la fin de l'exécution (version 1.3).
     #[serde(default)]
     pub mail: crate::mail::MailOptions,
+    /// Ligne inscrite au journal avant la copie (ex. effacement de la clé USB fait juste avant). Jamais enregistrée dans les tâches.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pre_note: String,
 }
 
 impl TaskSpec {
@@ -151,6 +155,7 @@ impl Default for TaskSpec {
             max_threads: 0,
             remote: String::new(),
             mail: Default::default(),
+            pre_note: String::new(),
         }
     }
 }
@@ -289,11 +294,18 @@ pub struct RunSummary {
     /// Résultat de l'envoi du rapport par email (vide = aucun envoi demandé).
     #[serde(default)]
     pub mail_status: String,
+    /// Contrôle de la place disponible sur la destination, fait avant toute écriture.
+    #[serde(default)]
+    pub space: Option<space::SpaceCheck>,
 }
 
 impl RunSummary {
     pub fn success(&self) -> bool {
-        self.errors == 0 && !self.cancelled
+        self.errors == 0 && !self.cancelled && self.space_ok()
+    }
+    /// Faux si la copie n'a pas été faite (ou ne tiendrait pas, en simulation) faute de place.
+    pub fn space_ok(&self) -> bool {
+        self.space.as_ref().map_or(true, |s| s.ok())
     }
     pub fn speed_mbs(&self) -> f64 {
         if self.seconds > 0.0 {

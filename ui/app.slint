@@ -443,6 +443,7 @@ export component AppWindow inherits Window {
     in property <string> src-size-text;
     in property <string> src-size-detail;
     in property <string> dest-free-text;
+    in property <string> dest-free-tip;
     in property <bool> dest-free-ok: true;
     in property <float> dest-used-pct;
     in property <float> dest-need-pct;
@@ -459,6 +460,7 @@ export component AppWindow inherits Window {
     in property <string> usb-label;
     in property <string> usb-detail;
     in-out property <bool> usb-erase;
+    in property <bool> usb-erase-allowed: true;
     in-out property <string> usb-input;
     in property <string> confirm-text;
     // Phrase à recopier pour autoriser une action risquée (vide = pas de saisie demandée).
@@ -707,7 +709,7 @@ export component AppWindow inherits Window {
                 padding: 24px;
                 padding-left: 32px;
                 padding-right: 32px;
-                spacing: 18px;
+                spacing: 14px;
                 HorizontalLayout {
                     spacing: 10px;
                     VerticalLayout {
@@ -768,7 +770,7 @@ export component AppWindow inherits Window {
                                     }
                                 }
                                 Rectangle {
-                                    min-height: 96px;
+                                    min-height: 84px;
                                     vertical-stretch: 1;
                                     background: Theme.pn2;
                                     border-radius: 10px;
@@ -852,8 +854,9 @@ export component AppWindow inherits Window {
                                             }
                                         }
                                         Rectangle { horizontal-stretch: 1; }
-                                        if root.dest-free-text != "": HorizontalLayout {
+                                        if root.dest-free-text != "": Rectangle {
                                             horizontal-stretch: 0;
+                                            HorizontalLayout {
                                             spacing: 8px;
                                             Text { overflow: elide; text: root.dest-free-text; font-size: 11px; font-weight: 700; color: root.dest-free-ok ? Theme.ok : #E5484D; vertical-alignment: center; }
                                             Rectangle {
@@ -866,6 +869,8 @@ export component AppWindow inherits Window {
                                                 Rectangle { x: 0; width: parent.width * root.dest-used-pct; height: parent.height; border-radius: 4px; background: Theme.mu.with-alpha(0.55); }
                                                 Rectangle { x: parent.width * root.dest-used-pct; width: parent.width * min(root.dest-need-pct, 1 - root.dest-used-pct); height: parent.height; border-radius: 4px; background: root.dest-free-ok ? Theme.ok : #E5484D; }
                                             }
+                                            }
+                                            TipArea { tip: root.dest-free-tip; }
                                         }
                                     }
                                     LineEdit { text <=> root.dest; placeholder-text: "Dossier de destination (local, réseau \\\\serveur\\partage, ou serveur distant)"; enabled: !root.running; }
@@ -1881,7 +1886,7 @@ export component AppWindow inherits Window {
                 Card {
                     CloseX { x: parent.width - 42px; y: 12px; clicked => { root.space-choice(0); } }
                     width: 600px;
-                    height: 340px;
+                    height: 320px;
                     head: 51px;
                     VerticalLayout {
                         padding: 22px;
@@ -1924,7 +1929,7 @@ export component AppWindow inherits Window {
                 Card {
                     CloseX { x: parent.width - 42px; y: 12px; clicked => { root.usb-choice(0); } }
                     width: 600px;
-                    height: root.usb-erase ? 470px : 360px;
+                    height: root.usb-erase ? 420px : 330px;
                     head: 51px;
                     VerticalLayout {
                         padding: 22px;
@@ -1956,8 +1961,10 @@ export component AppWindow inherits Window {
                             sel-colors: [Theme.btn, #C62F35];
                             tips: ["Le contenu actuel de la clé est conservé ; les fichiers copiés s'ajoutent.", "Tout le contenu actuel de la clé est supprimé définitivement avant la copie. Irréversible."];
                             selected: root.usb-erase ? 1 : 0;
+                            disabled-items: [false, !root.usb-erase-allowed];
                             changed(i) => { root.usb-erase = i == 1; root.usb-input = ""; }
                         }
+                        if !root.usb-erase-allowed: Text { text: "Effacement impossible : une des sources se trouve sur cette clé."; font-size: 12px; color: Theme.mu; wrap: word-wrap; }
                         if root.usb-erase: VerticalLayout {
                             spacing: 6px;
                             Text { text: "⚠  Tous les fichiers et dossiers de " + root.usb-drive + " seront supprimés définitivement, y compris ceux qui ne viennent pas de Fidelis Copy. Cette action ne peut pas être annulée."; font-size: 13px; color: #E5484D; wrap: word-wrap; }

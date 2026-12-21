@@ -7,6 +7,7 @@ use super::copy::{file_name_of, new_run_dir, open_src, p_idle, short, Limiter};
 use super::fsutil::{self, display};
 use super::report::{self, RunLog};
 use super::scan::{self, Item, TMP_SUFFIX};
+use super::space;
 use super::{FileRecord, HashAlgo, Mode, Progress, RunSummary, Status, TaskSpec};
 use crate::remote::{self, Connection, Entry, Remote};
 use std::collections::{BTreeMap, HashSet};
@@ -380,6 +381,45 @@ pub fn run_remote_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path
     ));
     *progress.slots.lock().unwrap() = vec![Default::default(); threads];
 
+    // Garde-fou d'espace : demandé au serveur quand il sait répondre (SFTP avec « df », WebDAV avec quota).
+    let space = if fatal.is_some() {
+        None
+    } else {
+        let (mut write, mut replaced, mut largest) = (0u64, 0u64, 0u64);
+        for it in &scan.items {
+            let e = before.get(&remote::join(&root, &rel_of(&it.dst)));
+            if matches!(spec.mode, Mode::Differential | Mode::Mirror) && same_remote(it, e) {
+                continue;
+            }
+            write += it.size;
+            if let Some(e) = e.filter(|e| !e.is_dir) {
+                replaced += e.size;
+                largest = largest.max(e.size);
+            }
+        }
+        let target = spec.remote.clone();
+        let sp = first.as_mut().and_then(|r| r.space(&root));
+        Some(match sp {
+            Some((free, total)) => {
+                let want = write.saturating_sub(replaced) + (largest.saturating_mul(threads as u64)).min(replaced) + space::reserve(total.unwrap_or(0));
+                space::SpaceCheck { need: write, free: Some(free), total, short: want.saturating_sub(free), target, removable: false }
+            }
+            None => space::SpaceCheck { need: write, target, ..Default::default() },
+        })
+    };
+
+    if let Some(sp) = &space {
+        log.line(&sp.line());
+        if !sp.ok() {
+            if spec.dry_run {
+                log.line("SIMULATION la copie réelle serait refusée faute de place");
+            } else {
+                log.line("COPIE NON LANCÉE faute de place : rien n'a été écrit sur le serveur");
+                fatal = Some(format!("non copié : place insuffisante sur le serveur (il manque {})", space::human(sp.short)));
+            }
+        }
+    }
+
     let new_dirs: Mutex<Vec<String>> = Mutex::new(vec![]);
     let known_dirs: Mutex<HashSet<String>> = Mutex::new(before.iter().filter(|(_, e)| e.is_dir).map(|(p, _)| p.clone()).collect());
     if !before.is_empty() || first.as_mut().map(|r| matches!(r.stat(&root), Ok(Some(_)))).unwrap_or(false) {
@@ -569,6 +609,7 @@ pub fn run_remote_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path
         archive: None,
         log_seal: String::new(),
         mail_status: String::new(),
+        space,
     };
     report::finalize(&mut summary, &records, &log, archive_dir)?;
     progress.finished.store(true, Ordering::Relaxed);

@@ -3,6 +3,7 @@ use super::fsutil::{self, display, AlignedBuf};
 use super::hash::Hasher;
 use super::report::{self, RunLog};
 use super::scan::{self, Item, TMP_SUFFIX};
+use super::space;
 use super::{FileRecord, HashAlgo, Mode, Progress, RunSummary, Status, TaskSpec};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -532,6 +533,9 @@ pub fn run_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path, archi
         log.line(&format!("SOURCE {}", display(s)));
     }
     log.line(&format!("DESTINATION {}", display(&spec.dest)));
+    if !spec.pre_note.is_empty() {
+        log.line(&spec.pre_note);
+    }
 
     progress.scanning.store(true, Ordering::Relaxed);
     let scan = scan::scan(&spec.sources, &spec.dest, &spec.excludes, &progress);
@@ -563,9 +567,35 @@ pub fn run_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path, archi
     ));
     *progress.slots.lock().unwrap() = vec![Default::default(); threads];
 
+    // Garde-fou : la copie tient-elle sur la destination ? Vérifié avant toute écriture, aussi en simulation.
+    let space = {
+        let (mut write, mut replaced, mut largest) = (0u64, 0u64, 0u64);
+        for it in &scan.items {
+            if matches!(spec.mode, Mode::Differential | Mode::Mirror) && same_file(it) {
+                continue;
+            }
+            write += it.size;
+            if let Ok(d) = std::fs::metadata(&it.dst) {
+                if d.is_file() {
+                    replaced += d.len();
+                    largest = largest.max(d.len());
+                }
+            }
+        }
+        space::check_local(&spec.dest, write, replaced, largest.saturating_mul(threads as u64))
+    };
+    log.line(&space.line());
+    let space_abort = !space.ok() && !spec.dry_run;
+    if space_abort {
+        log.line("COPIE NON LANCÉE faute de place : rien n'a été écrit sur la destination");
+    } else if !space.ok() {
+        log.line("SIMULATION la copie réelle serait refusée faute de place");
+    }
+    let skip_all = space_abort;
+
     // Dossiers créés par cette copie, pour pouvoir les retirer après un arrêt d'urgence.
     let mut new_dirs: Vec<PathBuf> = vec![];
-    if !spec.dry_run {
+    if !spec.dry_run && !skip_all {
         let root = fsutil::long_path(&spec.dest);
         if !root.exists() {
             new_dirs.push(root.clone());
@@ -617,6 +647,9 @@ pub fn run_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path, archi
     let mut order: Vec<&Item> = scan.items.iter().collect();
     order.sort_by(|a, b| b.size.cmp(&a.size));
     let (tx, rx) = crossbeam_channel::unbounded::<&Item>();
+    if skip_all {
+        order.clear();
+    }
     for it in order {
         let _ = tx.send(it);
     }
@@ -675,14 +708,14 @@ pub fn run_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path, archi
             set_dir_times(s, d);
         }
     }
-    if !cancelled && spec.mode == Mode::Mirror {
+    if !cancelled && !skip_all && spec.mode == Mode::Mirror {
         if scan.errors.is_empty() {
             mirror_delete(spec, &scan, &records, &log);
         } else {
             log.line("ATTENTION suppression de synchronisation annulée : la source n'a pas pu être lue entièrement");
         }
     }
-    if !cancelled && spec.mode == Mode::Move && !spec.dry_run {
+    if !cancelled && !skip_all && spec.mode == Mode::Move && !spec.dry_run {
         let mut dirs: Vec<&PathBuf> = scan.dirs.iter().map(|(s, _)| s).collect();
         dirs.sort_by_key(|d| std::cmp::Reverse(d.as_os_str().len()));
         for d in dirs {
@@ -716,6 +749,7 @@ pub fn run_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path, archi
         archive: None,
         log_seal: String::new(),
         mail_status: String::new(),
+        space: Some(space),
     };
     report::finalize(&mut summary, &records, &log, archive_dir)?;
     progress.finished.store(true, Ordering::Relaxed);

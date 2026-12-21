@@ -5,6 +5,7 @@ mod conns;
 mod dialogs;
 mod help;
 mod mail_ui;
+mod space_ui;
 
 use fidelis_copy::engine::{self, report, CpuLevel, HashAlgo, Mode, Progress, RunSummary, TaskSpec};
 use fidelis_copy::settings::{self, Policy, Settings};
@@ -46,6 +47,8 @@ struct App {
     mail: fidelis_copy::mail::MailOptions,
     /// Mot de passe interne saisi pendant cette session (déverrouillage), jamais enregistré.
     internal_pw: String,
+    /// Taille des sources, volume de destination, clé USB.
+    space: space_ui::SpaceState,
 }
 
 fn idx<T: PartialEq + Copy>(arr: &[T], v: T) -> i32 {
@@ -78,35 +81,6 @@ fn attach_console() {}
 
 fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
-    // Aperçu (captures) : fenêtre « clé USB détectée ».
-    if std::env::var("FIDELIS_DEMO_USB").is_ok() {
-        ui.set_usb_drive("F:".into());
-        ui.set_usb_label("KINGSTON DT 64 Go".into());
-        ui.set_usb_detail("Clé USB amovible · 41,3 Go utilisés sur 57,7 Go · 1 284 fichiers".into());
-        ui.set_dest_usb("F:  KINGSTON DT 64 Go".into());
-        ui.set_src_size_text("Total à copier : 14,2 Go".into());
-        ui.set_src_size_detail("15 247 830 016 octets · 1 284 fichiers".into());
-        if matches!(std::env::var("FIDELIS_DEMO_SPACE").as_deref(), Ok("popup") | Ok("low")) {
-            ui.set_dest_free_text("Il manque 2,1 Go".into());
-            ui.set_dest_free_ok(false);
-            ui.set_dest_used_pct(0.79);
-            ui.set_dest_need_pct(0.25);
-            ui.set_space_title("ESPACE INSUFFISANT SUR LA DESTINATION".into());
-            ui.set_space_need("14,2 Go".into());
-            ui.set_space_free("12,1 Go".into());
-            ui.set_space_miss("2,1 Go".into());
-            ui.set_space_text("La copie ne tiendrait pas sur F: (KINGSTON DT 64 Go). Rien n'a été écrit. Retirez des sources, choisissez une autre destination, ou libérez de la place. La clé contient 41,3 Go de fichiers : l'effacer libérerait assez de place.".into());
-            ui.set_space_usb_fix(true);
-            ui.set_space_open(std::env::var("FIDELIS_DEMO_SPACE").as_deref() == Ok("popup"));
-        } else {
-            ui.set_dest_free_text("16,4 Go libres".into());
-            ui.set_dest_used_pct(0.716);
-            ui.set_dest_need_pct(0.246);
-        }
-        if std::env::var("FIDELIS_DEMO_USB").as_deref() == Ok("popup") {
-            ui.set_usb_open(true);
-        }
-    }
     let settings = settings::load_settings();
     let policy = Policy::load();
     let app = Rc::new(RefCell::new(App {
@@ -126,6 +100,7 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
         cpu_key: String::new(),
         mail: Default::default(),
         internal_pw: String::new(),
+        space: Default::default(),
     }));
 
     ui.set_version(env!("CARGO_PKG_VERSION").into());
@@ -140,6 +115,7 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
     refresh_tasks(&ui);
     conns::install(&ui, &app);
     mail_ui::install(&ui, &app);
+    space_ui::install(&ui, &app);
 
     // Arguments venant de l'Explorateur : « paste <dossier> », « sendto <fichiers…> », « open <chemin> ».
     let mut autostart = false;
@@ -249,7 +225,7 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
         ui.on_start(move || {
             let ui = w.unwrap();
             if !ask_confirmation(&ui) {
-                start_copy(&ui, &a, None);
+                space_ui::begin(&ui, &a, None);
             }
         });
     }
@@ -264,8 +240,8 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
             ui.set_confirm_open(false);
             ui.set_confirm_input("".into());
             match choice {
-                1 => start_copy(&ui, &a, Some(true)),
-                2 => start_copy(&ui, &a, Some(false)),
+                1 => start_copy(&ui, &a, Some(true), None),
+                2 => space_ui::begin(&ui, &a, Some(false)),
                 _ => {}
             }
         });
@@ -391,7 +367,7 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
                 load_task_ui(&ui, &a, &t);
                 ui.set_page(0);
                 if !ask_confirmation(&ui) {
-                    start_copy(&ui, &a, None);
+                    space_ui::begin(&ui, &a, None);
                 }
             }
         });
@@ -676,7 +652,7 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
         let (w, a) = (ui.as_weak(), app.clone());
         slint::Timer::single_shot(Duration::from_millis(300), move || {
             if let Some(ui) = w.upgrade() {
-                start_copy(&ui, &a, None);
+                space_ui::begin(&ui, &a, None);
             }
         });
     }
@@ -1056,6 +1032,7 @@ fn task_from_ui(ui: &AppWindow, app: &Rc<RefCell<App>>) -> TaskSpec {
             drop(a);
             mail_ui::current(ui, app)
         },
+        pre_note: String::new(),
     }
 }
 
@@ -1100,7 +1077,8 @@ fn reset_progress(ui: &AppWindow) {
     ui.set_phase("Prêt".into());
 }
 
-fn start_copy(ui: &AppWindow, app: &Rc<RefCell<App>>, force_dry: Option<bool>) {
+/// Lance la tâche. `erase` : racine d'une clé USB à effacer entièrement juste avant (confirmation déjà donnée).
+fn start_copy(ui: &AppWindow, app: &Rc<RefCell<App>>, force_dry: Option<bool>, erase: Option<PathBuf>) {
     if app.borrow().progress.is_some() {
         return;
     }
@@ -1127,7 +1105,22 @@ fn start_copy(ui: &AppWindow, app: &Rc<RefCell<App>>, force_dry: Option<bool>) {
     let p2 = p.clone();
     ui.set_run_sim(t.dry_run);
     ui.set_run_verify(t.verify && !t.dry_run);
+    let erasing = erase.is_some();
     std::thread::spawn(move || {
+        let mut t = t;
+        if let Some(root) = erase.filter(|_| !t.dry_run) {
+            let p3 = p2.clone();
+            match engine::space::erase_removable(&root, &t.sources, &move |n| p3.done_files.store(n, Ordering::Relaxed)) {
+                Ok((n, b)) => {
+                    p2.done_files.store(0, Ordering::Relaxed);
+                    t.pre_note = format!("EFFACEMENT de la clé USB {} avant la copie : {} fichier(s), {} libérés", engine::fsutil::display(&root), n, engine::space::human(b));
+                }
+                Err(e) => {
+                    *slot.lock().unwrap() = Some(Err(format!("Effacement de la clé USB impossible : {e}. La copie n'a pas été lancée.")));
+                    return;
+                }
+            }
+        }
         let r = engine::run_task(&t, p2, &settings::data_dir(), &archive_dir)
             .map(|mut sum| {
                 fidelis_copy::mail::after_run(&mut sum);
@@ -1147,7 +1140,7 @@ fn start_copy(ui: &AppWindow, app: &Rc<RefCell<App>>, force_dry: Option<bool>) {
     ui.set_has_result(false);
     ui.set_running(true);
     ui.set_paused(false);
-    ui.set_phase("Analyse des sources…".into());
+    ui.set_phase(if erasing { "Effacement de la clé USB…".into() } else { "Analyse des sources…".into() });
     ui.set_log_path("".into());
 }
 
@@ -1187,6 +1180,7 @@ fn group(n: u64) -> String {
 
 fn tick(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     refresh_cpu_threads(ui, app);
+    space_ui::poll(ui, app);
     if let Some(t) = app.borrow().toast_until {
         if Instant::now() > t {
             ui.set_toast("".into());
@@ -1314,7 +1308,11 @@ fn tick(ui: &AppWindow, app: &Rc<RefCell<App>>) {
                 }
                 ui.set_result_ok(s.success());
                 ui.set_result_title(
-                    if s.cancelled && s.rolled_back > 0 {
+                    if !s.space_ok() && !s.task.dry_run {
+                        "Copie non lancée : place insuffisante"
+                    } else if !s.space_ok() {
+                        "Simulation : la copie ne tiendrait pas"
+                    } else if s.cancelled && s.rolled_back > 0 {
                         "Copie arrêtée et effacée"
                     } else if s.cancelled {
                         "Copie arrêtée"
@@ -1347,6 +1345,19 @@ fn tick(ui: &AppWindow, app: &Rc<RefCell<App>>) {
                 if s.task.dry_run {
                     text = "Rien n'a été écrit. Ouvrez le journal pour voir ce qui serait copié, ignoré ou supprimé.".into();
                 }
+                if let Some(sp) = &s.space {
+                    if !sp.ok() {
+                        text = format!(
+                            "{} à écrire, {} libres : il manque {}.{}",
+                            engine::space::human(sp.need),
+                            engine::space::human(sp.free.unwrap_or(0)),
+                            engine::space::human(sp.short),
+                            if s.task.dry_run { " La copie réelle serait refusée." } else { " Rien n'a été écrit." }
+                        );
+                    } else if sp.free.is_none() && !s.task.remote.is_empty() {
+                        text.push_str("\nEspace libre du serveur non vérifiable (le serveur ne l'indique pas).");
+                    }
+                }
                 if let Some(z) = &s.archive {
                     text.push_str(&format!("\nArchive : {}", shown(&z.display().to_string())));
                 }
@@ -1356,7 +1367,16 @@ fn tick(ui: &AppWindow, app: &Rc<RefCell<App>>) {
                 ui.set_result_text(text.into());
                 ui.set_phase(if s.cancelled { "Arrêté".into() } else if s.success() { "Terminé".into() } else { "Terminé avec erreurs".into() });
                 ui.set_pct_text(if s.cancelled { ui.get_pct_text() } else { "100".into() });
+                if !s.space_ok() && !s.task.dry_run {
+                    // Rien n'a été écrit : la progression reste à zéro.
+                    ui.set_pct_copied(0.0);
+                    ui.set_pct_verified(0.0);
+                    ui.set_pct_text("0".into());
+                    ui.set_phase("Non lancée : place insuffisante".into());
+                }
                 ui.set_log_path(shown(&s.run_dir.join("journal.log").display().to_string()).into());
+                space_ui::after_result(ui, app, &s);
+                space_ui::refresh_dest(app);
                 app.borrow_mut().last = Some(s);
             }
             Err(e) => {

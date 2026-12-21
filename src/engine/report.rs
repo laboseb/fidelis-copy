@@ -224,7 +224,11 @@ pub fn archive_run(run_dir: &Path, archive_dir: &Path) -> io::Result<PathBuf> {
 
 fn html_report(s: &RunSummary, records: &[FileRecord]) -> String {
     let ok = s.success();
-    let verdict = if s.cancelled && s.rolled_back > 0 {
+    let verdict = if !s.space_ok() && !s.task.dry_run {
+        "Copie non lancée : place insuffisante sur la destination"
+    } else if !s.space_ok() {
+        "Simulation : la copie ne tiendrait pas sur la destination"
+    } else if s.cancelled && s.rolled_back > 0 {
         "Arrêt d'urgence : copie partielle effacée de la destination"
     } else if s.cancelled {
         "Tâche arrêtée avant la fin"

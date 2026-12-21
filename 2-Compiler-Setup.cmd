@@ -37,7 +37,7 @@ echo Utilise : %ISCC%
 if errorlevel 1 goto :erreur
 
 echo.
-echo OK : dist\FidelisCopy-1.3.0-setup.exe est prêt.
+echo OK : dist\FidelisCopy-1.4.0-setup.exe est prêt.
 if /i not "%~1"=="/nopause" pause
 exit /b 0
 

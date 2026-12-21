@@ -222,3 +222,67 @@ fn walk_names(p: &Path) -> Vec<String> {
     }
     v
 }
+
+#[test]
+fn volume_of_temp_dir() {
+    let d = tmpdir("vol");
+    let v = space::volume_info(&d.join("pas/encore/cree")).expect("volume du dossier temporaire");
+    assert!(v.total > 0 && v.free > 0 && v.free <= v.total);
+    let (bytes, files) = space::measure_sources(&[d.clone()], &[], &|| false);
+    assert_eq!((bytes, files), (0, 0));
+    std::fs::write(d.join("a.txt"), "12345").unwrap();
+    std::fs::write(d.join("b.tmp"), "123").unwrap();
+    assert_eq!(space::measure_sources(&[d.clone()], &["*.tmp".into()], &|| false), (5, 1));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Clé USB simulée (hors Windows) : place insuffisante, simulation, effacement complet.
+#[cfg(not(windows))]
+#[test]
+fn usb_key_space_guard_and_erase() {
+    let base = tmpdir("usb");
+    let src = base.join("src");
+    make_tree(&src);
+    let key = base.join("cle");
+    std::fs::create_dir_all(key.join("Ancien/sous")).unwrap();
+    std::fs::write(key.join("Ancien/sous/photo.jpg"), vec![7u8; 4096]).unwrap();
+    std::fs::write(key.join("note.txt"), "garde-moi ?").unwrap();
+    std::fs::create_dir_all(key.join("System Volume Information")).unwrap();
+    let data = base.join("data");
+    // 1 Mo libre seulement : la copie (21 Mo) ne tient pas.
+    std::env::set_var("FIDELIS_TEST_USB", format!("{}={}", key.display(), 1 << 20));
+    let dst = key.join("Sauvegarde");
+    let v = space::volume_info(&dst).unwrap();
+    assert!(v.removable && v.root == key);
+
+    let mut s = spec(&src, &dst, Mode::All, HashAlgo::Sha256);
+    s.dry_run = true;
+    let sim = run(&s, &data);
+    let sp = sim.space.clone().unwrap();
+    assert!(!sp.ok() && sp.need > 21 << 20 && sp.short > 20 << 20, "{sp:?}");
+    assert!(!sim.success());
+    s.dry_run = false;
+    let real = run(&s, &data);
+    assert!(!real.space_ok() && !real.success());
+    assert_eq!(real.files_ok, 0);
+    assert!(!dst.exists(), "rien ne doit être écrit quand la place manque");
+    let journal = std::fs::read_to_string(real.run_dir.join("journal.log")).unwrap();
+    assert!(journal.contains("ESPACE INSUFFISANT") && journal.contains("COPIE NON LANCÉE"));
+
+    // Effacement : refusé si une source est sur la clé, refusé hors racine.
+    assert!(space::erase_removable(&key, &[key.join("note.txt")], &|_| {}).is_err());
+    assert!(space::erase_removable(&key.join("Ancien"), &[src.clone()], &|_| {}).is_err());
+    let (files, bytes) = space::erase_removable(&key, &[src.clone()], &|_| {}).unwrap();
+    assert_eq!((files, bytes), (2, 4096 + 11));
+    let left: Vec<_> = std::fs::read_dir(&key).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(left, vec![std::ffi::OsString::from("System Volume Information")]);
+
+    // Place suffisante : la copie passe et le contrôle est noté.
+    std::env::set_var("FIDELIS_TEST_USB", format!("{}={}", key.display(), 10u64 << 30));
+    let ok = run(&s, &data);
+    assert!(ok.success() && ok.space_ok(), "{:?}", ok.space);
+    std::env::remove_var("FIDELIS_TEST_USB");
+    // Un dossier ordinaire n'est jamais effacé.
+    assert!(space::erase_removable(&key, &[src.clone()], &|_| {}).is_err());
+    let _ = std::fs::remove_dir_all(&base);
+}

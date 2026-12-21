@@ -164,6 +164,31 @@ impl Remote for Sftp {
         let st = FileStat { size: None, uid: None, gid: None, perm: None, atime: Some(mtime as u64), mtime: Some(mtime as u64) };
         self.sftp.setstat(&self.p(path), st).map_err(ssh_err)
     }
+    /// Place libre via « df » sur le serveur (NAS Synology, QNAP, Linux) quand l'accès SSH le permet.
+    fn space(&mut self, path: &str) -> Option<(u64, Option<u64>)> {
+        if !self.can_exec {
+            return None;
+        }
+        // Le dossier visé n'existe peut-être pas encore : on remonte jusqu'à un dossier existant.
+        let mut p = format!("{}{}", self.base, super::norm_path(path));
+        let out = loop {
+            let mut ch = self.sess.channel_session().ok()?;
+            ch.exec(&format!("df -Pk -- {}", quote(&p))).ok()?;
+            let mut out = String::new();
+            ch.read_to_string(&mut out).ok()?;
+            ch.wait_close().ok()?;
+            if ch.exit_status().ok()? == 0 {
+                break out;
+            }
+            match p.rfind('/') {
+                Some(0) if p.len() > 1 => p = "/".into(),
+                Some(i) if i > 0 => p.truncate(i),
+                _ => return None,
+            }
+        };
+        parse_df(&out)
+    }
+
     fn server_sha256(&mut self, path: &str) -> Option<String> {
         if !self.can_exec {
             return None;
@@ -185,5 +210,27 @@ impl Remote for Sftp {
             self.can_exec = false;
         }
         res
+    }
+}
+
+/// Dernière ligne de « df -Pk » : système, blocs de 1 Ko, utilisés, disponibles, …
+fn parse_df(out: &str) -> Option<(u64, Option<u64>)> {
+    let line = out.lines().filter(|l| !l.trim().is_empty()).last()?;
+    let f: Vec<&str> = line.split_whitespace().collect();
+    if f.len() < 4 {
+        return None;
+    }
+    let total = f[1].parse::<u64>().ok()? * 1024;
+    let avail = f[3].parse::<u64>().ok()? * 1024;
+    Some((avail, Some(total)))
+}
+
+#[cfg(test)]
+mod df_tests {
+    #[test]
+    fn df() {
+        let o = "Filesystem     1024-blocks      Used Available Capacity Mounted on\n/dev/md2        3842680004 1500000000 2342680004      40% /volume1\n";
+        assert_eq!(super::parse_df(o), Some((2342680004 * 1024, Some(3842680004 * 1024))));
+        assert_eq!(super::parse_df("rien"), None);
     }
 }

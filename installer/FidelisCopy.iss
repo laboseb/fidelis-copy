@@ -6,7 +6,7 @@
 ; Les fichiers attendus sont dans ..\dist\ (fidelis.exe, fidelisc.exe) et ..\gpo\.
 
 #define MyAppName "Fidelis Copy"
-#define MyAppVersion "1.3.0"
+#define MyAppVersion "1.4.0"
 #define MyAppPublisher "S.BAILLEUL"
 #define MyAppExe "fidelis.exe"
 #define MyCliExe "fidelisc.exe"
@@ -18,7 +18,7 @@ AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppCopyright=© {#MyAppPublisher} 2026
-VersionInfoVersion=1.3.0.0
+VersionInfoVersion=1.4.0.0
 VersionInfoDescription=Installation de {#MyAppName}
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}

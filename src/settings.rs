@@ -415,5 +415,6 @@ pub fn task_from_settings(s: &Settings, name: &str, sources: Vec<PathBuf>, dest:
         max_threads: 0,
         remote,
         mail: Default::default(),
+        pre_note: String::new(),
     }
 }

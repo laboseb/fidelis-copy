@@ -1,5 +1,14 @@
 # Historique des versions
 
+## 1.4.0 (21/12/2026), place disponible et clé USB
+
+- Garde-fou d'espace : au lancement (copie réelle et simulation), ce qui sera vraiment écrit est comparé à la place libre de la destination, avec une marge de sécurité. Si cela ne tient pas, rien n'est écrit et une fenêtre indique à copier / libre / il manque. NAS : espace demandé au serveur (SFTP avec « df », WebDAV avec quota RFC 4331), sinon « non vérifiable ».
+- Taille totale des sources sous la liste (octets, Ko, Mo, Go, To) et nombre de fichiers ; flèche vers la destination ; jauge d'espace libre à côté de DESTINATION.
+- Clé USB : badge à côté de DESTINATION ; au lancement, choix « copier sans rien effacer » ou « effacer toute la clé, puis copier » (phrase « EFFACER F: » à taper, refusé si une source est sur la clé, disques USB externes exclus, noté au journal).
+- Bandeaux de titre jaune pâle sur les cartes ; modes en pictogrammes répartis sur la largeur (nom en infobulle) ; bouton soleil / lune pour le thème.
+- Toutes les fenêtres se ferment par une croix ✕ ou la touche Échap.
+- Ligne de commande : ligne « ESPACE » affichée, code de retour 1 si la place manque.
+
 ## 1.3.0 (21/12/2026), rapport par email
 
 - Nouveau : envoi du rapport par email à la fin d'une tâche (interface, planification, ligne de commande) : jamais, toujours, ou seulement en cas d'erreur. Résumé dans le message ; rapport HTML et ZIP scellé en pièces jointes (au-delà de 20 Mo, seul le rapport HTML est joint et l'email le signale). Une simulation n'envoie rien ; un échec d'envoi n'annule jamais la copie et est noté dans `envoi-email.txt`.
