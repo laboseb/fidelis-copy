@@ -78,6 +78,16 @@ fn attach_console() {}
 
 fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
+    // Aperçu (captures) : fenêtre « clé USB détectée ».
+    if std::env::var("FIDELIS_DEMO_USB").is_ok() {
+        ui.set_usb_drive("F:".into());
+        ui.set_usb_label("KINGSTON DT 64 Go".into());
+        ui.set_usb_detail("Clé USB amovible · 41,3 Go utilisés sur 57,7 Go · 1 284 fichiers".into());
+        ui.set_dest_usb("F:  KINGSTON DT 64 Go".into());
+        if std::env::var("FIDELIS_DEMO_USB").as_deref() == Ok("popup") {
+            ui.set_usb_open(true);
+        }
+    }
     let settings = settings::load_settings();
     let policy = Policy::load();
     let app = Rc::new(RefCell::new(App {

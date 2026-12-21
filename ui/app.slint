@@ -10,6 +10,9 @@ export global Theme {
     in-out property <bool> dark: true;
     out property <color> bg: dark ? #0A1128 : #F4F2EE;
     out property <color> pn: dark ? #111B3A : #FFFFFF;
+    out property <color> hdbg: dark ? #101818 : #FFF6CC;
+    out property <color> hdtx: dark ? #C2BA68 : #6E6320;
+    out property <color> hdline: dark ? #2A3226 : #EADFA6;
     out property <color> pn2: dark ? #17244A : #F0F2F7;
     out property <color> pn2h: dark ? #1E2E5C : #E4E8F1;
     out property <color> line: dark ? #26365F : #D8DDE8;
@@ -96,6 +99,8 @@ component Btn inherits Rectangle {
     in property <string> tip;
     in property <bool> enabled: true;
     in property <length> fsize: 14px;
+    // Pictogramme seul (chemin SVG 24×24) : le libellé est alors dans l'infobulle.
+    in property <string> icon;
     callback clicked;
     min-height: 42px;
     border-radius: 10px;
@@ -108,9 +113,16 @@ component Btn inherits Rectangle {
     accessible-role: button;
     accessible-label: text;
     HorizontalLayout {
-        padding-left: 16px;
-        padding-right: 16px;
-        Text {
+        padding-left: root.icon != "" ? 11px : 16px;
+        padding-right: root.icon != "" ? 11px : 16px;
+        if root.icon != "": Icon {
+            commands: root.icon;
+            width: 20px;
+            height: 20px;
+            y: (parent.height - self.height) / 2;
+            c: Theme.tx;
+        }
+        if root.icon == "": Text {
             text: root.text;
             color: root.sim ? #0A1A33 : (root.primary || root.danger) ? #FFFFFF : Theme.tx;
             font-weight: (root.primary || root.sim || root.danger) ? 700 : 500;
@@ -144,6 +156,8 @@ component Seg inherits Rectangle {
     in property <[bool]> disabled-items: [];
     in property <[color]> sel-colors: [];
     in property <[string]> tips: [];
+    // Pictogrammes (chemins SVG 24×24) : s'ils sont fournis, le libellé passe dans l'infobulle.
+    in property <[string]> icons: [];
     callback changed(int);
     background: Theme.pn2;
     border-radius: 10px;
@@ -159,10 +173,18 @@ component Seg inherits Rectangle {
             accessible-role: button;
             accessible-label: it;
             accessible-checked: i == root.selected;
+            property <bool> pict: root.icons.length > i;
             HorizontalLayout {
-                padding-left: 14px;
-                padding-right: 14px;
-                Text {
+                padding-left: pict ? 16px : 14px;
+                padding-right: pict ? 16px : 14px;
+                if pict: Icon {
+                    commands: root.icons[i];
+                    width: 20px;
+                    height: 20px;
+                    y: (parent.height - self.height) / 2;
+                    c: i == root.selected ? #FFFFFF : (off ? Theme.line : Theme.mu);
+                }
+                if !pict: Text {
                     text: it;
                     vertical-alignment: center;
                     horizontal-alignment: center;
@@ -172,7 +194,7 @@ component Seg inherits Rectangle {
                 }
             }
             t := TipArea {
-                tip: root.tips.length > i ? root.tips[i] : "";
+                tip: pict ? it + (root.tips.length > i ? " : " + root.tips[i] : "") : (root.tips.length > i ? root.tips[i] : "");
                 enabled: root.enabled && !off;
                 mouse-cursor: pointer;
                 clicked => { root.selected = i; root.changed(i); }
@@ -221,10 +243,30 @@ component CheckBox inherits Rectangle {
 }
 
 component Card inherits Rectangle {
+    // Hauteur du bandeau de titre (0 = pas de bandeau).
+    in property <length> head: 0px;
     background: Theme.pn;
     border-radius: 16px;
     border-width: 1px;
     border-color: Theme.line;
+    if root.head > 0: Rectangle {
+        x: 1px;
+        y: 1px;
+        width: root.width - 2px;
+        height: root.head - 1px;
+        background: Theme.hdbg;
+        border-top-left-radius: 15px;
+        border-top-right-radius: 15px;
+        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.hdline; }
+    }
+}
+
+// Titre de carte, dans le bandeau jaune pâle.
+component CardTitle inherits Text {
+    color: Theme.hdtx;
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 1px;
 }
 
 component NavItem inherits Rectangle {
@@ -376,6 +418,15 @@ export component AppWindow inherits Window {
     in property <string> version: "1.0.0";
     // Confirmation
     in property <bool> confirm-open;
+    // Destination sur clé USB : proposition d'effacement complet avant la copie.
+    in-out property <bool> usb-open;
+    // Texte du badge « clé USB » à côté de DESTINATION (vide = pas une clé USB).
+    in property <string> dest-usb;
+    in property <string> usb-drive;
+    in property <string> usb-label;
+    in property <string> usb-detail;
+    in-out property <bool> usb-erase;
+    in-out property <string> usb-input;
     in property <string> confirm-text;
     // Phrase à recopier pour autoriser une action risquée (vide = pas de saisie demandée).
     in property <string> confirm-phrase;
@@ -527,6 +578,7 @@ export component AppWindow inherits Window {
     callback browse-archive();
     callback save-defaults();
     callback confirm(int);
+    callback usb-choice(int);
     callback theme-changed();
 
     changed dark => { root.apply-palette(); }
@@ -609,7 +661,7 @@ export component AppWindow inherits Window {
                         Text { text: root.task-name == "" ? "Nouvelle copie" : root.task-name; font-size: 26px; font-weight: 600; color: Theme.tx; overflow: elide; }
                     }
                     Rectangle { horizontal-stretch: 1; }
-                    Btn { tip: "Basculer entre le thème sombre (bleu nuit) et le thème clair."; text: root.dark ? "Thème clair" : "Thème sombre"; height: 42px; y: (parent.height - self.height) / 2; clicked => { root.dark = !root.dark; root.theme-changed(); } }
+                    Btn { tip: root.dark ? "Thème clair : passer au thème clair." : "Thème sombre : revenir au thème bleu nuit."; text: root.dark ? "Thème clair" : "Thème sombre"; icon: root.dark ? "M 12 8 A 4 4 0 1 1 11.99 8 M 12 2 L 12 4 M 12 20 L 12 22 M 2 12 L 4 12 M 20 12 L 22 12 M 4.9 4.9 L 6.3 6.3 M 17.7 17.7 L 19.1 19.1 M 4.9 19.1 L 6.3 17.7 M 17.7 6.3 L 19.1 4.9" : "M 20 14.5 A 8.5 8.5 0 1 1 9.5 4 A 6.5 6.5 0 0 0 20 14.5 Z"; width: 42px; height: 42px; y: (parent.height - self.height) / 2; clicked => { root.dark = !root.dark; root.theme-changed(); } }
                     Btn { tip: "Vider le formulaire pour préparer une autre copie."; text: "Nouvelle tâche"; enabled: !root.running; height: 42px; y: (parent.height - self.height) / 2; clicked => { root.new-task(); } }
                     Btn { tip: "Mémoriser ces réglages sous le nom de la tâche, pour la relancer ou la planifier plus tard."; text: "Enregistrer la tâche"; height: 42px; y: (parent.height - self.height) / 2; clicked => { root.save-task(); } }
                 }
@@ -630,12 +682,13 @@ export component AppWindow inherits Window {
                         spacing: 14px;
                         Card {
                             vertical-stretch: 1;
+                            head: 54px;
                             VerticalLayout {
                                 padding: 18px;
                                 spacing: 10px;
                                 HorizontalLayout {
                                     spacing: 12px;
-                                    Lbl { text: "NOM DE LA TÂCHE"; vertical-alignment: center; }
+                                    CardTitle { text: "NOM DE LA TÂCHE"; vertical-alignment: center; }
                                     LineEdit { horizontal-stretch: 1; text <=> root.task-name; placeholder-text: "Ex. : Sauvegarde Projets – Décembre"; enabled: !root.running; }
                                 }
                                 HorizontalLayout {
@@ -702,9 +755,27 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                 }
-                                Field {
-                                    label: "DESTINATION";
-                                    label-color: Theme.tq;
+                                VerticalLayout {
+                                    spacing: 8px;
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        alignment: LayoutAlignment.start;
+                                        Lbl { text: "DESTINATION"; color: Theme.tq; vertical-alignment: center; }
+                                        if root.dest-usb != "": Rectangle {
+                                            height: 20px;
+                                            border-radius: 10px;
+                                            background: Theme.acc.with-alpha(0.16);
+                                            border-width: 1px;
+                                            border-color: Theme.acc.with-alpha(0.55);
+                                            HorizontalLayout {
+                                                padding-left: 8px;
+                                                padding-right: 10px;
+                                                spacing: 6px;
+                                                Icon { commands: "M 9 2 L 15 2 L 15 7 L 9 7 Z M 7 7 L 17 7 L 17 20 A 2 2 0 0 1 15 22 L 9 22 A 2 2 0 0 1 7 20 Z M 10.5 4 L 10.5 5 M 13.5 4 L 13.5 5"; c: Theme.acc; width: 14px; height: 14px; stroke-width: 1.8px; y: 3px; }
+                                                Text { text: "CLÉ USB · " + root.dest-usb; color: Theme.acc; font-size: 11px; font-weight: 700; vertical-alignment: center; }
+                                            }
+                                        }
+                                    }
                                     LineEdit { text <=> root.dest; placeholder-text: "Dossier de destination (local, réseau \\\\serveur\\partage, ou serveur distant)"; enabled: !root.running; }
                                     HorizontalLayout {
                                         spacing: 10px;
@@ -717,15 +788,14 @@ export component AppWindow inherits Window {
                         }
                         Card {
                             vertical-stretch: 0;
+                            head: 36px;
                             VerticalLayout {
                                 padding: 16px;
                                 padding-left: 18px;
                                 padding-right: 18px;
                                 spacing: 10px;
-                                Field {
-                                    label: "MODE";
-                                    HorizontalLayout { alignment: LayoutAlignment.start; Seg { tips: ["Copie tous les fichiers, même ceux déjà présents.", "Ne copie que les fichiers nouveaux ou modifiés. Idéal pour les sauvegardes régulières.", "Rend la destination identique à la source : supprime aussi de la destination ce qui n'existe plus dans la source.", "Copie, vérifie, puis supprime les fichiers de la source. Une confirmation écrite est demandée."]; items: ["Tout copier", "Différentielle", "Synchroniser", "Déplacer"]; selected <=> root.mode; enabled: !root.running; disabled-items: [false, false, root.no-mirror, root.no-move]; } }
-                                }
+                                CardTitle { text: "MODE"; }
+                                HorizontalLayout { alignment: LayoutAlignment.start; Seg { tips: ["Copie tous les fichiers, même ceux déjà présents.", "Ne copie que les fichiers nouveaux ou modifiés. Idéal pour les sauvegardes régulières.", "Rend la destination identique à la source : supprime aussi de la destination ce qui n'existe plus dans la source.", "Copie, vérifie, puis supprime les fichiers de la source. Une confirmation écrite est demandée."]; items: ["Tout copier", "Différentielle", "Synchroniser", "Déplacer"]; icons: ["M 9 8 L 20 8 L 20 21 L 9 21 Z M 6 17 L 4 17 L 4 3 L 15 3 L 15 6", "M 12 3 L 21 20 L 3 20 Z M 12 10 L 12 16 M 9 13 L 15 13", "M 4 11 A 8 8 0 0 1 18.5 6.5 M 19 2.5 L 19 7 L 14.5 7 M 20 13 A 8 8 0 0 1 5.5 17.5 M 5 21.5 L 5 17 L 9.5 17", "M 3 12 L 16 12 M 11 7 L 16 12 L 11 17 M 20 4 L 20 20"]; selected <=> root.mode; enabled: !root.running; disabled-items: [false, false, root.no-mirror, root.no-move]; } }
                                 HorizontalLayout {
                                     spacing: 24px;
                                     alignment: LayoutAlignment.start;
@@ -796,12 +866,13 @@ export component AppWindow inherits Window {
                     }
                     // Colonne progression
                     Card {
+                        head: 46px;
                         width: max(420px, (parent.width - 20px) * 0.42);
                         VerticalLayout {
                             padding: 22px;
                             spacing: 14px;
                             HorizontalLayout {
-                                Lbl { text: "PROGRESSION"; vertical-alignment: center; }
+                                CardTitle { text: "PROGRESSION"; vertical-alignment: center; }
                                 Rectangle { horizontal-stretch: 1; }
                                 Text {
                                     text: "● " + root.phase;
@@ -1072,11 +1143,12 @@ export component AppWindow inherits Window {
                             }
                     }
                     Card {
+                        head: 40px;
                         width: 380px;
                         VerticalLayout {
                             padding: 18px;
                             spacing: 10px;
-                            Lbl { text: "RAPPORT DE L'EXÉCUTION"; }
+                            CardTitle { text: "RAPPORT DE L'EXÉCUTION"; }
                             Text { text: root.hist-verdict == "" ? "–" : root.hist-verdict; font-size: 20px; font-weight: 700; color: root.hist-ok ? Theme.ok : Theme.acc; wrap: word-wrap; }
                             Text { text: "Le journal liste pour chaque fichier la source, la destination et son empreinte. Le fichier SCEAU.txt prouve qu'aucun document n'a été modifié."; font-size: 12px; color: Theme.mu; wrap: word-wrap; }
                             Rectangle { vertical-stretch: 1; }
@@ -1107,9 +1179,11 @@ export component AppWindow inherits Window {
                         padding-right: 16px;
                         alignment: LayoutAlignment.start;
                     Card {
+                        head: 45px;
                         VerticalLayout {
                             padding: 20px;
                             spacing: 14px;
+                            CardTitle { text: "PRÉFÉRENCES GÉNÉRALES"; }
                             Field {
                                 label: "DOSSIER DES ARCHIVES DE RAPPORTS";
                                 HorizontalLayout {
@@ -1132,12 +1206,13 @@ export component AppWindow inherits Window {
                         }
                     }
                     Card {
+                        head: 61px;
                         VerticalLayout {
                             padding: 20px;
                             spacing: 10px;
                             HorizontalLayout {
                                 spacing: 10px;
-                                Lbl { text: "CONNEXIONS AUX SERVEURS (NAS, CLOUD, SFTP, FTP)"; vertical-alignment: center; horizontal-stretch: 1; }
+                                CardTitle { text: "CONNEXIONS AUX SERVEURS (NAS, CLOUD, SFTP, FTP)"; vertical-alignment: center; horizontal-stretch: 1; }
                                 Btn { tip: "Ajouter un NAS Synology, un kDrive Infomaniak, un serveur SFTP, WebDAV ou FTP."; text: "Ajouter une connexion"; primary: true; clicked => { root.conn-new(); } }
                             }
                             Text {
@@ -1166,12 +1241,13 @@ export component AppWindow inherits Window {
                         }
                     }
                     Card {
+                        head: 61px;
                         VerticalLayout {
                             padding: 20px;
                             spacing: 10px;
                             HorizontalLayout {
                                 spacing: 10px;
-                                Lbl { text: "COMPTES D'ENVOI D'EMAIL (RAPPORTS)"; vertical-alignment: center; horizontal-stretch: 1; }
+                                CardTitle { text: "COMPTES D'ENVOI D'EMAIL (RAPPORTS)"; vertical-alignment: center; horizontal-stretch: 1; }
                                 if !root.mail-policy-account: Btn { tip: "Ajouter un compte Gmail, Infomaniak, Orange, Nordnet, Microsoft 365, Exchange ou un autre serveur d'envoi."; text: "Ajouter un compte"; primary: true; clicked => { root.macct-new(); } }
                             }
                             Text {
@@ -1200,10 +1276,11 @@ export component AppWindow inherits Window {
                         }
                     }
                     Card {
+                        head: 42px;
                         VerticalLayout {
                             padding: 20px;
                             spacing: 10px;
-                            Lbl { text: "SÉCURITÉ DES ENVOIS PAR EMAIL"; }
+                            CardTitle { text: "SÉCURITÉ DES ENVOIS PAR EMAIL"; }
                             Text {
                                 text: "Les rapports ne partent sans contrôle que vers les domaines autorisés (ex. toto-entreprise.fr). Tout envoi vers une autre adresse doit être autorisé avec le mot de passe interne : c'est une protection contre la sortie de données hors de l'entreprise. Laissez la liste vide pour ne rien restreindre.";
                                 color: Theme.mu; font-size: 12px; wrap: word-wrap;
@@ -1694,6 +1771,69 @@ export component AppWindow inherits Window {
                             alignment: LayoutAlignment.end;
                             Btn { tip: "Fermer sans changer la destination."; text: "Annuler"; clicked => { root.pick-open = false; } }
                             Btn { tip: "Copier dans ce dossier du serveur. Il sera créé s'il n'existe pas."; text: "Choisir ce dossier"; primary: true; enabled: root.pick-conn >= 0 && !root.pick-busy; clicked => { root.pick-ok(); } }
+                        }
+                    }
+                }
+            }
+
+            // Clé USB détectée en destination
+            if root.usb-open: Rectangle {
+                background: #000000A0;
+                TouchArea { }
+                Card {
+                    width: 600px;
+                    height: root.usb-erase ? 470px : 360px;
+                    head: 51px;
+                    VerticalLayout {
+                        padding: 22px;
+                        spacing: 14px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Icon { commands: "M 9 2 L 15 2 L 15 7 L 9 7 Z M 7 7 L 17 7 L 17 20 A 2 2 0 0 1 15 22 L 9 22 A 2 2 0 0 1 7 20 Z M 10.5 4 L 10.5 5 M 13.5 4 L 13.5 5"; c: Theme.hdtx; width: 22px; height: 22px; }
+                            CardTitle { text: "CLÉ USB DÉTECTÉE EN DESTINATION"; vertical-alignment: center; }
+                        }
+                        Rectangle {
+                            background: Theme.pn2;
+                            border-radius: 10px;
+                            height: 64px;
+                            HorizontalLayout {
+                                padding: 14px;
+                                spacing: 14px;
+                                Text { text: root.usb-drive; font-size: 26px; font-weight: 800; color: Theme.tq; vertical-alignment: center; }
+                                VerticalLayout {
+                                    alignment: LayoutAlignment.center;
+                                    Text { text: root.usb-label; font-size: 15px; font-weight: 700; color: Theme.tx; }
+                                    Text { text: root.usb-detail; font-size: 12px; color: Theme.mu; }
+                                }
+                            }
+                        }
+                        Text { text: "Que voulez-vous faire avant de copier ?"; font-size: 14px; color: Theme.tx; }
+                        Seg {
+                            items: ["Copier sans rien effacer", "Effacer toute la clé, puis copier"];
+                            sel-colors: [Theme.btn, #C62F35];
+                            tips: ["Le contenu actuel de la clé est conservé ; les fichiers copiés s'ajoutent.", "Tout le contenu actuel de la clé est supprimé définitivement avant la copie. Irréversible."];
+                            selected: root.usb-erase ? 1 : 0;
+                            changed(i) => { root.usb-erase = i == 1; root.usb-input = ""; }
+                        }
+                        if root.usb-erase: VerticalLayout {
+                            spacing: 6px;
+                            Text { text: "⚠  Tous les fichiers et dossiers de " + root.usb-drive + " seront supprimés définitivement, y compris ceux qui ne viennent pas de Fidelis Copy. Cette action ne peut pas être annulée."; font-size: 13px; color: #E5484D; wrap: word-wrap; }
+                            Text { text: "Pour confirmer, tapez exactement : EFFACER " + root.usb-drive; font-size: 13px; font-weight: 700; color: Theme.acc; }
+                            LineEdit { text <=> root.usb-input; placeholder-text: "Tapez la phrase ici, en majuscules"; }
+                        }
+                        Rectangle { vertical-stretch: 1; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: LayoutAlignment.end;
+                            Btn { tip: "Ne rien faire et revenir au formulaire."; text: "Annuler"; clicked => { root.usb-choice(0); } }
+                            Btn {
+                                tip: root.usb-erase ? "Disponible une fois la phrase tapée exactement." : "Lancer la copie en gardant le contenu actuel de la clé.";
+                                text: root.usb-erase ? "Effacer puis copier" : "Copier";
+                                primary: true;
+                                danger: root.usb-erase;
+                                enabled: !root.usb-erase || root.usb-input == "EFFACER " + root.usb-drive;
+                                clicked => { root.usb-choice(root.usb-erase ? 2 : 1); }
+                            }
                         }
                     }
                 }
