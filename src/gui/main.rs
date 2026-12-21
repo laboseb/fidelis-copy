@@ -8,7 +8,7 @@ mod help;
 use fidelis_copy::engine::{self, report, CpuLevel, HashAlgo, Mode, Progress, RunSummary, TaskSpec};
 use fidelis_copy::settings::{self, Policy, Settings};
 use fidelis_copy::{schedule, cli, shell};
-use slint::{Model, ModelRc, SharedString, VecModel};
+use slint::{Model, ModelRc, VecModel};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -178,7 +178,27 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
     {
         let w = ui.as_weak();
         ui.on_browse_dest(move || {
-            dialogs::pick_folder(&w.unwrap(), "Dossier de destination", |ui, d| ui.set_dest(d.display().to_string().into()));
+            let ui = w.unwrap();
+            let typed = unshown(ui.get_dest().trim().trim_matches('"'));
+            let set = |ui: &AppWindow, d: PathBuf| ui.set_dest(shown(&d.display().to_string()).into());
+            if typed.is_empty() || typed.starts_with(fidelis_copy::remote::SCHEME) {
+                dialogs::pick_folder(&ui, "Dossier de destination", None, set);
+            } else if Path::new(&typed).is_dir() {
+                // Partir du dossier déjà saisi.
+                dialogs::pick_folder(&ui, "Dossier de destination", Some(PathBuf::from(&typed)), set);
+            } else {
+                ui.set_info_title("Destination introuvable".into());
+                ui.set_info_text(format!("Le dossier « {typed} » n'existe pas ou n'est pas accessible (disque débranché, partage réseau indisponible, faute de frappe).\n\nL'explorateur va s'ouvrir sur le disque C: du PC pour choisir une autre destination.").into());
+                ui.set_info_ok_text("Ouvrir sur C:".into());
+                ui.set_info_open(true);
+            }
+        });
+    }
+
+    {
+        let w = ui.as_weak();
+        ui.on_info_ok(move || {
+            dialogs::pick_folder(&w.unwrap(), "Dossier de destination", Some(PathBuf::from("C:\\")), |ui, d| ui.set_dest(shown(&d.display().to_string()).into()));
         });
     }
 
@@ -550,7 +570,7 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
     {
         let w = ui.as_weak();
         ui.on_browse_archive(move || {
-            dialogs::pick_folder(&w.unwrap(), "Dossier des archives", |ui, d| ui.set_archive_dir(d.display().to_string().into()));
+            dialogs::pick_folder(&w.unwrap(), "Dossier des archives", None, |ui, d| ui.set_archive_dir(d.display().to_string().into()));
         });
     }
     {
@@ -712,8 +732,18 @@ fn refresh_cpu_threads(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     ui.set_cpu_threads(ModelRc::new(VecModel::from(v)));
 }
 
+/// Ligne de la liste des sources : chemin, dossier ou fichier, et un détail lisible.
+fn source_row(p: &PathBuf) -> SourceRow {
+    let path = shown(&engine::fsutil::display(p));
+    match std::fs::metadata(engine::fsutil::long_path(p)) {
+        Ok(m) if m.is_dir() => SourceRow { path: path.into(), dir: true, detail: "DOSSIER · avec tout son contenu".into() },
+        Ok(m) => SourceRow { path: path.into(), dir: false, detail: format!("FICHIER · {}", report::human_bytes(m.len())).into() },
+        Err(_) => SourceRow { path: path.into(), dir: false, detail: "INTROUVABLE".into() },
+    }
+}
+
 fn refresh_sources(ui: &AppWindow, app: &Rc<RefCell<App>>) {
-    let v: Vec<SharedString> = app.borrow().sources.iter().map(|p| shown(&engine::fsutil::display(p)).into()).collect();
+    let v: Vec<SourceRow> = app.borrow().sources.iter().map(source_row).collect();
     ui.set_sources(ModelRc::new(VecModel::from(v)));
 }
 

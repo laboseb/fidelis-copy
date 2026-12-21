@@ -12,7 +12,7 @@
 @page {
   size: A4;
   margin: 20mm 18mm 20mm 18mm;
-  @bottom-left { content: "© S.BAILLEUL - ver 1.1.0 - Dec. 2026"; font-family: Inter; font-size: 8pt; color: #4C5875; }
+  @bottom-left { content: "© S.BAILLEUL - ver 1.2.0 - Dec. 2026"; font-family: Inter; font-size: 8pt; color: #4C5875; }
   @bottom-right { content: "Fidelis Copy · page " counter(page); font-family: Inter; font-size: 8pt; color: #4C5875; }
 }
 @page cover { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
@@ -92,7 +92,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <div class="desc">La copie de fichiers rapide, multi-thread et vérifiée octet par octet. Chaque fichier est relu sur la destination et son empreinte SHA est comparée à l'original, avec un journal complet et une archive scellée comme preuve.</div>
   </div>
   <div class="shot"><img src="img/m_done.png" alt="Fenêtre principale de Fidelis Copy après une copie fidèle"></div>
-  <div class="foot"><span>© S.BAILLEUL - ver 1.1.0 - Dec. 2026</span><span>Windows 10 · Windows 11 · Windows Server</span></div>
+  <div class="foot"><span>© S.BAILLEUL - ver 1.2.0 - Dec. 2026</span><span>Windows 10 · Windows 11 · Windows Server</span></div>
 </section>
 
 <!-- ───────── Sommaire ───────── -->
@@ -170,7 +170,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   <div class="kicker">Chapitre 2</div>
   <h1><span class="num">2</span>Installer Fidelis Copy</h1>
   <ol class="steps">
-    <li>Double-cliquez sur <b>FidelisCopy-1.1.0-setup.exe</b>.</li>
+    <li>Double-cliquez sur <b>FidelisCopy-1.2.0-setup.exe</b>.</li>
     <li>Choisissez <span class="ui">Installer pour tous les utilisateurs</span> (droits administrateur) ou <span class="ui">pour moi uniquement</span> (aucun droit particulier).</li>
     <li>Acceptez la licence (GNU GPL v3), puis gardez les options proposées :
       <br>• <b>Intégrer à l'Explorateur Windows</b> : ajoute « Coller avec Fidelis Copy » au clic droit et Fidelis Copy au menu <i>Envoyer vers</i>.
@@ -199,33 +199,36 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   <figure class="anno">
     <img src="img/m_ready.png" alt="Écran Nouvelle copie">
     <span class="dot" style="left:9%;top:12.7%">1</span>
-    <span class="dot" style="left:27%;top:16.5%">2</span>
-    <span class="dot" style="left:46%;top:24.9%">3</span>
-    <span class="dot" style="left:27%;top:36.4%">4</span>
-    <span class="dot" style="left:23%;top:50%">5</span>
-    <span class="dot" style="left:23%;top:59%">6</span>
-    <span class="dot" style="left:46%;top:59%">7</span>
-    <span class="dot" style="left:23%;top:72%">8</span>
-    <span class="dot" style="left:23%;top:83.6%">9</span>
+    <span class="dot" style="left:27%;top:16.8%">2</span>
+    <span class="dot" style="left:37%;top:20.7%">3</span>
+    <span class="dot" style="left:27%;top:37.8%">4</span>
+    <span class="dot" style="left:23%;top:56.2%">5</span>
+    <span class="dot" style="left:23%;top:65.1%">6</span>
+    <span class="dot" style="left:63%;top:65.1%">7</span>
+    <span class="dot" style="left:23%;top:77%">8</span>
+    <span class="dot" style="left:23%;top:90.3%">9</span>
     <span class="dot" style="left:68%;top:13.4%">10</span>
-    <span class="dot" style="left:83%;top:88%">11</span>
+    <span class="dot" style="left:83%;top:90.3%">11</span>
     <span class="dot" style="left:70%;top:5.3%">12</span>
   </figure>
   <div class="legend">
     <div><b>1 Barre latérale</b> : nouvelle copie, tâches enregistrées, historique, paramètres, aide.</div>
     <div><b>2 Nom de la tâche</b> : il apparaît dans le journal, le rapport et le nom de l'archive.</div>
-    <div><b>3 Ajouter des sources</b> : fichiers, dossiers, ou ce que vous avez copié avec <span class="kbd">Ctrl</span>+<span class="kbd">C</span> dans l'Explorateur.</div>
-    <div><b>4 Destination</b> : dossier local, clé USB, disque externe ou partage réseau <code>\\serveur\partage</code>. La pastille orange signale un chemin de plus de 260 caractères.</div>
+    <div><b>3 Ajouter des sources</b> : fichiers, dossiers, ou ce que vous avez copié avec <span class="kbd">Ctrl</span>+<span class="kbd">C</span> dans l'Explorateur. Chaque ligne porte un repère : <b>dossier turquoise</b> (« DOSSIER · avec tout son contenu ») ou <b>fichier orange</b> (« FICHIER » et sa taille).</div>
+    <div><b>4 Destination</b> : dossier local, clé USB, disque externe, partage réseau <code>\\serveur\partage</code>, ou serveur avec <span class="ui">Serveur…</span>. <span class="ui">Parcourir</span> ouvre l'explorateur directement sur le dossier déjà saisi. La pastille orange signale un chemin de plus de 260 caractères.</div>
     <div><b>5 Mode</b> : Tout copier, Différentielle, Synchroniser, Déplacer.</div>
     <div><b>6 Empreinte</b> : SHA-256, SHA-512 ou BLAKE3.</div>
-    <div><b>7 Processeur</b> : Discret, Équilibré ou Maximal.</div>
+    <div><b>7 Processeur</b> : Discret (vert), Équilibré (orange) ou Maximal (rouge) : la couleur du bouton choisi rappelle l'effort demandé à la machine.</div>
     <div><b>8 Options</b> : vérification, droits NTFS, écriture garantie, simulation, archivage.</div>
     <div><b>9 Exclusions, threads, limite de débit</b>.</div>
     <div><b>10 Progression</b> : pourcentage, débit, durée (temps écoulé et temps restant), fichiers, erreurs, courbe de débit, activité de chaque thread.</div>
-    <div><b>11 Lancer</b> la copie (orange) ou la simulation (bleu clair), puis Pause ou Arrêt d'urgence pendant l'exécution.</div>
+    <div><b>11 Lancer</b> la copie (orange) ou la simulation (bleu clair), puis Pause ou Arrêt d'urgence pendant l'exécution. Juste en dessous, à droite, un message rouge clignotant signale ce qui manque (par exemple « Choisissez un dossier de destination »).</div>
     <div><b>12 Thème</b> clair ou sombre, nouvelle tâche, enregistrement de la tâche.</div>
   </div>
   <div class="tip"><b>Infobulles :</b> laissez la souris une demi-seconde sur un bouton, une option ou un mode : une bulle explique en une phrase à quoi il sert. Pratique pour découvrir le logiciel sans ouvrir l'aide.</div>
+  <h2>Destination introuvable</h2>
+  <p>Si le dossier saisi dans <span class="ui">Destination</span> n'existe pas (disque débranché, partage réseau indisponible, faute de frappe), <span class="ui">Parcourir</span> le signale dans une fenêtre et propose d'ouvrir l'explorateur sur le disque <code>C:</code> du PC.</p>
+  <figure class="f78" style="width:60%"><img src="img/m_dest_missing.png" alt="Destination introuvable"><figcaption>La fenêtre « Destination introuvable ».</figcaption></figure>
   <h2>Pendant la copie</h2>
   <figure class="f78"><img src="img/m_run.png" alt="Copie en cours"><figcaption>Deux barres avancent en parallèle : la verte « Copie » montre ce qui est déjà écrit sur la destination, l'orange « Vérification » ce qui a été relu et reconnu identique à l'original. À la fin d'une copie fidèle, les deux barres sont pleines et superposées à 100 %. Chaque ligne « Threads actifs » montre le fichier traité par un thread et son étape : copie, écriture, vérification. La carte « Durée » affiche le temps écoulé et, en dessous, le temps restant estimé.</figcaption></figure>
 </section>
@@ -341,9 +344,9 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   <h2>Utilisation du processeur</h2>
   <table>
     <tr><th style="width:22%">Niveau</th><th>Effet</th></tr>
-    <tr><td><b>Discret</b></td><td>Priorité basse pour le processeur et pour les accès disque. Le poste reste fluide, la copie prend un peu plus de temps.</td></tr>
-    <tr><td><b>Équilibré</b></td><td>Environ la moitié des cœurs du processeur, priorité normale. Réglage par défaut.</td></tr>
-    <tr><td><b>Maximal</b></td><td>Tous les cœurs, priorité haute : la copie monopolise la machine pour finir au plus vite.</td></tr>
+    <tr><td><b>Discret</b> (vert)</td><td>Priorité basse pour le processeur et pour les accès disque. Le poste reste fluide, la copie prend un peu plus de temps.</td></tr>
+    <tr><td><b>Équilibré</b> (orange)</td><td>Environ la moitié des cœurs du processeur, priorité normale. Réglage par défaut.</td></tr>
+    <tr><td><b>Maximal</b> (rouge)</td><td>Tous les cœurs, priorité haute : la copie monopolise la machine pour finir au plus vite.</td></tr>
   </table>
   <p>Le nombre de threads est calculé à partir du nombre de cœurs de la machine et du type de disque. Sur un disque dur à plateaux, Fidelis Copy limite volontairement à 1 ou 2 threads : au-delà, la tête de lecture ferait des allers-retours et la copie ralentirait. Le champ <span class="ui">Threads</span> permet de forcer une valeur (0 = automatique).</p>
   <h2>Options</h2>
@@ -520,12 +523,12 @@ fidelisc run "Sauvegarde Projets"</pre>
   <h1><span class="num">10</span>Déploiement en entreprise par stratégie de groupe</h1>
   <p class="lead">Cette partie s'adresse à l'administrateur du domaine Active Directory.</p>
   <h2>Installation silencieuse</h2>
-<pre>FidelisCopy-1.1.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS /TASKS="explorer,addpath" /LOG="C:\Windows\Temp\FidelisCopy-install.log"</pre>
+<pre>FidelisCopy-1.2.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS /TASKS="explorer,addpath" /LOG="C:\Windows\Temp\FidelisCopy-install.log"</pre>
   <p><code>/TASKS</code> choisit les options : <code>explorer</code> (intégration à l'Explorateur), <code>addpath</code> (fidelisc dans le PATH), <code>desktopicon</code> (icône sur le Bureau). Désinstallation silencieuse : <code>"C:\Program Files\Fidelis Copy\unins000.exe" /VERYSILENT</code>.</p>
   <h2>Déployer sur les postes</h2>
   <p>L'installeur produit par Inno Setup est un .exe et non un .msi : on le déploie par <b>script de démarrage ordinateur</b>, ce qui fonctionne avec toutes les versions de Windows Server.</p>
   <ol class="steps">
-    <li>Copiez <code>FidelisCopy-1.1.0-setup.exe</code> et <code>Installer-FidelisCopy.cmd</code> (dossier <i>Deploiement</i> de l'installation) dans un partage accessible en lecture aux <i>Ordinateurs du domaine</i>, par exemple <code>\\domaine\NETLOGON\FidelisCopy\</code>.</li>
+    <li>Copiez <code>FidelisCopy-1.2.0-setup.exe</code> et <code>Installer-FidelisCopy.cmd</code> (dossier <i>Deploiement</i> de l'installation) dans un partage accessible en lecture aux <i>Ordinateurs du domaine</i>, par exemple <code>\\domaine\NETLOGON\FidelisCopy\</code>.</li>
     <li>Dans la console Gestion des stratégies de groupe, créez une GPO liée à l'unité d'organisation des postes.</li>
     <li>Configuration ordinateur › Stratégies › Paramètres Windows › Scripts › <span class="ui">Démarrage</span> › Ajouter › <code>\\domaine\NETLOGON\FidelisCopy\Installer-FidelisCopy.cmd</code>.</li>
     <li>Au démarrage suivant, le script installe Fidelis Copy s'il est absent ou dans une autre version, puis ne fait plus rien. Journal : <code>C:\Windows\Temp\FidelisCopy-install.log</code>.</li>

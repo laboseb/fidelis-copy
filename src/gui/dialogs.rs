@@ -43,8 +43,11 @@ impl HasDisplayHandle for Parent {
     }
 }
 
-fn dialog(ui: &AppWindow, title: &str) -> AsyncFileDialog {
-    let d = AsyncFileDialog::new().set_title(title);
+fn dialog(ui: &AppWindow, title: &str, start: Option<&std::path::Path>) -> AsyncFileDialog {
+    let mut d = AsyncFileDialog::new().set_title(title);
+    if let Some(p) = start {
+        d = d.set_directory(p);
+    }
     let raw = ui.window().window_handle().window_handle().ok().map(|h| h.as_raw());
     match raw {
         Some(r @ RawWindowHandle::Win32(_)) => d.set_parent(&Parent(r)),
@@ -53,11 +56,11 @@ fn dialog(ui: &AppWindow, title: &str) -> AsyncFileDialog {
 }
 
 /// Une seule boîte à la fois ; `done` reçoit les chemins choisis (rien si annulé).
-fn run(ui: &AppWindow, title: &str, kind: Kind, done: impl FnOnce(&AppWindow, Vec<PathBuf>) + 'static) {
+fn run(ui: &AppWindow, title: &str, kind: Kind, start: Option<PathBuf>, done: impl FnOnce(&AppWindow, Vec<PathBuf>) + 'static) {
     if OPEN.with(|o| o.replace(true)) {
         return;
     }
-    let d = dialog(ui, title);
+    let d = dialog(ui, title, start.as_deref());
     let w = ui.as_weak();
     let fut = async move {
         let picked: Vec<PathBuf> = match kind {
@@ -85,13 +88,13 @@ enum Kind {
 }
 
 pub fn pick_files(ui: &AppWindow, title: &str, done: impl FnOnce(&AppWindow, Vec<PathBuf>) + 'static) {
-    run(ui, title, Kind::Files, done)
+    run(ui, title, Kind::Files, None, done)
 }
 pub fn pick_folders(ui: &AppWindow, title: &str, done: impl FnOnce(&AppWindow, Vec<PathBuf>) + 'static) {
-    run(ui, title, Kind::Folders, done)
+    run(ui, title, Kind::Folders, None, done)
 }
-pub fn pick_folder(ui: &AppWindow, title: &str, done: impl FnOnce(&AppWindow, PathBuf) + 'static) {
-    run(ui, title, Kind::Folder, move |ui, mut v| done(ui, v.remove(0)))
+pub fn pick_folder(ui: &AppWindow, title: &str, start: Option<PathBuf>, done: impl FnOnce(&AppWindow, PathBuf) + 'static) {
+    run(ui, title, Kind::Folder, start, move |ui, mut v| done(ui, v.remove(0)))
 }
 
 #[cfg(windows)]

@@ -1,5 +1,15 @@
 # Historique des versions
 
+## 1.2.0 (21/12/2026), ergonomie
+
+- Titres des cartes plus grands et en gras ; SOURCES et DESTINATION en turquoise.
+- Destination sur toute la largeur de la carte, boutons « Parcourir » et « Serveur… » en dessous.
+- « Parcourir » ouvre l'explorateur sur le dossier déjà saisi ; s'il est introuvable, une fenêtre le signale et propose le disque C:.
+- Sources : repère visuel dossier (turquoise, « avec tout son contenu ») ou fichier (orange, avec sa taille).
+- Utilisation du processeur : bouton vert pour Discret, orange pour Équilibré, rouge pour Maximal.
+- Messages d'erreur et demandes en bas à droite : rouges, précédés de ⚠ et clignotants.
+- Aide : logo Slint réduit et discret à droite de « À propos ».
+
 ## 1.1.0 (20/12/2026), destinations distantes
 
 - Nouveau : copie vers un serveur. SFTP (NAS Synology ou QNAP, serveur Linux), WebDAV sur HTTPS (Infomaniak kDrive, Nextcloud, Synology WebDAV Server), FTPS et FTP non chiffré (signalé en rouge).
