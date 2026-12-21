@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-pub const USAGE: &str = "Fidelis Copy 1.2.0 - copie de fichiers rapide et vérifiée
+pub const USAGE: &str = "Fidelis Copy 1.3.0 - copie de fichiers rapide et vérifiée
 
 UTILISATION
   fidelisc copy <source>... --to <destination> [options]
@@ -193,6 +193,10 @@ fn parse_copy(a: &[String]) -> Result<(engine::TaskSpec, bool), String> {
     Ok((t, save))
 }
 
+fn fidelis_mail_after_run(sum: &mut engine::RunSummary) -> Option<String> {
+    crate::mail::after_run(sum)
+}
+
 fn execute(mut t: engine::TaskSpec) -> i32 {
     let s = settings::load_settings();
     if let Err(e) = settings::Policy::load().apply_task(&mut t) {
@@ -222,7 +226,10 @@ fn execute(mut t: engine::TaskSpec) -> i32 {
     }
     eprintln!();
     match h.join() {
-        Ok(Ok(sum)) => {
+        Ok(Ok(mut sum)) => {
+            if let Some(st) = fidelis_mail_after_run(&mut sum) {
+                println!("{st}");
+            }
             println!(
                 "{} fichiers copiés et vérifiés · {} identiques · {} erreur(s) · {} en {} ({:.0} Mo/s)",
                 sum.files_ok,

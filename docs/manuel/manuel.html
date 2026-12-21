@@ -12,7 +12,7 @@
 @page {
   size: A4;
   margin: 20mm 18mm 20mm 18mm;
-  @bottom-left { content: "© S.BAILLEUL - ver 1.2.0 - Dec. 2026"; font-family: Inter; font-size: 8pt; color: #4C5875; }
+  @bottom-left { content: "© S.BAILLEUL - ver 1.3.0 - Dec. 2026"; font-family: Inter; font-size: 8pt; color: #4C5875; }
   @bottom-right { content: "Fidelis Copy · page " counter(page); font-family: Inter; font-size: 8pt; color: #4C5875; }
 }
 @page cover { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
@@ -92,7 +92,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <div class="desc">La copie de fichiers rapide, multi-thread et vérifiée octet par octet. Chaque fichier est relu sur la destination et son empreinte SHA est comparée à l'original, avec un journal complet et une archive scellée comme preuve.</div>
   </div>
   <div class="shot"><img src="img/m_done.png" alt="Fenêtre principale de Fidelis Copy après une copie fidèle"></div>
-  <div class="foot"><span>© S.BAILLEUL - ver 1.2.0 - Dec. 2026</span><span>Windows 10 · Windows 11 · Windows Server</span></div>
+  <div class="foot"><span>© S.BAILLEUL - ver 1.3.0 - Dec. 2026</span><span>Windows 10 · Windows 11 · Windows Server</span></div>
 </section>
 
 <!-- ───────── Sommaire ───────── -->
@@ -108,10 +108,11 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <div><span>6</span><span>Journal, rapport et archive scellée</span></div>
     <div><span>7</span><span>Tâches enregistrées et planification</span></div>
     <div><span>8</span><span>Copier vers un NAS, un cloud ou un serveur (SFTP, WebDAV, FTP)</span></div>
-    <div><span>9</span><span>Ligne de commande et serveurs</span></div>
-    <div><span>10</span><span>Déploiement en entreprise par stratégie de groupe (GPO)</span></div>
-    <div><span>11</span><span>Questions fréquentes et dépannage</span></div>
-    <div><span>12</span><span>Caractéristiques techniques</span></div>
+    <div><span>9</span><span>Recevoir le rapport par email, en toute sécurité</span></div>
+    <div><span>10</span><span>Ligne de commande et serveurs</span></div>
+    <div><span>11</span><span>Déploiement en entreprise par stratégie de groupe (GPO)</span></div>
+    <div><span>12</span><span>Questions fréquentes et dépannage</span></div>
+    <div><span>13</span><span>Caractéristiques techniques</span></div>
   </div>
   <div class="tip" style="margin-top:8mm"><b>Aide intégrée.</b> L'essentiel de ce manuel est aussi disponible dans le logiciel, page <span class="ui">Aide</span> de la barre latérale.</div>
 </section>
@@ -170,7 +171,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   <div class="kicker">Chapitre 2</div>
   <h1><span class="num">2</span>Installer Fidelis Copy</h1>
   <ol class="steps">
-    <li>Double-cliquez sur <b>FidelisCopy-1.2.0-setup.exe</b>.</li>
+    <li>Double-cliquez sur <b>FidelisCopy-1.3.0-setup.exe</b>.</li>
     <li>Choisissez <span class="ui">Installer pour tous les utilisateurs</span> (droits administrateur) ou <span class="ui">pour moi uniquement</span> (aucun droit particulier).</li>
     <li>Acceptez la licence (GNU GPL v3), puis gardez les options proposées :
       <br>• <b>Intégrer à l'Explorateur Windows</b> : ajoute « Coller avec Fidelis Copy » au clic droit et Fidelis Copy au menu <i>Envoyer vers</i>.
@@ -199,22 +200,23 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   <figure class="anno">
     <img src="img/m_ready.png" alt="Écran Nouvelle copie">
     <span class="dot" style="left:9%;top:12.7%">1</span>
-    <span class="dot" style="left:27%;top:16.8%">2</span>
-    <span class="dot" style="left:37%;top:20.7%">3</span>
-    <span class="dot" style="left:27%;top:37.8%">4</span>
-    <span class="dot" style="left:23%;top:56.2%">5</span>
-    <span class="dot" style="left:23%;top:65.1%">6</span>
-    <span class="dot" style="left:63%;top:65.1%">7</span>
-    <span class="dot" style="left:23%;top:77%">8</span>
-    <span class="dot" style="left:23%;top:90.3%">9</span>
+    <span class="dot" style="left:19.5%;top:10.2%">2</span>
+    <span class="dot" style="left:49.4%;top:15.6%">3</span>
+    <span class="dot" style="left:19.5%;top:40%">4</span>
+    <span class="dot" style="left:19.5%;top:58%">5</span>
+    <span class="dot" style="left:19.5%;top:66.7%">6</span>
+    <span class="dot" style="left:61.5%;top:66.7%">7</span>
+    <span class="dot" style="left:19.5%;top:78%">8</span>
+    <span class="dot" style="left:19.5%;top:91.2%">9</span>
     <span class="dot" style="left:68%;top:13.4%">10</span>
-    <span class="dot" style="left:83%;top:90.3%">11</span>
+    <span class="dot" style="left:83%;top:89.4%">11</span>
     <span class="dot" style="left:70%;top:5.3%">12</span>
+    <span class="dot" style="left:60.5%;top:83.2%">13</span>
   </figure>
   <div class="legend">
     <div><b>1 Barre latérale</b> : nouvelle copie, tâches enregistrées, historique, paramètres, aide.</div>
     <div><b>2 Nom de la tâche</b> : il apparaît dans le journal, le rapport et le nom de l'archive.</div>
-    <div><b>3 Ajouter des sources</b> : fichiers, dossiers, ou ce que vous avez copié avec <span class="kbd">Ctrl</span>+<span class="kbd">C</span> dans l'Explorateur. Chaque ligne porte un repère : <b>dossier turquoise</b> (« DOSSIER · avec tout son contenu ») ou <b>fichier orange</b> (« FICHIER » et sa taille).</div>
+    <div><b>3 Ajouter des sources</b> : <span class="ui">+ Fichiers</span>, <span class="ui">+ Dossier</span>, ou <span class="ui">Coller</span> ce que vous avez copié avec <span class="kbd">Ctrl</span>+<span class="kbd">C</span> dans l'Explorateur. Chaque ligne porte un repère : <b>dossier turquoise</b> (« DOSSIER · tout son contenu ») ou <b>fichier orange</b> (« FICHIER » et sa taille). Le champ <b>Rechercher</b> filtre la liste en tapant une partie d'un nom : pratique quand vous avez ajouté beaucoup de sources. La liste s'agrandit avec la fenêtre.</div>
     <div><b>4 Destination</b> : dossier local, clé USB, disque externe, partage réseau <code>\\serveur\partage</code>, ou serveur avec <span class="ui">Serveur…</span>. <span class="ui">Parcourir</span> ouvre l'explorateur directement sur le dossier déjà saisi. La pastille orange signale un chemin de plus de 260 caractères.</div>
     <div><b>5 Mode</b> : Tout copier, Différentielle, Synchroniser, Déplacer.</div>
     <div><b>6 Empreinte</b> : SHA-256, SHA-512 ou BLAKE3.</div>
@@ -224,6 +226,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <div><b>10 Progression</b> : pourcentage, débit, durée (temps écoulé et temps restant), fichiers, erreurs, courbe de débit, activité de chaque thread.</div>
     <div><b>11 Lancer</b> la copie (orange) ou la simulation (bleu clair), puis Pause ou Arrêt d'urgence pendant l'exécution. Juste en dessous, à droite, un message rouge clignotant signale ce qui manque (par exemple « Choisissez un dossier de destination »).</div>
     <div><b>12 Thème</b> clair ou sombre, nouvelle tâche, enregistrement de la tâche.</div>
+    <div><b>13 Email</b> : envoi du rapport par email à la fin de la copie (jamais, toujours, ou seulement en cas d'erreur). Voir le chapitre 9.</div>
   </div>
   <div class="tip"><b>Infobulles :</b> laissez la souris une demi-seconde sur un bouton, une option ou un mode : une bulle explique en une phrase à quoi il sert. Pratique pour découvrir le logiciel sans ouvrir l'aide.</div>
   <h2>Destination introuvable</h2>
@@ -488,9 +491,56 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
 </section>
 
 <!-- ───────── 9. CLI ───────── -->
+<!-- ───────── 9. Email ───────── -->
 <section class="chapter">
   <div class="kicker">Chapitre 9</div>
-  <h1><span class="num">9</span>Ligne de commande et serveurs</h1>
+  <h1><span class="num">9</span>Recevoir le rapport par email, en toute sécurité</h1>
+  <p class="lead">À la fin d'une tâche, lancée à la main ou par la planification Windows, Fidelis Copy peut envoyer le rapport par email : un résumé dans le message, et en pièces jointes le rapport HTML et le ZIP scellé. Vous savez ainsi, sans ouvrir le PC, si la sauvegarde de la nuit s'est bien passée.</p>
+
+  <h2>Étape 1 · Créer le compte d'envoi (une seule fois)</h2>
+  <ol class="steps">
+    <li>Ouvrez <span class="ui">Paramètres</span>, rubrique <b>Comptes d'envoi d'email</b>, puis cliquez sur <span class="ui">Ajouter un compte</span>.</li>
+    <li>Choisissez le <b>modèle</b> de votre messagerie : le serveur, le port et le chiffrement se remplissent tout seuls.</li>
+    <li>Saisissez l'<b>identifiant</b> (votre adresse email complète) et le <b>mot de passe</b>.</li>
+    <li>Indiquez une adresse à laquelle envoyer un essai, puis cliquez sur <span class="ui">Envoyer un email d'essai</span>. Quand le message vert apparaît, vérifiez votre boîte de réception, puis cliquez sur <span class="ui">Enregistrer</span>.</li>
+  </ol>
+  <figure class="f78"><img src="img/m_mail_account.png" alt="Nouveau compte d'envoi"><figcaption>Le modèle « Infomaniak » remplit le serveur <code>mail.infomaniak.com</code>, le port 465 et le chiffrement SSL/TLS. Le texte turquoise rappelle ce qu'il faut saisir pour ce fournisseur.</figcaption></figure>
+  <table>
+    <tr><th style="width:20%">Modèle</th><th style="width:33%">Serveur rempli</th><th>À savoir</th></tr>
+    <tr><td><b>Gmail</b></td><td>smtp.gmail.com · 465 · SSL/TLS</td><td>Google exige un <b>mot de passe d'application</b> : Compte Google › Sécurité › Validation en deux étapes › Mots de passe des applications. Votre mot de passe habituel est refusé.</td></tr>
+    <tr><td><b>Infomaniak</b></td><td>mail.infomaniak.com · 465 · SSL/TLS</td><td>Adresse complète et son mot de passe (ou un mot de passe d'application si la double authentification est active).</td></tr>
+    <tr><td><b>Orange</b></td><td>smtp.orange.fr · 465 · SSL/TLS</td><td>Adresse @orange.fr ou @wanadoo.fr et mot de passe de la messagerie.</td></tr>
+    <tr><td><b>Nordnet</b></td><td>smtp-auth.nordnet.fr · 465 · SSL/TLS</td><td>Adresse complète avec @nordnet.fr et mot de passe de la messagerie.</td></tr>
+    <tr><td><b>Microsoft 365</b></td><td>smtp.office365.com · 587 · STARTTLS</td><td>Microsoft désactive par défaut, fin 2026, l'envoi par simple mot de passe (SMTP AUTH). L'administrateur peut le réactiver pour ce compte, ou fournir un relais SMTP.</td></tr>
+    <tr><td><b>Exchange / relais</b></td><td>fourni par le service informatique</td><td>Serveur Exchange de l'entreprise ou relais SMTP interne, souvent sans mot de passe (laissez l'identifiant vide).</td></tr>
+  </table>
+  <div class="note"><b>Mot de passe.</b> Comme pour les connexions aux serveurs, il est rangé dans le Gestionnaire d'identification de Windows (entrée « Fidelis Copy/email/<i>nom du compte</i> »), jamais dans les fichiers, journaux ou rapports. Si un fournisseur change ses réglages, choisissez <b>Autre</b> et saisissez le serveur indiqué par lui.</div>
+
+  <h2>Étape 2 · Activer l'envoi dans la tâche</h2>
+  <ol class="steps">
+    <li>Dans <span class="ui">Nouvelle copie</span>, cliquez sur le bouton <span class="ui">✉ Email</span> (repère 13 de l'écran principal).</li>
+    <li>Choisissez <b>quand</b> envoyer : <i>Jamais</i>, <i>Toujours</i>, ou <i>Seulement en cas d'erreur</i> (conseillé pour une sauvegarde quotidienne : un email ne part que s'il y a un problème).</li>
+    <li>Saisissez les <b>destinataires</b>, séparés par un point-virgule, et choisissez les <b>pièces jointes</b> : rapport HTML, ZIP scellé, ou les deux.</li>
+    <li>Cliquez sur <span class="ui">Valider</span>, puis sur <span class="ui">Enregistrer la tâche</span> : l'envoi s'appliquera aussi quand la tâche sera lancée par la planification.</li>
+  </ol>
+  <p>L'objet de l'email dit tout de suite le résultat : « [Fidelis Copy] ✓ Copie fidèle · Sauvegarde Atelier Martin · 21/12/2026 22:00 », ou « ⚠ 3 erreurs ». Le message reprend les fichiers, le volume, la durée, le débit et le sceau du journal. Au-delà de 20 Mo de pièces jointes (limite courante des messageries), le ZIP scellé n'est pas joint et l'email le signale ; il reste dans le dossier des archives. Une <b>simulation n'envoie jamais d'email</b>. Un envoi qui échoue n'annule pas la copie : la raison est affichée à la fin de la copie et notée dans le fichier <code>envoi-email.txt</code> du dossier de l'exécution.</p>
+
+  <h2>Sécurité : les données ne sortent pas de l'entreprise sans autorisation</h2>
+  <p>Un rapport contient la liste complète des fichiers copiés, et le ZIP scellé leurs chemins et empreintes : ce sont des informations de l'entreprise. Fidelis Copy permet donc de limiter les envois aux <b>domaines autorisés</b>, par exemple <code>atelier-martin.fr</code> (les sous-domaines comme <code>compta.atelier-martin.fr</code> sont compris). Laisser la liste vide revient à ne rien restreindre.</p>
+  <ul>
+    <li>Vers un domaine autorisé, le rapport part sans rien demander.</li>
+    <li>Vers <b>toute autre adresse</b>, l'envoi est bloqué tant qu'il n'a pas été autorisé dans la tâche avec le <b>mot de passe interne</b>. La fenêtre de la tâche affiche l'adresse concernée en rouge et demande ce mot de passe (saisie masquée).</li>
+    <li>Si quelqu'un change ensuite les destinataires (même en modifiant les fichiers de Fidelis Copy), l'autorisation ne vaut plus : l'envoi est refusé et le motif est indiqué.</li>
+    <li>Modifier la liste des domaines ou le mot de passe interne demande aussi ce mot de passe (bouton <span class="ui">Déverrouiller</span> dans Paramètres › Sécurité des envois par email).</li>
+  </ul>
+  <figure class="f78"><img src="img/m_mail_task.png" alt="Destinataire hors domaine"><figcaption>Le domaine autorisé est <code>atelier-martin.fr</code>. L'adresse du cabinet comptable est hors domaine : l'envoi ne sera permis qu'avec le mot de passe interne.</figcaption></figure>
+  <figure class="f78"><img src="img/m_mail_security.png" alt="Paramètres : comptes d'envoi et sécurité"><figcaption>Paramètres : le compte d'envoi, et la sécurité des envois verrouillée. Le bandeau orange rappelle que le mot de passe interne est encore celui livré par défaut.</figcaption></figure>
+  <div class="note"><b>Mot de passe interne livré par défaut : <code>#fgjh#</code></b>. Changez-le dès l'installation (Paramètres › Sécurité des envois › Déverrouiller, puis Nouveau mot de passe interne et Changer). Fidelis Copy ne conserve que son empreinte SHA-256, jamais le mot de passe lui-même. Le code source de Fidelis Copy étant public, ce mot de passe par défaut n'est pas un secret : seul un mot de passe que vous avez choisi protège réellement les envois. En entreprise, l'administrateur peut aussi imposer les domaines autorisés et le mot de passe interne par stratégie de groupe (chapitre 11).</div>
+</section>
+
+<section class="chapter">
+  <div class="kicker">Chapitre 10</div>
+  <h1><span class="num">10</span>Ligne de commande et serveurs</h1>
   <p><code>fidelisc.exe</code> offre le même moteur sans interface, pour Windows Server, les scripts et les outils de supervision.</p>
 <pre>fidelisc copy &lt;source&gt;... --to &lt;destination&gt; [options]
 fidelisc run "Nom de tâche enregistrée" [--dry-run]
@@ -517,18 +567,18 @@ fidelisc run "Sauvegarde Projets"</pre>
   </table>
 </section>
 
-<!-- ───────── 10. GPO ───────── -->
+<!-- ───────── 11. GPO ───────── -->
 <section class="chapter">
-  <div class="kicker">Chapitre 10</div>
-  <h1><span class="num">10</span>Déploiement en entreprise par stratégie de groupe</h1>
+  <div class="kicker">Chapitre 11</div>
+  <h1><span class="num">11</span>Déploiement en entreprise par stratégie de groupe</h1>
   <p class="lead">Cette partie s'adresse à l'administrateur du domaine Active Directory.</p>
   <h2>Installation silencieuse</h2>
-<pre>FidelisCopy-1.2.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS /TASKS="explorer,addpath" /LOG="C:\Windows\Temp\FidelisCopy-install.log"</pre>
+<pre>FidelisCopy-1.3.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS /TASKS="explorer,addpath" /LOG="C:\Windows\Temp\FidelisCopy-install.log"</pre>
   <p><code>/TASKS</code> choisit les options : <code>explorer</code> (intégration à l'Explorateur), <code>addpath</code> (fidelisc dans le PATH), <code>desktopicon</code> (icône sur le Bureau). Désinstallation silencieuse : <code>"C:\Program Files\Fidelis Copy\unins000.exe" /VERYSILENT</code>.</p>
   <h2>Déployer sur les postes</h2>
   <p>L'installeur produit par Inno Setup est un .exe et non un .msi : on le déploie par <b>script de démarrage ordinateur</b>, ce qui fonctionne avec toutes les versions de Windows Server.</p>
   <ol class="steps">
-    <li>Copiez <code>FidelisCopy-1.2.0-setup.exe</code> et <code>Installer-FidelisCopy.cmd</code> (dossier <i>Deploiement</i> de l'installation) dans un partage accessible en lecture aux <i>Ordinateurs du domaine</i>, par exemple <code>\\domaine\NETLOGON\FidelisCopy\</code>.</li>
+    <li>Copiez <code>FidelisCopy-1.3.0-setup.exe</code> et <code>Installer-FidelisCopy.cmd</code> (dossier <i>Deploiement</i> de l'installation) dans un partage accessible en lecture aux <i>Ordinateurs du domaine</i>, par exemple <code>\\domaine\NETLOGON\FidelisCopy\</code>.</li>
     <li>Dans la console Gestion des stratégies de groupe, créez une GPO liée à l'unité d'organisation des postes.</li>
     <li>Configuration ordinateur › Stratégies › Paramètres Windows › Scripts › <span class="ui">Démarrage</span> › Ajouter › <code>\\domaine\NETLOGON\FidelisCopy\Installer-FidelisCopy.cmd</code>.</li>
     <li>Au démarrage suivant, le script installe Fidelis Copy s'il est absent ou dans une autre version, puis ne fait plus rien. Journal : <code>C:\Windows\Temp\FidelisCopy-install.log</code>.</li>
@@ -552,13 +602,25 @@ fidelisc run "Sauvegarde Projets"</pre>
     <tr><td>Désactiver le mode Déplacer</td><td>Empêche la suppression des originaux.</td></tr>
     <tr><td>Imposer le thème de l'interface</td><td>Sombre ou clair (configuration utilisateur).</td></tr>
   </table>
+  <p>Sous-dossier <span class="ui">Fidelis Copy › Envoi du rapport par email</span> (version 1.3) :</p>
+  <table>
+    <tr><th style="width:36%">Stratégie</th><th>Effet</th></tr>
+    <tr><td>Imposer le serveur d'envoi (SMTP)</td><td>Remplace les comptes des utilisateurs par le serveur de l'entreprise : adresse, port, chiffrement, identifiant et adresse d'expédition facultatifs. Sans identifiant, relais sans mot de passe ; sinon chaque utilisateur saisit le mot de passe une fois.</td></tr>
+    <tr><td>Imposer les destinataires des rapports</td><td>Par exemple <code>audit@entreprise.fr</code> : remplace les destinataires choisis dans les tâches.</td></tr>
+    <tr><td>Imposer le moment de l'envoi</td><td>Seulement en cas d'erreur, toujours ou jamais, pour toutes les tâches.</td></tr>
+    <tr><td>Domaines autorisés pour les envois</td><td>Par exemple <code>entreprise.fr; filiale.fr</code>. L'utilisateur ne peut plus modifier la liste.</td></tr>
+    <tr><td>Mot de passe interne (empreinte SHA-256)</td><td>Remplace le mot de passe interne livré par défaut. Saisissez son empreinte SHA-256 (64 caractères hexadécimaux), jamais le mot de passe lui-même.</td></tr>
+  </table>
+  <p>Calculer l'empreinte du mot de passe interne en PowerShell :</p>
+<pre>$s = [Text.Encoding]::UTF8.GetBytes('VotreMotDePasse')
+-join ([Security.Cryptography.SHA256]::Create().ComputeHash($s) | % { $_.ToString('x2') })</pre>
   <p>Les valeurs sont écrites sous <code>HKLM</code> (ou <code>HKCU</code>) <code>\Software\Policies\FidelisCopy</code>, la valeur ordinateur l'emportant. Dans le logiciel, les réglages imposés sont grisés et un bandeau orange indique « Réglages imposés par votre administrateur ». Ils s'appliquent aussi à <code>fidelisc.exe</code> et aux tâches planifiées.</p>
 </section>
 
 <!-- ───────── 11. FAQ ───────── -->
 <section class="chapter">
-  <div class="kicker">Chapitre 11</div>
-  <h1><span class="num">11</span>Questions fréquentes et dépannage</h1>
+  <div class="kicker">Chapitre 12</div>
+  <h1><span class="num">12</span>Questions fréquentes et dépannage</h1>
   <h3>Un fichier est « utilisé par un autre processus ».</h3>
   <p>Fidelis Copy réessaie 3 fois avec un délai croissant. S'il reste verrouillé, il est signalé en erreur et la copie continue. Fermez le programme qui l'utilise (Outlook pour un .pst, par exemple) et relancez la tâche en mode Différentielle : seuls les fichiers manquants seront copiés.</p>
   <h3>La copie a été interrompue (coupure, réseau, arrêt du PC).</h3>
@@ -579,14 +641,18 @@ fidelisc run "Sauvegarde Projets"</pre>
   <p>Le compte n'a pas le droit d'écrire dans ce dossier. Sur un Synology, donnez-lui l'accès en lecture/écriture au dossier partagé (DSM › Panneau de configuration › Dossier partagé › Modifier › Permissions), ou choisissez un dossier de votre espace.</p>
   <h3>Serveur : la copie est plus lente qu'en local.</h3>
   <p>C'est le réseau qui fixe la vitesse : environ 110 Mo/s au mieux sur un réseau à 1 Gbit/s, beaucoup moins vers un cloud par Internet. En WebDAV et FTP, la vérification retélécharge chaque fichier, ce qui double le temps total : c'est le prix d'une vraie preuve.</p>
+  <h3>Email : « Identifiant ou mot de passe refusé ».</h3>
+  <p>Gmail exige un mot de passe d'application, pas le mot de passe habituel. Microsoft 365 : l'envoi par mot de passe est sans doute désactivé par l'administrateur. Pour les autres, vérifiez l'adresse complète et le mot de passe avec <span class="ui">Envoyer un email d'essai</span>.</p>
+  <h3>Email : « Envoi bloqué, hors des domaines autorisés ».</h3>
+  <p>Un destinataire n'appartient pas aux domaines autorisés, ou les destinataires ont changé depuis l'autorisation. Rouvrez <span class="ui">✉ Email</span> dans la tâche, saisissez le mot de passe interne, validez et enregistrez la tâche.</p>
   <h3>Où sont mes journaux ?</h3>
   <p>Dans <code>%LOCALAPPDATA%\FidelisCopy\runs</code>, un dossier par exécution, et dans les archives .zip. Le chemin du journal s'affiche en bas de l'écran après chaque copie.</p>
 </section>
 
 <!-- ───────── 12. Technique ───────── -->
 <section class="chapter">
-  <div class="kicker">Chapitre 12</div>
-  <h1><span class="num">12</span>Caractéristiques techniques</h1>
+  <div class="kicker">Chapitre 13</div>
+  <h1><span class="num">13</span>Caractéristiques techniques</h1>
   <table>
     <tr><td style="width:38%"><b>Systèmes</b></td><td>Windows 10, Windows 11, Windows Server 2016 et suivants, 64 bits (x64).</td></tr>
     <tr><td><b>Destinations distantes</b></td><td>SFTP (SSH, libssh2), WebDAV sur HTTPS, FTPS (TLS explicite), FTP. TLS par rustls, autorités de Windows et de Mozilla, ou empreinte SHA-256 épinglée. Mots de passe dans le Gestionnaire d'identification de Windows.</td></tr>

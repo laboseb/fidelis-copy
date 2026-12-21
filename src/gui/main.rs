@@ -4,6 +4,7 @@
 mod conns;
 mod dialogs;
 mod help;
+mod mail_ui;
 
 use fidelis_copy::engine::{self, report, CpuLevel, HashAlgo, Mode, Progress, RunSummary, TaskSpec};
 use fidelis_copy::settings::{self, Policy, Settings};
@@ -41,6 +42,10 @@ struct App {
     /// Pause en cours avant l'arrêt d'urgence (pour la rétablir si l'utilisateur reprend).
     was_paused: bool,
     cpu_key: String,
+    /// Réglage email de la tâche en cours (avec l'autorisation hors domaine éventuelle).
+    mail: fidelis_copy::mail::MailOptions,
+    /// Mot de passe interne saisi pendant cette session (déverrouillage), jamais enregistré.
+    internal_pw: String,
 }
 
 fn idx<T: PartialEq + Copy>(arr: &[T], v: T) -> i32 {
@@ -90,6 +95,8 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
         toast_until: None,
         was_paused: false,
         cpu_key: String::new(),
+        mail: Default::default(),
+        internal_pw: String::new(),
     }));
 
     ui.set_version(env!("CARGO_PKG_VERSION").into());
@@ -103,6 +110,7 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
     apply_settings_ui(&ui, &settings);
     refresh_tasks(&ui);
     conns::install(&ui, &app);
+    mail_ui::install(&ui, &app);
 
     // Arguments venant de l'Explorateur : « paste <dossier> », « sendto <fichiers…> », « open <chemin> ».
     let mut autostart = false;
@@ -165,6 +173,10 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
     }
     {
         let (w, a) = (ui.as_weak(), app.clone());
+        {
+            let (w, a) = (w.clone(), a.clone());
+            ui.on_src_filter_changed(move || refresh_sources(&w.unwrap(), &a));
+        }
         ui.on_remove_source(move |i| {
             let ui = w.unwrap();
             let mut app = a.borrow_mut();
@@ -303,6 +315,7 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
         ui.on_new_task(move || {
             let ui = w.unwrap();
             a.borrow_mut().sources.clear();
+            ui.set_src_filter("".into());
             ui.set_task_name("".into());
             ui.set_dest("".into());
             ui.set_has_result(false);
@@ -310,6 +323,7 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
             apply_settings_ui(&ui, &s);
             reset_progress(&ui);
             refresh_sources(&ui, &a);
+            mail_ui::show_task(&ui, &a, &Default::default());
         });
     }
     {
@@ -736,14 +750,27 @@ fn refresh_cpu_threads(ui: &AppWindow, app: &Rc<RefCell<App>>) {
 fn source_row(p: &PathBuf) -> SourceRow {
     let path = shown(&engine::fsutil::display(p));
     match std::fs::metadata(engine::fsutil::long_path(p)) {
-        Ok(m) if m.is_dir() => SourceRow { path: path.into(), dir: true, detail: "DOSSIER · avec tout son contenu".into() },
-        Ok(m) => SourceRow { path: path.into(), dir: false, detail: format!("FICHIER · {}", report::human_bytes(m.len())).into() },
-        Err(_) => SourceRow { path: path.into(), dir: false, detail: "INTROUVABLE".into() },
+        Ok(m) if m.is_dir() => SourceRow { path: path.into(), dir: true, detail: "DOSSIER · tout son contenu".into(), idx: 0 },
+        Ok(m) => SourceRow { path: path.into(), dir: false, detail: format!("FICHIER · {}", report::human_bytes(m.len())).into(), idx: 0 },
+        Err(_) => SourceRow { path: path.into(), dir: false, detail: "INTROUVABLE".into(), idx: 0 },
     }
 }
 
+/// Liste des sources, filtrée par la recherche rapide (nom de fichier ou de dossier, sans casse).
 fn refresh_sources(ui: &AppWindow, app: &Rc<RefCell<App>>) {
-    let v: Vec<SourceRow> = app.borrow().sources.iter().map(source_row).collect();
+    let filter = ui.get_src_filter().trim().to_lowercase();
+    let all = app.borrow().sources.clone();
+    let v: Vec<SourceRow> = all
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| filter.is_empty() || engine::fsutil::display(p).to_lowercase().contains(&filter))
+        .map(|(i, p)| {
+            let mut r = source_row(p);
+            r.idx = i as i32;
+            r
+        })
+        .collect();
+    ui.set_sources_total(all.len() as i32);
     ui.set_sources(ModelRc::new(VecModel::from(v)));
 }
 
@@ -936,6 +963,15 @@ fn apply_policy_ui(ui: &AppWindow, p: &Policy) {
         if p.disable_move {
             parts.push("mode Déplacer désactivé".into());
         }
+        if p.mail_host.is_some() {
+            parts.push("serveur d'envoi d'email imposé".into());
+        }
+        if p.mail_recipients.is_some() || p.mail_when.is_some() {
+            parts.push("envoi des rapports par email imposé".into());
+        }
+        if p.mail_domains.is_some() || p.mail_internal_sha256.is_some() {
+            parts.push("sécurité des envois par email imposée".into());
+        }
         ui.set_policy_note(format!("Réglages imposés par votre administrateur : {}.", parts.join(", ")).into());
     }
 }
@@ -956,6 +992,7 @@ fn load_task_ui(ui: &AppWindow, app: &Rc<RefCell<App>>, t: &TaskSpec) {
     ui.set_limit_text(t.bandwidth_mbs.to_string().into());
     app.borrow_mut().sources = t.sources.clone();
     refresh_sources(ui, app);
+    mail_ui::show_task(ui, app, &t.mail);
 }
 
 fn task_from_ui(ui: &AppWindow, app: &Rc<RefCell<App>>) -> TaskSpec {
@@ -986,6 +1023,10 @@ fn task_from_ui(ui: &AppWindow, app: &Rc<RefCell<App>>) -> TaskSpec {
         archive: ui.get_archive(),
         cpu: CPUS[ui.get_cpu().clamp(0, 2) as usize],
         max_threads: 0,
+        mail: {
+            drop(a);
+            mail_ui::current(ui, app)
+        },
     }
 }
 
@@ -1058,7 +1099,12 @@ fn start_copy(ui: &AppWindow, app: &Rc<RefCell<App>>, force_dry: Option<bool>) {
     ui.set_run_sim(t.dry_run);
     ui.set_run_verify(t.verify && !t.dry_run);
     std::thread::spawn(move || {
-        let r = engine::run_task(&t, p2, &settings::data_dir(), &archive_dir).map_err(|e| e.to_string());
+        let r = engine::run_task(&t, p2, &settings::data_dir(), &archive_dir)
+            .map(|mut sum| {
+                fidelis_copy::mail::after_run(&mut sum);
+                sum
+            })
+            .map_err(|e| e.to_string());
         *slot.lock().unwrap() = Some(r);
     });
     {
@@ -1274,6 +1320,9 @@ fn tick(ui: &AppWindow, app: &Rc<RefCell<App>>) {
                 }
                 if let Some(z) = &s.archive {
                     text.push_str(&format!("\nArchive : {}", shown(&z.display().to_string())));
+                }
+                if !s.mail_status.is_empty() {
+                    text.push_str(&format!("\n{}", s.mail_status));
                 }
                 ui.set_result_text(text.into());
                 ui.set_phase(if s.cancelled { "Arrêté".into() } else if s.success() { "Terminé".into() } else { "Terminé avec erreurs".into() });

@@ -568,6 +568,7 @@ pub fn run_remote_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path
         run_dir: run_dir.clone(),
         archive: None,
         log_seal: String::new(),
+        mail_status: String::new(),
     };
     report::finalize(&mut summary, &records, &log, archive_dir)?;
     progress.finished.store(true, Ordering::Relaxed);

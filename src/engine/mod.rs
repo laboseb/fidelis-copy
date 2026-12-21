@@ -112,6 +112,9 @@ pub struct TaskSpec {
     /// `dest` est alors le dossier sur le serveur, ex. /Sauvegardes/Projets.
     #[serde(default)]
     pub remote: String,
+    /// Envoi du rapport par email à la fin de l'exécution (version 1.3).
+    #[serde(default)]
+    pub mail: crate::mail::MailOptions,
 }
 
 impl TaskSpec {
@@ -147,6 +150,7 @@ impl Default for TaskSpec {
             cpu: CpuLevel::Equilibre,
             max_threads: 0,
             remote: String::new(),
+            mail: Default::default(),
         }
     }
 }
@@ -282,6 +286,9 @@ pub struct RunSummary {
     pub run_dir: PathBuf,
     pub archive: Option<PathBuf>,
     pub log_seal: String,
+    /// Résultat de l'envoi du rapport par email (vide = aucun envoi demandé).
+    #[serde(default)]
+    pub mail_status: String,
 }
 
 impl RunSummary {

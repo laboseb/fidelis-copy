@@ -12,6 +12,7 @@ Fidelis Copy utilise les composants suivants :
 - dirs - MIT / Apache-2.0
 - anyhow - MIT / Apache-2.0
 - ssh2, libssh2-sys (liaison Rust) - MIT / Apache-2.0 ; libssh2 - licence BSD 3 clauses - https://libssh2.org
+- lettre, email-encoding (envoi SMTP) - MIT / Apache-2.0 - https://lettre.rs
 - zlib (via libz-sys) - licence zlib
 - suppaftp (FTP / FTPS) - MIT / Apache-2.0
 - rustls, rustls-native-certs (TLS) - Apache-2.0 / ISC / MIT

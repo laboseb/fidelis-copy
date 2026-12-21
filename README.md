@@ -14,7 +14,7 @@ Chaque fichier copié est relu sur la destination (sans le cache Windows) et son
 **SHA-256, SHA-512 ou BLAKE3** est comparée à celle de l'original. Journal complet, rapports
 HTML/CSV, manifeste standard et archive `.zip` scellée.
 
-© S.BAILLEUL - ver 1.2.0 - Dec. 2026
+© S.BAILLEUL - ver 1.3.0 - Dec. 2026
 
 | Copie terminée et prouvée fidèle | Thème clair |
 |---|---|
@@ -39,6 +39,8 @@ HTML/CSV, manifeste standard et archive `.zip` scellée.
 - Historique, revérification ultérieure, archive scellée (`SCEAU.txt`)
 - Interface bleu nuit / orange foncé, thème clair, aide intégrée
 - **Destinations distantes** (1.1) : NAS Synology/QNAP en SFTP, Infomaniak kDrive et Nextcloud en WebDAV (HTTPS), FTPS, FTP (avec avertissement). Vérification par empreinte calculée par le serveur (SFTP) ou fichier retéléchargé, envoi sous nom provisoire puis renommage, Synchroniser avec suppression distante, arrêt d'urgence avec effacement. Mots de passe dans le Gestionnaire d'identification Windows ; clé SSH et certificat auto-signé mémorisés à la première connexion
+- **Rapport par email** (1.3) : envoi du rapport HTML et de l'archive scellée après chaque exécution (toujours ou seulement en cas d'erreur), comptes Gmail, Infomaniak, Orange, Nordnet, Microsoft 365, Exchange / relais SMTP ; envoi limité aux domaines de l'entreprise, tout destinataire extérieur exige le mot de passe interne
+- Recherche rapide dans la liste des sources
 - Intégration Explorateur : « Coller avec Fidelis Copy », « Envoyer vers »
 - Ligne de commande `fidelisc.exe` (codes de retour pour scripts et supervision)
 - Stratégies de groupe : modèles ADMX/ADML, installation silencieuse
@@ -51,6 +53,7 @@ HTML/CSV, manifeste standard et archive `.zip` scellée.
 | `src/gui/` | Application graphique (Slint) |
 | `src/cli.rs`, `src/bin/` | Ligne de commande `fidelisc` |
 | `src/remote/` | Destinations distantes : SFTP, WebDAV, FTP/FTPS, coffre des mots de passe, TLS |
+| `src/mail.rs` | Envoi des rapports par email (SMTP, sécurité des destinataires) |
 | `src/settings.rs` | Paramètres, tâches, historique, stratégies de groupe |
 | `ui/` | Interface Slint et polices |
 | `installer/` | Script Inno Setup 7.1 |
@@ -63,7 +66,7 @@ HTML/CSV, manifeste standard et archive `.zip` scellée.
 
 - `Tout-Compiler.cmd` : enchaîne les trois étapes ci-dessous et ouvre `dist\`.
 - `1-Compiler-EXE.cmd` : tests puis `fidelis.exe` et `fidelisc.exe` dans `dist\` (Rust requis : https://rustup.rs).
-- `2-Compiler-Setup.cmd` : `dist\FidelisCopy-1.2.0-setup.exe` avec Inno Setup 7.1 (ISCC.exe trouvé automatiquement).
+- `2-Compiler-Setup.cmd` : `dist\FidelisCopy-1.3.0-setup.exe` avec Inno Setup 7.1 (ISCC.exe trouvé automatiquement).
 - `3-Generer-Manuel-PDF.cmd` : régénère le manuel PDF avec Microsoft Edge.
 
 ## Compiler (détail)

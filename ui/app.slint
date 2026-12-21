@@ -37,7 +37,7 @@ export struct TaskRow { name: string, detail: string, sched-state: int, sched-te
 export struct HistRow { name: string, date: string, files: string, volume: string, duration: string, algo: string, result: string, ok: bool }
 export struct LogLine { text: string, kind: int }
 export struct HelpSection { title: string, body: string }
-export struct SourceRow { path: string, dir: bool, detail: string }
+export struct SourceRow { path: string, dir: bool, detail: string, idx: int }
 export struct ConnRow { name: string, detail: string, warn: bool }
 
 component Icon inherits Path {
@@ -385,6 +385,9 @@ export component AppWindow inherits Window {
     callback add-folder();
     callback paste-clipboard();
     callback remove-source(int);
+    in property <int> sources-total;
+    in-out property <string> src-filter;
+    callback src-filter-changed();
     callback browse-dest();
     // Connexions distantes (SFTP, WebDAV, FTPS, FTP)
     in property <[ConnRow]> conns;
@@ -427,6 +430,67 @@ export component AppWindow inherits Window {
     callback pick-mkdir();
     callback pick-ok();
     callback go-connections();
+    // Envoi du rapport par email : réglage de la tâche
+    in-out property <int> mail-when;
+    in-out property <string> mail-summary: "Aucun email.";
+    in-out property <bool> mail-open;
+    in property <[string]> mail-accounts;
+    in-out property <int> mail-account;
+    in-out property <string> mail-to;
+    in-out property <bool> mail-html: true;
+    in-out property <bool> mail-zip: true;
+    in-out property <string> mail-outside;
+    in-out property <bool> mail-outside-ok;
+    in-out property <string> mail-pw;
+    in-out property <string> mail-err;
+    in property <bool> lock-mail-when;
+    in property <bool> lock-mail-to;
+    callback mail-edit();
+    callback mail-to-edited();
+    callback mail-ok();
+    callback mail-when-changed();
+    // Comptes d'envoi (Paramètres)
+    in property <[ConnRow]> maccts;
+    in property <bool> mail-policy-account;
+    in-out property <bool> me-open;
+    in-out property <string> me-original;
+    in-out property <string> me-name;
+    in-out property <int> me-preset;
+    in-out property <string> me-host;
+    in-out property <string> me-port;
+    in-out property <int> me-sec;
+    in-out property <string> me-user;
+    in-out property <string> me-pass;
+    in-out property <bool> me-has-pass;
+    in-out property <string> me-from;
+    in-out property <bool> me-insecure;
+    in-out property <string> me-test-to;
+    in-out property <string> me-hint;
+    in-out property <string> me-status;
+    in-out property <int> me-status-kind;
+    in-out property <bool> me-busy;
+    in-out property <bool> me-locked;
+    callback macct-new();
+    callback macct-edit(string);
+    callback macct-delete(string);
+    callback macct-preset(int);
+    callback macct-test();
+    callback macct-save();
+    // Sécurité des envois
+    in-out property <string> sec-domains;
+    in property <bool> sec-policy-domains;
+    in property <bool> sec-policy-pw;
+    in-out property <bool> sec-unlocked;
+    in property <bool> sec-default;
+    in-out property <string> sec-pw;
+    in-out property <string> sec-new1;
+    in-out property <string> sec-new2;
+    in-out property <string> sec-msg;
+    in-out property <int> sec-msg-kind;
+    callback sec-unlock();
+    callback sec-lock();
+    callback sec-save-domains();
+    callback sec-change-pw();
     callback start();
     callback pause-resume();
     callback cancel();
@@ -565,30 +629,43 @@ export component AppWindow inherits Window {
                         horizontal-stretch: 55;
                         spacing: 14px;
                         Card {
+                            vertical-stretch: 1;
                             VerticalLayout {
                                 padding: 18px;
                                 spacing: 10px;
-                                Field {
-                                    label: "NOM DE LA TÂCHE";
-                                    LineEdit { text <=> root.task-name; placeholder-text: "Ex. : Sauvegarde Projets – Décembre"; enabled: !root.running; }
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    Lbl { text: "NOM DE LA TÂCHE"; vertical-alignment: center; }
+                                    LineEdit { horizontal-stretch: 1; text <=> root.task-name; placeholder-text: "Ex. : Sauvegarde Projets – Décembre"; enabled: !root.running; }
                                 }
                                 HorizontalLayout {
                                     Lbl { text: "SOURCES"; color: Theme.tq; vertical-alignment: center; }
-                                    Rectangle { horizontal-stretch: 1; }
+                                    if root.sources-total > 0: Text { text: root.src-filter == "" ? "  (" + root.sources-total + ")" : "  (" + root.sources.length + " sur " + root.sources-total + ")"; color: Theme.mu; font-size: 12px; vertical-alignment: center; }
+                                    Rectangle { width: 10px; }
+                                    LineEdit {
+                                        horizontal-stretch: 1;
+                                        min-width: 120px;
+                                        height: 30px;
+                                        font-size: 12px;
+                                        placeholder-text: "Rechercher un fichier ou un dossier…";
+                                        text <=> root.src-filter;
+                                        edited => { root.src-filter-changed(); }
+                                    }
+                                    Rectangle { width: 14px; }
                                     HorizontalLayout {
                                         spacing: 16px;
                                         LinkBtn { tip: "Choisir un ou plusieurs fichiers à copier."; text: "+ Fichiers"; clicked => { root.add-files(); } }
                                         LinkBtn { tip: "Choisir un dossier entier à copier, avec tout son contenu."; text: "+ Dossier"; clicked => { root.add-folder(); } }
-                                        LinkBtn { tip: "Reprendre les fichiers que vous avez copiés (Ctrl+C) dans l'Explorateur Windows."; text: "Coller (Ctrl+C Explorateur)"; clicked => { root.paste-clipboard(); } }
+                                        LinkBtn { tip: "Coller les fichiers et dossiers copiés (Ctrl+C) dans l'Explorateur Windows."; text: "Coller"; clicked => { root.paste-clipboard(); } }
                                     }
                                 }
                                 Rectangle {
-                                    min-height: 84px;
-                                    max-height: 124px;
+                                    min-height: 112px;
+                                    vertical-stretch: 1;
                                     background: Theme.pn2;
                                     border-radius: 10px;
                                     if root.sources.length == 0: Text {
-                                        text: "Ajoutez des fichiers ou des dossiers à copier";
+                                        text: root.sources-total == 0 ? "Ajoutez des fichiers ou des dossiers à copier" : "Aucune source ne contient « " + root.src-filter + " »";
                                         color: Theme.mu;
                                         font-size: 13px;
                                     }
@@ -596,13 +673,13 @@ export component AppWindow inherits Window {
                                         for s[i] in root.sources: HorizontalLayout {
                                             padding-left: 10px;
                                             padding-right: 8px;
-                                            height: 41px;
+                                            height: 34px;
                                             spacing: 10px;
                                             // Repère visuel : dossier (turquoise) ou fichier (orange)
                                             Rectangle {
-                                                width: 28px;
-                                                height: 28px;
-                                                y: 6.5px;
+                                                width: 26px;
+                                                height: 26px;
+                                                y: 4px;
                                                 border-radius: 7px;
                                                 background: s.dir ? Theme.tq.with-alpha(0.18) : Theme.acc.with-alpha(0.16);
                                                 Icon {
@@ -611,12 +688,8 @@ export component AppWindow inherits Window {
                                                     commands: s.dir ? "M 3 7 L 3 19 L 21 19 L 21 9 L 11.5 9 L 9.5 6 L 3 6 Z" : "M 6 3 L 14 3 L 19 8 L 19 21 L 6 21 Z M 14 3 L 14 8 L 19 8";
                                                 }
                                             }
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                alignment: LayoutAlignment.center;
-                                                Text { text: s.path; font-family: Theme.mono; font-size: 12px; color: Theme.tx; overflow: elide; }
-                                                Text { text: s.detail; font-size: 10.5px; color: s.dir ? Theme.tq : Theme.acc; font-weight: 600; }
-                                            }
+                                            Text { text: s.path; font-family: Theme.mono; font-size: 12px; color: Theme.tx; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                                            Text { text: s.detail; font-size: 10.5px; color: s.dir ? Theme.tq : Theme.acc; font-weight: 600; vertical-alignment: center; }
                                             if s.path.character-count > 260: Rectangle {
                                                 width: 70px;
                                                 height: 22px;
@@ -625,7 +698,7 @@ export component AppWindow inherits Window {
                                                 background: Theme.chip;
                                                 Text { text: s.path.character-count + " car."; color: Theme.acc; font-size: 11px; font-weight: 600; }
                                             }
-                                            LinkBtn { tip: "Enlever cette source de la liste (rien n'est supprimé sur le disque)."; text: "Retirer"; vertical-alignment: center; clicked => { root.remove-source(i); } }
+                                            LinkBtn { tip: "Enlever cette source de la liste (rien n'est supprimé sur le disque)."; text: "Retirer"; vertical-alignment: center; clicked => { root.remove-source(s.idx); } }
                                         }
                                     }
                                 }
@@ -643,10 +716,12 @@ export component AppWindow inherits Window {
                             }
                         }
                         Card {
-                            vertical-stretch: 1;
+                            vertical-stretch: 0;
                             VerticalLayout {
-                                padding: 18px;
-                                spacing: 12px;
+                                padding: 16px;
+                                padding-left: 18px;
+                                padding-right: 18px;
+                                spacing: 10px;
                                 Field {
                                     label: "MODE";
                                     HorizontalLayout { alignment: LayoutAlignment.start; Seg { tips: ["Copie tous les fichiers, même ceux déjà présents.", "Ne copie que les fichiers nouveaux ou modifiés. Idéal pour les sauvegardes régulières.", "Rend la destination identique à la source : supprime aussi de la destination ce qui n'existe plus dans la source.", "Copie, vérifie, puis supprime les fichiers de la source. Une confirmation écrite est demandée."]; items: ["Tout copier", "Différentielle", "Synchroniser", "Déplacer"]; selected <=> root.mode; enabled: !root.running; disabled-items: [false, false, root.no-mirror, root.no-move]; } }
@@ -664,12 +739,12 @@ export component AppWindow inherits Window {
                                     }
                                 }
                                 Text {
-                                    text: (root.cpu == 0 ? "Discret : priorité basse (processeur et disque), le poste reste fluide pendant la copie."
-                                        : root.cpu == 1 ? "Équilibré : environ la moitié des cœurs, priorité normale."
-                                        : "Maximal : priorité haute, la copie monopolise la machine pour finir au plus vite.")
+                                    text: (root.cpu == 0 ? "Discret : priorité basse, le poste reste fluide"
+                                        : root.cpu == 1 ? "Équilibré : moitié des cœurs, priorité normale"
+                                        : "Maximal : priorité haute, la copie passe avant tout")
                                         + (root.threads-text == "0" || root.threads-text == ""
-                                            ? " Sur cette machine : " + root.cpu-threads[root.cpu] + " fichier(s) copié(s) en même temps."
-                                            : " Nombre de threads forcé à " + root.threads-text + ".");
+                                            ? " · ici " + root.cpu-threads[root.cpu] + " fichier(s) copié(s) en même temps."
+                                            : " · threads forcés à " + root.threads-text + ".");
                                     color: Theme.mu;
                                     font-size: 12px;
                                     wrap: word-wrap;
@@ -686,6 +761,16 @@ export component AppWindow inherits Window {
                                     }
                                     Row {
                                         CheckBox { tip: "Range le journal et les rapports dans un fichier .zip scellé, preuve de la copie."; text: "Archiver le rapport (.zip scellé)"; checked <=> root.archive; enabled: !root.running && !root.lock-archive; }
+                                        HorizontalLayout {
+                                            alignment: LayoutAlignment.start;
+                                            Btn {
+                                                tip: "Envoyer le rapport par email à la fin de la copie. Actuellement : " + root.mail-summary;
+                                                text: "✉  Email : " + (root.mail-when == 0 ? "jamais" : (root.mail-when == 1 ? "toujours" : "si erreur"));
+                                                fsize: 13px;
+                                                enabled: !root.running;
+                                                clicked => { root.mail-edit(); }
+                                            }
+                                        }
                                     }
                                 }
                                 HorizontalLayout {
@@ -706,7 +791,6 @@ export component AppWindow inherits Window {
                                         LineEdit { text <=> root.limit-text; input-type: number; enabled: !root.running; }
                                     }
                                 }
-                                Rectangle { }
                             }
                         }
                     }
@@ -1015,76 +1099,151 @@ export component AppWindow inherits Window {
                 padding-left: 32px;
                 padding-right: 32px;
                 spacing: 18px;
-                alignment: LayoutAlignment.start;
                 Text { text: "Paramètres"; font-size: 26px; font-weight: 600; color: Theme.tx; }
-                Card {
+                ScrollView {
+                    vertical-stretch: 1;
                     VerticalLayout {
-                        padding: 20px;
-                        spacing: 14px;
-                        Field {
-                            label: "DOSSIER DES ARCHIVES DE RAPPORTS";
+                        spacing: 18px;
+                        padding-right: 16px;
+                        alignment: LayoutAlignment.start;
+                    Card {
+                        VerticalLayout {
+                            padding: 20px;
+                            spacing: 14px;
+                            Field {
+                                label: "DOSSIER DES ARCHIVES DE RAPPORTS";
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    LineEdit { text <=> root.archive-dir; horizontal-stretch: 1; enabled: !root.lock-archive; }
+                                    Btn { tip: "Choisir le dossier où ranger les archives .zip."; text: "Parcourir"; enabled: !root.lock-archive; clicked => { root.browse-archive(); } }
+                                }
+                            }
+                            Field {
+                                label: "THÈME";
+                                HorizontalLayout { alignment: LayoutAlignment.start; Seg { items: ["Sombre (bleu nuit)", "Clair"]; selected: root.dark ? 0 : 1; changed(i) => { root.dark = i == 0; root.theme-changed(); } } }
+                            }
+                            Text {
+                                text: "Les options de la page « Nouvelle copie » (mode, empreinte, processeur, vérification, exclusions, limite de débit) deviennent les valeurs par défaut des prochaines copies quand vous cliquez ci-dessous.";
+                                color: Theme.mu;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout { alignment: LayoutAlignment.start; Btn { tip: "Utiliser ces réglages pour toutes les nouvelles copies."; text: "Enregistrer comme valeurs par défaut"; primary: true; clicked => { root.save-defaults(); } } }
+                        }
+                    }
+                    Card {
+                        VerticalLayout {
+                            padding: 20px;
+                            spacing: 10px;
                             HorizontalLayout {
                                 spacing: 10px;
-                                LineEdit { text <=> root.archive-dir; horizontal-stretch: 1; enabled: !root.lock-archive; }
-                                Btn { tip: "Choisir le dossier où ranger les archives .zip."; text: "Parcourir"; enabled: !root.lock-archive; clicked => { root.browse-archive(); } }
+                                Lbl { text: "CONNEXIONS AUX SERVEURS (NAS, CLOUD, SFTP, FTP)"; vertical-alignment: center; horizontal-stretch: 1; }
+                                Btn { tip: "Ajouter un NAS Synology, un kDrive Infomaniak, un serveur SFTP, WebDAV ou FTP."; text: "Ajouter une connexion"; primary: true; clicked => { root.conn-new(); } }
                             }
-                        }
-                        Field {
-                            label: "THÈME";
-                            HorizontalLayout { alignment: LayoutAlignment.start; Seg { items: ["Sombre (bleu nuit)", "Clair"]; selected: root.dark ? 0 : 1; changed(i) => { root.dark = i == 0; root.theme-changed(); } } }
-                        }
-                        Text {
-                            text: "Les options de la page « Nouvelle copie » (mode, empreinte, processeur, vérification, exclusions, limite de débit) deviennent les valeurs par défaut des prochaines copies quand vous cliquez ci-dessous.";
-                            color: Theme.mu;
-                            font-size: 13px;
-                            wrap: word-wrap;
-                        }
-                        HorizontalLayout { alignment: LayoutAlignment.start; Btn { tip: "Utiliser ces réglages pour toutes les nouvelles copies."; text: "Enregistrer comme valeurs par défaut"; primary: true; clicked => { root.save-defaults(); } } }
-                    }
-                }
-                Card {
-                    VerticalLayout {
-                        padding: 20px;
-                        spacing: 10px;
-                        HorizontalLayout {
-                            spacing: 10px;
-                            Lbl { text: "CONNEXIONS AUX SERVEURS (NAS, CLOUD, SFTP, FTP)"; vertical-alignment: center; horizontal-stretch: 1; }
-                            Btn { tip: "Ajouter un NAS Synology, un kDrive Infomaniak, un serveur SFTP, WebDAV ou FTP."; text: "Ajouter une connexion"; primary: true; clicked => { root.conn-new(); } }
-                        }
-                        Text {
-                            text: "Les mots de passe sont rangés dans le Gestionnaire d'identification de Windows, jamais dans les fichiers de Fidelis Copy, les journaux ou les rapports.";
-                            color: Theme.mu; font-size: 12px; wrap: word-wrap;
-                        }
-                        if root.conns.length == 0: Text { text: "Aucune connexion pour l'instant."; color: Theme.mu; font-size: 13px; }
-                        for c in root.conns: Rectangle {
-                            height: 52px;
-                            border-radius: 10px;
-                            background: Theme.pn2;
-                            HorizontalLayout {
-                                padding-left: 14px;
-                                padding-right: 8px;
-                                spacing: 8px;
-                                VerticalLayout {
-                                    alignment: LayoutAlignment.center;
-                                    horizontal-stretch: 1;
-                                    Text { text: c.name; font-size: 14px; font-weight: 600; color: Theme.tx; overflow: elide; }
-                                    Text { text: c.detail; font-size: 11.5px; color: c.warn ? #E5484D : Theme.mu; overflow: elide; }
+                            Text {
+                                text: "Les mots de passe sont rangés dans le Gestionnaire d'identification de Windows, jamais dans les fichiers de Fidelis Copy, les journaux ou les rapports.";
+                                color: Theme.mu; font-size: 12px; wrap: word-wrap;
+                            }
+                            if root.conns.length == 0: Text { text: "Aucune connexion pour l'instant."; color: Theme.mu; font-size: 13px; }
+                            for c in root.conns: Rectangle {
+                                height: 52px;
+                                border-radius: 10px;
+                                background: Theme.pn2;
+                                HorizontalLayout {
+                                    padding-left: 14px;
+                                    padding-right: 8px;
+                                    spacing: 8px;
+                                    VerticalLayout {
+                                        alignment: LayoutAlignment.center;
+                                        horizontal-stretch: 1;
+                                        Text { text: c.name; font-size: 14px; font-weight: 600; color: Theme.tx; overflow: elide; }
+                                        Text { text: c.detail; font-size: 11.5px; color: c.warn ? #E5484D : Theme.mu; overflow: elide; }
+                                    }
+                                    VerticalLayout { alignment: LayoutAlignment.center; Btn { tip: "Modifier ou tester cette connexion."; text: "Modifier"; clicked => { root.conn-edit(c.name); } } }
+                                    VerticalLayout { alignment: LayoutAlignment.center; Btn { tip: "Supprimer cette connexion et son mot de passe enregistré. Les fichiers sur le serveur ne sont pas touchés."; text: "Supprimer"; clicked => { root.conn-delete(c.name); } } }
                                 }
-                                VerticalLayout { alignment: LayoutAlignment.center; Btn { tip: "Modifier ou tester cette connexion."; text: "Modifier"; clicked => { root.conn-edit(c.name); } } }
-                                VerticalLayout { alignment: LayoutAlignment.center; Btn { tip: "Supprimer cette connexion et son mot de passe enregistré. Les fichiers sur le serveur ne sont pas touchés."; text: "Supprimer"; clicked => { root.conn-delete(c.name); } } }
                             }
                         }
                     }
-                }
-                if root.policy-note != "": Card {
-                    VerticalLayout {
-                        padding: 20px;
-                        spacing: 8px;
-                        Lbl { text: "STRATÉGIES DE GROUPE"; }
-                        Text { text: root.policy-note; color: Theme.acc; font-size: 13px; wrap: word-wrap; }
+                    Card {
+                        VerticalLayout {
+                            padding: 20px;
+                            spacing: 10px;
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Lbl { text: "COMPTES D'ENVOI D'EMAIL (RAPPORTS)"; vertical-alignment: center; horizontal-stretch: 1; }
+                                if !root.mail-policy-account: Btn { tip: "Ajouter un compte Gmail, Infomaniak, Orange, Nordnet, Microsoft 365, Exchange ou un autre serveur d'envoi."; text: "Ajouter un compte"; primary: true; clicked => { root.macct-new(); } }
+                            }
+                            Text {
+                                text: root.mail-policy-account ? "Le serveur d'envoi est imposé par votre administrateur (stratégie de groupe)." : "Compte utilisé pour envoyer le rapport d'une tâche par email. Le mot de passe va dans le Gestionnaire d'identification de Windows.";
+                                color: Theme.mu; font-size: 12px; wrap: word-wrap;
+                            }
+                            if root.maccts.length == 0: Text { text: "Aucun compte d'envoi pour l'instant."; color: Theme.mu; font-size: 13px; }
+                            for c in root.maccts: Rectangle {
+                                height: 52px;
+                                border-radius: 10px;
+                                background: Theme.pn2;
+                                HorizontalLayout {
+                                    padding-left: 14px;
+                                    padding-right: 8px;
+                                    spacing: 8px;
+                                    VerticalLayout {
+                                        alignment: LayoutAlignment.center;
+                                        horizontal-stretch: 1;
+                                        Text { text: c.name; font-size: 14px; font-weight: 600; color: Theme.tx; overflow: elide; }
+                                        Text { text: c.detail; font-size: 11.5px; color: c.warn ? #E5484D : Theme.mu; overflow: elide; }
+                                    }
+                                    VerticalLayout { alignment: LayoutAlignment.center; Btn { tip: "Modifier ce compte ou envoyer un email d'essai."; text: "Modifier"; clicked => { root.macct-edit(c.name); } } }
+                                    if !root.mail-policy-account: VerticalLayout { alignment: LayoutAlignment.center; Btn { tip: "Supprimer ce compte et son mot de passe enregistré."; text: "Supprimer"; clicked => { root.macct-delete(c.name); } } }
+                                }
+                            }
+                        }
+                    }
+                    Card {
+                        VerticalLayout {
+                            padding: 20px;
+                            spacing: 10px;
+                            Lbl { text: "SÉCURITÉ DES ENVOIS PAR EMAIL"; }
+                            Text {
+                                text: "Les rapports ne partent sans contrôle que vers les domaines autorisés (ex. toto-entreprise.fr). Tout envoi vers une autre adresse doit être autorisé avec le mot de passe interne : c'est une protection contre la sortie de données hors de l'entreprise. Laissez la liste vide pour ne rien restreindre.";
+                                color: Theme.mu; font-size: 12px; wrap: word-wrap;
+                            }
+                            Field {
+                                label: "DOMAINES AUTORISÉS (SÉPARÉS PAR ;)" + (root.sec-policy-domains ? " · IMPOSÉS PAR L'ADMINISTRATEUR" : "");
+                                LineEdit { text <=> root.sec-domains; placeholder-text: "ex. toto-entreprise.fr; filiale.fr"; enabled: root.sec-unlocked && !root.sec-policy-domains; }
+                            }
+                            if !root.sec-unlocked: HorizontalLayout {
+                                spacing: 10px;
+                                Field { label: "MOT DE PASSE INTERNE"; horizontal-stretch: 1; LineEdit { text <=> root.sec-pw; input-type: password; placeholder-text: "Requis pour modifier ces réglages"; accepted => { root.sec-unlock(); } } }
+                                VerticalLayout { alignment: LayoutAlignment.end; Btn { tip: "Saisir le mot de passe interne pour modifier les domaines, le mot de passe, ou envoyer un email d'essai hors domaine."; text: "Déverrouiller"; primary: true; clicked => { root.sec-unlock(); } } }
+                            }
+                            if root.sec-unlocked: HorizontalLayout {
+                                spacing: 10px;
+                                alignment: LayoutAlignment.start;
+                                Btn { tip: "Enregistrer la liste des domaines autorisés."; text: "Enregistrer les domaines"; primary: true; enabled: !root.sec-policy-domains; clicked => { root.sec-save-domains(); } }
+                                Btn { tip: "Reverrouiller ces réglages."; text: "Verrouiller"; clicked => { root.sec-lock(); } }
+                            }
+                            if root.sec-unlocked && !root.sec-policy-pw: HorizontalLayout {
+                                spacing: 10px;
+                                Field { label: "NOUVEAU MOT DE PASSE INTERNE"; horizontal-stretch: 1; LineEdit { text <=> root.sec-new1; input-type: password; } }
+                                Field { label: "CONFIRMATION"; horizontal-stretch: 1; LineEdit { text <=> root.sec-new2; input-type: password; } }
+                                VerticalLayout { alignment: LayoutAlignment.end; Btn { tip: "Remplacer le mot de passe interne (6 caractères au moins). Les autorisations hors domaine déjà données devront être renouvelées."; text: "Changer"; clicked => { root.sec-change-pw(); } } }
+                            }
+                            if root.sec-default && !root.sec-policy-pw: Text { text: "⚠  Le mot de passe interne est encore celui livré par défaut (voir le manuel) : changez-le pour protéger vos envois."; color: Theme.acc; font-size: 12px; font-weight: 600; wrap: word-wrap; }
+                            if root.sec-msg != "": Text { text: root.sec-msg; color: root.sec-msg-kind == 1 ? Theme.ok : (root.sec-msg-kind == 2 ? #E5484D : Theme.mu); font-size: 12.5px; wrap: word-wrap; }
+                        }
+                    }
+                    if root.policy-note != "": Card {
+                        VerticalLayout {
+                            padding: 20px;
+                            spacing: 8px;
+                            Lbl { text: "STRATÉGIES DE GROUPE"; }
+                            Text { text: root.policy-note; color: Theme.acc; font-size: 13px; wrap: word-wrap; }
+                        }
+                    }
+                    Text { text: root.toast == "" ? "" : "⚠  " + root.toast; font-size: 13px; color: Theme.err; font-weight: 700; wrap: word-wrap; opacity: root.toast == "" ? 1 : 0.6 + 0.4 * Math.sin(animation-tick() / 180ms * 1rad); }
                     }
                 }
-                Text { text: root.toast == "" ? "" : "⚠  " + root.toast; font-size: 13px; color: Theme.err; font-weight: 700; wrap: word-wrap; opacity: root.toast == "" ? 1 : 0.6 + 0.4 * Math.sin(animation-tick() / 180ms * 1rad); }
             }
 
             // Page 4 : aide intégrée
@@ -1324,6 +1483,152 @@ export component AppWindow inherits Window {
                             Btn { tip: "Fermer sans enregistrer."; text: "Annuler"; clicked => { root.conn-close(); } }
                             Btn { tip: "Se connecter au serveur et vérifier le dossier de base, sans rien écrire."; text: "Tester"; enabled: !root.ce-busy; clicked => { root.conn-test(); } }
                             Btn { tip: "Enregistrer la connexion. Le mot de passe va dans le Gestionnaire d'identification de Windows."; text: "Enregistrer"; primary: true; enabled: !root.ce-busy; clicked => { root.conn-save(); } }
+                        }
+                    }
+                }
+            }
+
+            // Compte d'envoi d'email
+            if root.me-open: Rectangle {
+                background: #000000A8;
+                TouchArea { }
+                Card {
+                    width: 700px;
+                    height: 760px;
+                    VerticalLayout {
+                        padding: 24px;
+                        spacing: 10px;
+                        Text { text: root.me-original == "" ? "Nouveau compte d'envoi" : "Compte « " + root.me-original + " »"; font-size: 20px; font-weight: 700; color: Theme.tx; overflow: elide; }
+                        if !root.me-locked: Field {
+                            label: "MODÈLE (REMPLIT LE SERVEUR)";
+                            Seg {
+                                items: ["Gmail", "Infomaniak", "Orange", "Nordnet", "Microsoft 365", "Exchange / relais", "Autre"];
+                                selected <=> root.me-preset;
+                                changed(i) => { root.macct-preset(i); }
+                            }
+                        }
+                        Text { text: root.me-hint; color: Theme.tq; font-size: 12px; wrap: word-wrap; }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Field { label: "NOM DU COMPTE (ex. Gmail perso)"; horizontal-stretch: 1; LineEdit { text <=> root.me-name; enabled: !root.me-locked; } }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Field { label: "SERVEUR D'ENVOI (SMTP)"; horizontal-stretch: 1; LineEdit { text <=> root.me-host; enabled: !root.me-locked; placeholder-text: "ex. smtp.entreprise.fr"; } }
+                            Field { label: "PORT"; width: 100px; LineEdit { width: 100px; text <=> root.me-port; input-type: number; enabled: !root.me-locked; } }
+                        }
+                        Field {
+                            label: "CHIFFREMENT";
+                            Seg {
+                                items: ["SSL/TLS (465)", "STARTTLS (587)", "Aucun (25)"];
+                                tips: ["Connexion chiffrée dès le départ. Recommandé.", "Connexion qui passe en chiffré juste après l'accueil du serveur.", "Aucun chiffrement : uniquement pour un relais interne d'entreprise."];
+                                selected <=> root.me-sec;
+                                enabled: !root.me-locked;
+                                changed(i) => { if (root.me-port == "" || root.me-port == "465" || root.me-port == "587" || root.me-port == "25") { root.me-port = i == 0 ? "465" : (i == 1 ? "587" : "25"); } }
+                            }
+                        }
+                        if root.me-sec == 2: Text { text: "⚠  Sans chiffrement, le mot de passe et le rapport circulent en clair. À réserver au relais SMTP interne de l'entreprise."; color: #E5484D; font-size: 12px; font-weight: 600; wrap: word-wrap; }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Field { label: "IDENTIFIANT (vide si le relais n'en demande pas)"; horizontal-stretch: 1; LineEdit { text <=> root.me-user; enabled: !root.me-locked; placeholder-text: "ex. prenom.nom@gmail.com"; } }
+                            Field {
+                                label: "MOT DE PASSE";
+                                horizontal-stretch: 1;
+                                LineEdit { text <=> root.me-pass; input-type: password; placeholder-text: root.me-has-pass ? "(enregistré, laisser vide pour garder)" : ""; }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Field { label: "ADRESSE D'EXPÉDITION (vide = l'identifiant)"; horizontal-stretch: 1; LineEdit { text <=> root.me-from; enabled: !root.me-locked; } }
+                            Field { label: "ADRESSE POUR L'EMAIL D'ESSAI"; horizontal-stretch: 1; LineEdit { text <=> root.me-test-to; } }
+                        }
+                        if !root.me-locked: CheckBox { tip: "Uniquement pour un serveur interne avec un certificat maison : la connexion reste chiffrée, mais l'identité du serveur n'est pas vérifiée."; text: "Accepter un certificat non vérifié (serveur interne, déconseillé)"; checked <=> root.me-insecure; }
+                        Rectangle {
+                            vertical-stretch: 1;
+                            min-height: 90px;
+                            border-radius: 10px;
+                            background: Theme.pn2;
+                            VerticalLayout {
+                                padding: 12px;
+                                alignment: LayoutAlignment.start;
+                                Text {
+                                    text: root.me-busy ? "Envoi de l'email d'essai…" : (root.me-status == "" ? "Cliquez sur « Envoyer un email d'essai » pour vérifier le compte avant de l'utiliser." : root.me-status);
+                                    font-size: 12.5px; wrap: word-wrap;
+                                    color: root.me-status-kind == 1 ? Theme.ok : (root.me-status-kind == 2 ? #E5484D : Theme.mu);
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: LayoutAlignment.end;
+                            Btn { tip: "Fermer sans enregistrer."; text: "Annuler"; clicked => { root.me-open = false; } }
+                            Btn { tip: "Envoyer un email d'essai à l'adresse indiquée, avec ces réglages."; text: "Envoyer un email d'essai"; enabled: !root.me-busy; clicked => { root.macct-test(); } }
+                            Btn { tip: "Enregistrer le compte. Le mot de passe va dans le Gestionnaire d'identification de Windows."; text: "Enregistrer"; primary: true; enabled: !root.me-busy; clicked => { root.macct-save(); } }
+                        }
+                    }
+                }
+            }
+
+            // Destinataires du rapport d'une tâche
+            if root.mail-open: Rectangle {
+                background: #000000A8;
+                TouchArea { }
+                Card {
+                    width: 640px;
+                    height: 640px;
+                    VerticalLayout {
+                        padding: 24px;
+                        spacing: 12px;
+                        Text { text: "Rapport par email"; font-size: 20px; font-weight: 700; color: Theme.tx; }
+                        Field {
+                            label: "QUAND ENVOYER" + (root.lock-mail-when ? " · IMPOSÉ PAR L'ADMINISTRATEUR" : "");
+                            HorizontalLayout {
+                                alignment: LayoutAlignment.start;
+                                Seg {
+                                    tips: ["Aucun email n'est envoyé.", "Le rapport part à la fin de chaque exécution, réussie ou non.", "Le rapport ne part que si la copie a des erreurs ou a été arrêtée."];
+                                    items: ["Jamais", "Toujours", "Seulement en cas d'erreur"];
+                                    selected <=> root.mail-when;
+                                    enabled: !root.lock-mail-when;
+                                }
+                            }
+                        }
+                        if root.mail-accounts.length == 0: Text { text: "Aucun compte d'envoi n'est configuré : créez-en un dans Paramètres › Comptes d'envoi d'email."; color: #E5484D; font-size: 12.5px; wrap: word-wrap; }
+                        if root.mail-accounts.length > 1: Field {
+                            label: "COMPTE D'ENVOI";
+                            HorizontalLayout { alignment: LayoutAlignment.start; Seg { items: root.mail-accounts; selected <=> root.mail-account; } }
+                        }
+                        Field {
+                            label: "DESTINATAIRES (SÉPARÉS PAR ;)" + (root.lock-mail-to ? " · IMPOSÉS PAR L'ADMINISTRATEUR" : "");
+                            LineEdit { text <=> root.mail-to; placeholder-text: "ex. responsable@toto-entreprise.fr; informatique@toto-entreprise.fr"; enabled: !root.lock-mail-to; edited => { root.mail-to-edited(); } }
+                        }
+                        Field {
+                            label: "PIÈCES JOINTES";
+                            HorizontalLayout {
+                                spacing: 18px;
+                                alignment: LayoutAlignment.start;
+                                CheckBox { tip: "Le rapport lisible dans un navigateur : résultat, chaque fichier avec son empreinte."; text: "Rapport HTML"; checked <=> root.mail-html; }
+                                CheckBox { tip: "Le ZIP scellé : journal, rapports, manifeste et sceau, la preuve complète de la copie."; text: "ZIP scellé"; checked <=> root.mail-zip; }
+                            }
+                        }
+                        Text { text: "Au-delà de 20 Mo de pièces jointes, seul le rapport HTML est joint et l'email le signale. Le résumé (fichiers, volume, durée, erreurs) est toujours dans le corps du message."; color: Theme.mu; font-size: 12px; wrap: word-wrap; }
+                        if root.mail-outside != "" && !root.mail-outside-ok: Rectangle {
+                            border-radius: 10px;
+                            background: #E5484D22;
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+                                Text { text: "⚠  Hors des domaines autorisés : " + root.mail-outside + ". Cet envoi fait sortir des données de l'entreprise : il doit être autorisé avec le mot de passe interne."; color: #E5484D; font-size: 12.5px; font-weight: 600; wrap: word-wrap; }
+                                Field { label: "MOT DE PASSE INTERNE"; LineEdit { text <=> root.mail-pw; input-type: password; } }
+                            }
+                        }
+                        if root.mail-outside != "" && root.mail-outside-ok: Text { text: "✓  Envoi hors domaine autorisé pour " + root.mail-outside + "."; color: Theme.ok; font-size: 12.5px; wrap: word-wrap; }
+                        if root.mail-err != "": Text { text: root.mail-err; color: #E5484D; font-size: 12.5px; wrap: word-wrap; }
+                        Rectangle { vertical-stretch: 1; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: LayoutAlignment.end;
+                            Btn { tip: "Fermer sans rien changer."; text: "Annuler"; clicked => { root.mail-open = false; } }
+                            Btn { tip: "Valider ces réglages pour cette tâche. Enregistrez la tâche pour les garder."; text: "Valider"; primary: true; clicked => { root.mail-ok(); } }
                         }
                     }
                 }

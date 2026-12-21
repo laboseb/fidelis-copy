@@ -22,6 +22,10 @@ pub struct Settings {
     pub bandwidth_mbs: u32,
     pub excludes: Vec<String>,
     pub retries: u32,
+    /// Domaines vers lesquels les rapports peuvent partir sans mot de passe interne (vide = pas de restriction).
+    pub mail_domains: String,
+    /// Empreinte SHA-256 du mot de passe interne (vide = mot de passe livré par défaut).
+    pub mail_internal_sha256: String,
 }
 
 impl Default for Settings {
@@ -40,6 +44,8 @@ impl Default for Settings {
             bandwidth_mbs: 0,
             excludes: vec!["Thumbs.db".into(), "~$*".into(), "desktop.ini".into()],
             retries: 3,
+            mail_domains: String::new(),
+            mail_internal_sha256: String::new(),
         }
     }
 }
@@ -57,6 +63,20 @@ pub struct Policy {
     pub disable_mirror: bool,
     pub disable_move: bool,
     pub dark_theme: Option<bool>,
+    // Envoi du rapport par email (version 1.3)
+    pub mail_host: Option<String>,
+    pub mail_port: Option<u16>,
+    pub mail_security: Option<crate::mail::Security>,
+    pub mail_user: Option<String>,
+    pub mail_from: Option<String>,
+    /// Destinataires imposés (remplacent ceux des tâches).
+    pub mail_recipients: Option<String>,
+    /// Moment d'envoi imposé.
+    pub mail_when: Option<crate::mail::When>,
+    /// Domaines autorisés imposés.
+    pub mail_domains: Option<String>,
+    /// Empreinte SHA-256 (hexadécimal) du mot de passe interne imposé.
+    pub mail_internal_sha256: Option<String>,
 }
 
 impl Policy {
@@ -71,6 +91,31 @@ impl Policy {
             || self.disable_mirror
             || self.disable_move
             || self.dark_theme.is_some()
+            || self.mail_host.is_some()
+            || self.mail_recipients.is_some()
+            || self.mail_when.is_some()
+            || self.mail_domains.is_some()
+            || self.mail_internal_sha256.is_some()
+    }
+
+    /// Compte d'envoi imposé par l'administrateur (serveur SMTP de l'entreprise).
+    pub fn mail_account(&self) -> Option<crate::mail::Account> {
+        let host = self.mail_host.clone()?;
+        let security = self.mail_security.unwrap_or(crate::mail::Security::StartTls);
+        Some(crate::mail::Account {
+            name: crate::mail::POLICY_ACCOUNT.to_string(),
+            preset: 5,
+            host,
+            port: self.mail_port.filter(|p| *p > 0).unwrap_or(match security {
+                crate::mail::Security::SslTls => 465,
+                crate::mail::Security::StartTls => 587,
+                crate::mail::Security::None => 25,
+            }),
+            security,
+            user: self.mail_user.clone().unwrap_or_default(),
+            from: self.mail_from.clone().unwrap_or_default(),
+            insecure_tls: false,
+        })
     }
 
     #[cfg(windows)]
@@ -88,11 +133,36 @@ impl Policy {
             disable_mirror: dw("DisableSyncMode").unwrap_or(0) != 0,
             disable_move: dw("DisableMoveMode").unwrap_or(0) != 0,
             dark_theme: sz("Theme").map(|s| !s.eq_ignore_ascii_case("clair") && !s.eq_ignore_ascii_case("light")),
+            mail_host: sz("MailServer").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            mail_port: dw("MailPort").filter(|p| *p > 0 && *p < 65536).map(|p| p as u16),
+            mail_security: sz("MailSecurity").and_then(|s| crate::mail::Security::parse(&s)),
+            mail_user: sz("MailUser").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            mail_from: sz("MailFrom").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            mail_recipients: sz("MailRecipients").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            mail_when: sz("MailWhen").and_then(|s| crate::mail::When::parse(&s)),
+            mail_domains: sz("MailAllowedDomains").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            mail_internal_sha256: sz("MailInternalPasswordSha256").map(|s| s.trim().to_lowercase()).filter(|s| s.len() == 64),
         }
     }
     #[cfg(not(windows))]
     pub fn load() -> Policy {
-        Policy::default()
+        // Essais automatiques : stratégie simulée par FIDELIS_TEST_POLICY (JSON).
+        let mut p = Policy::default();
+        if let Ok(j) = std::env::var("FIDELIS_TEST_POLICY") {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&j) {
+                let g = |k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_string);
+                p.mail_host = g("MailServer");
+                p.mail_port = v.get("MailPort").and_then(|x| x.as_u64()).map(|x| x as u16);
+                p.mail_security = g("MailSecurity").and_then(|s| crate::mail::Security::parse(&s));
+                p.mail_user = g("MailUser");
+                p.mail_from = g("MailFrom");
+                p.mail_recipients = g("MailRecipients");
+                p.mail_when = g("MailWhen").and_then(|s| crate::mail::When::parse(&s));
+                p.mail_domains = g("MailAllowedDomains");
+                p.mail_internal_sha256 = g("MailInternalPasswordSha256");
+            }
+        }
+        p
     }
 
     /// Applique les valeurs imposées à des paramètres.
@@ -247,8 +317,30 @@ pub fn load_settings() -> Settings {
     s
 }
 
+/// Paramètres tels que l'utilisateur les a enregistrés (sans les valeurs imposées).
+pub fn load_user_settings() -> Settings {
+    read_json(&config_dir().join("settings.json")).unwrap_or_default()
+}
+
+/// Enregistre les paramètres. Les réglages de sécurité des envois (domaines, mot de passe interne)
+/// ne changent que par `save_mail_security`, qui exige le mot de passe interne.
 pub fn save_settings(s: &Settings) -> std::io::Result<()> {
-    write_json(&config_dir().join("settings.json"), s)
+    let disk = load_user_settings();
+    let mut s = s.clone();
+    s.mail_domains = disk.mail_domains;
+    s.mail_internal_sha256 = disk.mail_internal_sha256;
+    write_json(&config_dir().join("settings.json"), &s)
+}
+
+pub(crate) fn save_mail_security(domains: Option<String>, internal_sha256: Option<String>) -> std::io::Result<()> {
+    let mut s = load_user_settings();
+    if let Some(d) = domains {
+        s.mail_domains = d;
+    }
+    if let Some(h) = internal_sha256 {
+        s.mail_internal_sha256 = h;
+    }
+    write_json(&config_dir().join("settings.json"), &s)
 }
 
 pub fn load_tasks() -> Vec<TaskSpec> {
@@ -313,5 +405,6 @@ pub fn task_from_settings(s: &Settings, name: &str, sources: Vec<PathBuf>, dest:
         cpu: s.cpu,
         max_threads: 0,
         remote,
+        mail: Default::default(),
     }
 }

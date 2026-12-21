@@ -98,7 +98,7 @@ pub fn hms(secs: f64) -> String {
     format!("{}:{:02}:{:02}", s / 3600, (s % 3600) / 60, s % 60)
 }
 
-fn esc(s: &str) -> String {
+pub fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
@@ -185,7 +185,7 @@ pub fn finalize(summary: &mut RunSummary, records: &[FileRecord], log: &RunLog, 
     Ok(())
 }
 
-fn write_zip(zp: &Path, dir: &Path) -> io::Result<()> {
+pub fn write_zip(zp: &Path, dir: &Path) -> io::Result<()> {
     let f = File::create(zp)?;
     let mut z = zip::ZipWriter::new(f);
     let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);

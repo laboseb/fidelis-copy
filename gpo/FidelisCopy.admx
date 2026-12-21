@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Fidelis Copy - modèle d'administration (stratégies de groupe) - © S.BAILLEUL 2026 -->
-<policyDefinitions xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+<policyDefinitions xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.3" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
   <policyNamespaces>
     <target prefix="fidelis" namespace="SBailleul.Policies.FidelisCopy" />
     <using prefix="windows" namespace="Microsoft.Policies.Windows" />
@@ -9,10 +9,14 @@
   <supportedOn>
     <definitions>
       <definition name="SUPPORTED_Fidelis1" displayName="$(string.SUPPORTED_Fidelis1)" />
+      <definition name="SUPPORTED_Fidelis13" displayName="$(string.SUPPORTED_Fidelis13)" />
     </definitions>
   </supportedOn>
   <categories>
     <category name="FidelisCopy" displayName="$(string.Cat_FidelisCopy)" />
+    <category name="FidelisMail" displayName="$(string.Cat_FidelisMail)">
+      <parentCategory ref="FidelisCopy" />
+    </category>
   </categories>
   <policies>
     <policy name="ForceVerify" class="Both" displayName="$(string.ForceVerify)" explainText="$(string.ForceVerify_Help)" key="Software\Policies\FidelisCopy" valueName="ForceVerify">
@@ -90,6 +94,53 @@
           <item displayName="$(string.Theme_Dark)"><value><string>Sombre</string></value></item>
           <item displayName="$(string.Theme_Light)"><value><string>Clair</string></value></item>
         </enum>
+      </elements>
+    </policy>
+    <policy name="MailServer" class="Both" displayName="$(string.MailServer)" explainText="$(string.MailServer_Help)" key="Software\Policies\FidelisCopy" presentation="$(presentation.MailServer)">
+      <parentCategory ref="FidelisMail" />
+      <supportedOn ref="SUPPORTED_Fidelis13" />
+      <elements>
+        <text id="MailServerHost" valueName="MailServer" required="true" />
+        <decimal id="MailServerPort" valueName="MailPort" minValue="1" maxValue="65535" required="true" />
+        <enum id="MailServerSecurity" valueName="MailSecurity" required="true">
+          <item displayName="$(string.MailSec_StartTls)"><value><string>STARTTLS</string></value></item>
+          <item displayName="$(string.MailSec_Ssl)"><value><string>SSL</string></value></item>
+          <item displayName="$(string.MailSec_None)"><value><string>Aucun</string></value></item>
+        </enum>
+        <text id="MailServerUser" valueName="MailUser" />
+        <text id="MailServerFrom" valueName="MailFrom" />
+      </elements>
+    </policy>
+    <policy name="MailRecipients" class="Both" displayName="$(string.MailRecipients)" explainText="$(string.MailRecipients_Help)" key="Software\Policies\FidelisCopy" presentation="$(presentation.MailRecipients)">
+      <parentCategory ref="FidelisMail" />
+      <supportedOn ref="SUPPORTED_Fidelis13" />
+      <elements>
+        <text id="MailRecipientsValue" valueName="MailRecipients" required="true" />
+      </elements>
+    </policy>
+    <policy name="MailWhen" class="Both" displayName="$(string.MailWhen)" explainText="$(string.MailWhen_Help)" key="Software\Policies\FidelisCopy" presentation="$(presentation.MailWhen)">
+      <parentCategory ref="FidelisMail" />
+      <supportedOn ref="SUPPORTED_Fidelis13" />
+      <elements>
+        <enum id="MailWhenEnum" valueName="MailWhen" required="true">
+          <item displayName="$(string.MailWhen_Error)"><value><string>Erreur</string></value></item>
+          <item displayName="$(string.MailWhen_Always)"><value><string>Toujours</string></value></item>
+          <item displayName="$(string.MailWhen_Never)"><value><string>Jamais</string></value></item>
+        </enum>
+      </elements>
+    </policy>
+    <policy name="MailAllowedDomains" class="Both" displayName="$(string.MailAllowedDomains)" explainText="$(string.MailAllowedDomains_Help)" key="Software\Policies\FidelisCopy" presentation="$(presentation.MailAllowedDomains)">
+      <parentCategory ref="FidelisMail" />
+      <supportedOn ref="SUPPORTED_Fidelis13" />
+      <elements>
+        <text id="MailAllowedDomainsValue" valueName="MailAllowedDomains" required="true" />
+      </elements>
+    </policy>
+    <policy name="MailInternalPassword" class="Both" displayName="$(string.MailInternalPassword)" explainText="$(string.MailInternalPassword_Help)" key="Software\Policies\FidelisCopy" presentation="$(presentation.MailInternalPassword)">
+      <parentCategory ref="FidelisMail" />
+      <supportedOn ref="SUPPORTED_Fidelis13" />
+      <elements>
+        <text id="MailInternalPasswordValue" valueName="MailInternalPasswordSha256" required="true" maxLength="64" />
       </elements>
     </policy>
   </policies>

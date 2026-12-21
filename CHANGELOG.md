@@ -1,5 +1,15 @@
 # Historique des versions
 
+## 1.3.0 (21/12/2026), rapport par email
+
+- Nouveau : envoi du rapport par email à la fin d'une tâche (interface, planification, ligne de commande) : jamais, toujours, ou seulement en cas d'erreur. Résumé dans le message ; rapport HTML et ZIP scellé en pièces jointes (au-delà de 20 Mo, seul le rapport HTML est joint et l'email le signale). Une simulation n'envoie rien ; un échec d'envoi n'annule jamais la copie et est noté dans `envoi-email.txt`.
+- Paramètres › Comptes d'envoi d'email : modèles Gmail, Infomaniak, Orange, Nordnet, Microsoft 365, Exchange / relais, Autre ; SSL/TLS, STARTTLS ou relais sans chiffrement ; email d'essai ; mot de passe dans le Gestionnaire d'identification de Windows.
+- Sécurité des envois : domaines autorisés ; tout envoi vers une autre adresse doit être autorisé dans la tâche avec le mot de passe interne (masqué, seule son empreinte SHA-256 est conservée). Changer les destinataires annule l'autorisation.
+- Stratégies de groupe : serveur d'envoi, destinataires, moment de l'envoi, domaines autorisés et mot de passe interne imposables (sous-dossier « Envoi du rapport par email »).
+- Sources : champ de recherche rapide par nom de fichier ou de dossier ; liste plus haute, qui s'agrandit avec la fenêtre.
+- Paramètres : page défilante.
+- Manuel : nouveau chapitre 9 « Recevoir le rapport par email, en toute sécurité ».
+
 ## 1.2.0 (21/12/2026), ergonomie
 
 - Titres des cartes plus grands et en gras ; SOURCES et DESTINATION en turquoise.

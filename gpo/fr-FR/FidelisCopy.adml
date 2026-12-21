@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<policyDefinitionResources xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+<policyDefinitionResources xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.3" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
   <displayName>Fidelis Copy</displayName>
   <description>Fidelis Copy</description>
   <resources>
@@ -39,6 +39,24 @@ Recommandé sur les postes utilisateurs : Discret ou Équilibré. Sur les serveu
       <string id="Theme_Help">Impose le thème sombre (bleu nuit) ou clair.</string>
       <string id="Theme_Dark">Sombre (bleu nuit)</string>
       <string id="Theme_Light">Clair</string>
+      <string id="SUPPORTED_Fidelis13">Fidelis Copy 1.3 et versions ultérieures</string>
+      <string id="Cat_FidelisMail">Envoi du rapport par email</string>
+      <string id="MailServer">Imposer le serveur d'envoi (SMTP)</string>
+      <string id="MailServer_Help">Remplace les comptes d'envoi des utilisateurs par le serveur de l'entreprise (Exchange, relais SMTP). Identifiant facultatif : vide pour un relais sans mot de passe ; sinon chaque utilisateur saisit le mot de passe une fois dans Paramètres, il est rangé dans le Gestionnaire d'identification de Windows. Adresse d'expédition : vide = l'identifiant.</string>
+      <string id="MailSec_StartTls">STARTTLS (587)</string>
+      <string id="MailSec_Ssl">SSL/TLS (465)</string>
+      <string id="MailSec_None">Aucun chiffrement (relais interne, 25)</string>
+      <string id="MailRecipients">Imposer les destinataires des rapports</string>
+      <string id="MailRecipients_Help">Adresses séparées par « ; ». Elles remplacent les destinataires choisis dans les tâches (ex. audit@entreprise.fr).</string>
+      <string id="MailWhen">Imposer le moment de l'envoi</string>
+      <string id="MailWhen_Help">Seulement en cas d'erreur, toujours, ou jamais. S'applique à toutes les tâches.</string>
+      <string id="MailWhen_Error">Seulement en cas d'erreur</string>
+      <string id="MailWhen_Always">Toujours</string>
+      <string id="MailWhen_Never">Jamais</string>
+      <string id="MailAllowedDomains">Domaines autorisés pour les envois</string>
+      <string id="MailAllowedDomains_Help">Domaines séparés par « ; » (ex. entreprise.fr; filiale.fr). Un rapport vers une autre adresse est bloqué, sauf autorisation donnée dans la tâche avec le mot de passe interne. Les sous-domaines sont inclus. L'utilisateur ne peut plus modifier la liste.</string>
+      <string id="MailInternalPassword">Mot de passe interne (empreinte SHA-256)</string>
+      <string id="MailInternalPassword_Help">Empreinte SHA-256, en hexadécimal (64 caractères), du mot de passe interne qui autorise les envois hors des domaines autorisés. Le mot de passe lui-même n'est jamais stocké. Pour la calculer en PowerShell : $s=[Text.Encoding]::UTF8.GetBytes('MotDePasse'); -join ([Security.Cryptography.SHA256]::Create().ComputeHash($s) | % { $_.ToString('x2') })</string>
     </stringTable>
     <presentationTable>
       <presentation id="HashAlgorithm"><dropdownList refId="HashAlgorithmEnum" noSort="true" defaultItem="0">Algorithme :</dropdownList></presentation>
@@ -47,6 +65,11 @@ Recommandé sur les postes utilisateurs : Discret ou Équilibré. Sur les serveu
       <presentation id="BandwidthLimit"><decimalTextBox refId="BandwidthValue" defaultValue="200">Mo/s :</decimalTextBox></presentation>
       <presentation id="ArchiveFolder"><textBox refId="ArchiveFolderValue"><label>Dossier :</label></textBox></presentation>
       <presentation id="Theme"><dropdownList refId="ThemeEnum" noSort="true" defaultItem="0">Thème :</dropdownList></presentation>
+      <presentation id="MailServer"><textBox refId="MailServerHost"><label>Serveur :</label></textBox><decimalTextBox refId="MailServerPort" defaultValue="587">Port :</decimalTextBox><dropdownList refId="MailServerSecurity" noSort="true" defaultItem="0">Chiffrement :</dropdownList><textBox refId="MailServerUser"><label>Identifiant (facultatif) :</label></textBox><textBox refId="MailServerFrom"><label>Adresse d'expédition (facultatif) :</label></textBox></presentation>
+      <presentation id="MailRecipients"><textBox refId="MailRecipientsValue"><label>Destinataires :</label></textBox></presentation>
+      <presentation id="MailWhen"><dropdownList refId="MailWhenEnum" noSort="true" defaultItem="0">Envoyer :</dropdownList></presentation>
+      <presentation id="MailAllowedDomains"><textBox refId="MailAllowedDomainsValue"><label>Domaines :</label></textBox></presentation>
+      <presentation id="MailInternalPassword"><textBox refId="MailInternalPasswordValue"><label>Empreinte SHA-256 :</label></textBox></presentation>
     </presentationTable>
   </resources>
 </policyDefinitionResources>
