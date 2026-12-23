@@ -60,7 +60,8 @@ fn secret_for(ui: &AppWindow) -> Option<String> {
         return Some(typed);
     }
     let original = ui.get_ce_original().to_string();
-    if original.is_empty() {
+    // « Changer de type » oublie le mot de passe enregistré : il faut le ressaisir.
+    if original.is_empty() || !ui.get_ce_has_pass() {
         return None;
     }
     remote::find(&original).and_then(|c| secrets::get(&c.secret_key()))

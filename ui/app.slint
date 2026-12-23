@@ -481,6 +481,8 @@ export component AppWindow inherits Window {
     in-out property <string> ce-original;
     in-out property <string> ce-name;
     in-out property <int> ce-kind;
+    // Un type est choisi dès qu'un champ de connexion est rempli : les autres types sont grisés.
+    property <bool> ce-locked: root.ce-host != "" || root.ce-user != "" || root.ce-pass != "" || root.ce-has-pass || (root.ce-base != "" && root.ce-base != "/") || root.ce-key != "";
     in-out property <string> ce-host;
     in-out property <string> ce-port;
     in-out property <string> ce-user;
@@ -1616,9 +1618,24 @@ export component AppWindow inherits Window {
                             label: "TYPE";
                             Seg {
                                 items: ["SFTP", "WebDAV", "FTPS", "FTP"];
+                                disabled-items: [root.ce-locked && root.ce-kind != 0, root.ce-locked && root.ce-kind != 1, root.ce-locked && root.ce-kind != 2, root.ce-locked && root.ce-kind != 3];
                                 tips: ["SSH chiffré. Recommandé pour un NAS Synology (activez SFTP dans DSM) ou un serveur Linux.", "HTTPS. Pour Infomaniak kDrive, Synology (paquet WebDAV Server), Nextcloud.", "FTP chiffré par TLS.", "FTP non chiffré : mot de passe et fichiers circulent en clair. À réserver à un réseau local de confiance."];
                                 selected <=> root.ce-kind;
                                 changed(i) => { root.ce-trust-fp = ""; root.ce-status = ""; if (root.ce-port == "" || root.ce-port == "22" || root.ce-port == "443" || root.ce-port == "21") { root.ce-port = i == 0 ? "22" : (i == 1 ? "443" : "21"); } }
+                            }
+                        }
+                        if root.ce-locked: HorizontalLayout {
+                            spacing: 10px;
+                            Text { text: "Les autres types sont grisés : les réglages saisis ne valent que pour ce type."; color: Theme.mu; font-size: 12px; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
+                            LinkBtn {
+                                tip: "Vider serveur, utilisateur, mot de passe, dossier et clé pour choisir un autre type. Rien n'est enregistré avant « Enregistrer ».";
+                                text: "Changer de type";
+                                vertical-alignment: center;
+                                clicked => {
+                                    root.ce-host = ""; root.ce-user = ""; root.ce-pass = ""; root.ce-has-pass = false; root.ce-base = ""; root.ce-key = ""; root.ce-http = false;
+                                    root.ce-trust-fp = ""; root.ce-status = "";
+                                    root.ce-port = root.ce-kind == 0 ? "22" : (root.ce-kind == 1 ? "443" : "21");
+                                }
                             }
                         }
                         if root.ce-kind == 3: Text { text: "⚠  FTP non chiffré : le mot de passe et le contenu des fichiers circulent en clair sur le réseau. Préférez SFTP ou FTPS."; color: #E5484D; font-size: 12px; font-weight: 600; wrap: word-wrap; }

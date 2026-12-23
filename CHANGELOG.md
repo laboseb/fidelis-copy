@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 1.4.2 (23/12/2026), connexions
+
+- Connexions SFTP / WebDAV / FTPS / FTP : dès qu'un champ est rempli (serveur, utilisateur, mot de passe, dossier, clé), les autres types sont grisés ; les réglages d'un type ne se retrouvent plus dans les autres. « Changer de type » vide les champs (mot de passe à ressaisir) pour en choisir un autre.
+
 ## 1.4.1 (21/12/2026), correctifs
 
 - Bandeaux de titre : la hauteur suit maintenant le contenu, les boutons (« Ajouter une connexion », « Ajouter un compte »…) sont centrés dans le bandeau sur toutes les cartes, avec un écart régulier avant le contenu.

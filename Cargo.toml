@@ -1,6 +1,6 @@
 [package]
 name = "fidelis-copy"
-version = "1.4.1"
+version = "1.4.2"
 license = "GPL-3.0-only"
 edition = "2021"
 description = "Fidelis Copy - copie de fichiers rapide et verifiee"
