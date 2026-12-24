@@ -157,23 +157,26 @@ mod tests {
         let key = base.join("cle");
         std::fs::create_dir_all(&app).unwrap();
         std::fs::create_dir_all(&key).unwrap();
-        std::fs::write(app.join("fidelis"), vec![7u8; 300_000]).unwrap();
-        std::fs::write(app.join("fidelisc"), b"cli").unwrap();
+        let (gui, cli) = if cfg!(windows) { ("fidelis.exe", "fidelisc.exe") } else { ("fidelis", "fidelisc") };
+        std::fs::write(app.join(gui), vec![7u8; 300_000]).unwrap();
+        std::fs::write(app.join(cli), b"cli").unwrap();
         std::fs::write(app.join("Manuel-Fidelis-Copy.pdf"), b"%PDF").unwrap();
         std::env::set_var("FIDELIS_APP_DIR", &app);
         std::env::set_var("FIDELIS_TEST_USB", key.display().to_string());
-        let drives = removable_drives();
-        assert_eq!(drives.len(), 1);
-        let (dest, files) = copy_app_to(&drives[0].root).unwrap();
+        // Hors Windows, FIDELIS_TEST_USB simule une clé ; sous Windows on lit les vrais lecteurs.
+        #[cfg(not(windows))]
+        assert_eq!(removable_drives().len(), 1);
+        let _ = removable_drives();
+        let (dest, files) = copy_app_to(&key).unwrap();
         assert_eq!(files.len(), 3);
-        assert_eq!(std::fs::read(dest.join("fidelis")).unwrap().len(), 300_000);
+        assert_eq!(std::fs::read(dest.join(gui)).unwrap().len(), 300_000);
         let m = std::fs::read_to_string(dest.join(MARKER)).unwrap();
         assert!(m.contains(&files[0].sha256));
         assert!(dest.join(DATA).is_dir());
         // Une seconde copie remplace les fichiers sans erreur.
         assert!(copy_app_to(&key).is_ok());
         // Sans l'exécutable principal : refus clair.
-        std::fs::remove_file(app.join("fidelis")).unwrap();
+        std::fs::remove_file(app.join(gui)).unwrap();
         assert!(copy_app_to(&key).unwrap_err().contains("introuvable"));
         let _ = std::fs::remove_dir_all(&base);
     }

@@ -269,7 +269,9 @@ impl Read for HashingReader<'_> {
 
 /// Nom de l'entrée dans l'archive : chemin relatif à la destination, séparé par « / ».
 fn entry_name(it: &Item, dest: &Path) -> String {
-    let rel = it.dst.strip_prefix(dest).unwrap_or(&it.dst);
+    // L'analyse construit les destinations à partir du chemin étendu (\\?\ sous Windows).
+    let long = fsutil::long_path(dest);
+    let rel = it.dst.strip_prefix(&long).or_else(|_| it.dst.strip_prefix(dest)).unwrap_or(&it.dst);
     rel.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect::<Vec<_>>().join("/")
 }
 
