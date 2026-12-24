@@ -246,6 +246,8 @@ component CheckBox inherits Rectangle {
 component Card inherits Rectangle {
     // Hauteur du bandeau de titre (0 = pas de bandeau).
     in property <length> head: 0px;
+    in property <color> band: Theme.hdbg;
+    in property <color> band-line: Theme.hdline;
     background: Theme.pn;
     border-radius: 16px;
     border-width: 1px;
@@ -255,10 +257,10 @@ component Card inherits Rectangle {
         y: 1px;
         width: root.width - 2px;
         height: root.head - 1px;
-        background: Theme.hdbg;
+        background: root.band;
         border-top-left-radius: 15px;
         border-top-right-radius: 15px;
-        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.hdline; }
+        Rectangle { y: parent.height - 1px; height: 1px; background: root.band-line; }
     }
 }
 
@@ -1471,6 +1473,8 @@ export component AppWindow inherits Window {
                         for h in root.help: Card {
                             // Titre de rubrique dans le bandeau jaune pâle, centré verticalement.
                             head: hth.height + 24px;
+                            band: root.dark ? #EFD98A : #FFF1B0;
+                            band-line: root.dark ? #C9B25E : #E8D27A;
                             HorizontalLayout {
                                 padding: 20px;
                                 padding-top: 12px;
@@ -1478,7 +1482,7 @@ export component AppWindow inherits Window {
                                 VerticalLayout {
                                     spacing: 10px;
                                     horizontal-stretch: 1;
-                                    hth := Text { text: h.title; font-size: 16px; font-weight: 800; color: Theme.hdtx; wrap: word-wrap; vertical-alignment: center; }
+                                    hth := Text { text: h.title; font-size: 16px; font-weight: 800; color: #3D3206; wrap: word-wrap; vertical-alignment: center; }
                                     Rectangle { height: 10px; }
                                     Text { text: h.body; font-size: 13px; color: Theme.tx; wrap: word-wrap; }
                                 }
