@@ -12,7 +12,7 @@
 @page {
   size: A4;
   margin: 20mm 18mm 20mm 18mm;
-  @bottom-left { content: "© S.BAILLEUL - ver 1.4.2 - Dec. 2026"; font-family: Inter; font-size: 8pt; color: #4C5875; }
+  @bottom-left { content: "© S.BAILLEUL - ver 1.5.0 - Dec. 2026"; font-family: Inter; font-size: 8pt; color: #4C5875; }
   @bottom-right { content: "Fidelis Copy · page " counter(page); font-family: Inter; font-size: 8pt; color: #4C5875; }
 }
 @page cover { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
@@ -92,7 +92,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <div class="desc">La copie de fichiers rapide, multi-thread et vérifiée octet par octet. Chaque fichier est relu sur la destination et son empreinte SHA est comparée à l'original, avec un journal complet et une archive scellée comme preuve.</div>
   </div>
   <div class="shot"><img src="img/m_done.png" alt="Fenêtre principale de Fidelis Copy après une copie fidèle"></div>
-  <div class="foot"><span>© S.BAILLEUL - ver 1.4.2 - Dec. 2026</span><span>Windows 10 · Windows 11 · Windows Server</span></div>
+  <div class="foot"><span>© S.BAILLEUL - ver 1.5.0 - Dec. 2026</span><span>Windows 10 · Windows 11 · Windows Server</span></div>
 </section>
 
 <!-- ───────── Sommaire ───────── -->
@@ -171,7 +171,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   <div class="kicker">Chapitre 2</div>
   <h1><span class="num">2</span>Installer Fidelis Copy</h1>
   <ol class="steps">
-    <li>Double-cliquez sur <b>FidelisCopy-1.4.2-setup.exe</b>.</li>
+    <li>Double-cliquez sur <b>FidelisCopy-1.5.0-setup.exe</b>.</li>
     <li>Choisissez <span class="ui">Installer pour tous les utilisateurs</span> (droits administrateur) ou <span class="ui">pour moi uniquement</span> (aucun droit particulier).</li>
     <li>Acceptez la licence (GNU GPL v3), puis gardez les options proposées :
       <br>• <b>Intégrer à l'Explorateur Windows</b> : ajoute « Coller avec Fidelis Copy » au clic droit et Fidelis Copy au menu <i>Envoyer vers</i>.
@@ -233,6 +233,8 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <div><b>15 Place libre</b> de la destination, avec une jauge : gris = déjà occupé, vert = ce que la copie va ajouter (rouge si cela ne tient pas). Survolez-la pour le détail.</div>
   </div>
   <div class="tip"><b>Infobulles :</b> laissez la souris une demi-seconde sur un bouton, une option ou un mode : une bulle explique en une phrase à quoi il sert. Pratique pour découvrir le logiciel sans ouvrir l'aide.</div>
+  <h2>Une longue liste de sources ? Survolez-la</h2>
+  <figure class="f78"><img src="img/m_sources_grand.png" alt="Liste des sources agrandie"><figcaption>Survolez la liste des sources un quart de seconde : elle s'agrandit par-dessus l'écran jusqu'en bas de la carte « Mode », avec toutes les lignes et les boutons « Retirer ». Elle reprend sa taille dès que la souris la quitte, ou avec « Réduire ».</figcaption></figure>
   <h2>Place disponible : la copie ne démarre que si elle tient</h2>
   <p>Au lancement, en copie réelle <b>comme en simulation</b>, Fidelis Copy analyse les sources, calcule ce qui sera <b>vraiment écrit</b> (en Différentielle, seulement les fichiers nouveaux ou modifiés), puis le compare à la place libre de la destination en gardant une petite marge de sécurité. Si cela ne tient pas, <b>rien n'est écrit</b> : une fenêtre indique ce qu'il faut copier, ce qui est libre et ce qui manque. L'Explorateur Windows, lui, commence la copie et s'arrête au milieu quand le disque est plein, en laissant une copie incomplète.</p>
   <figure class="f78" style="width:62%"><img src="img/m_space.png" alt="Espace insuffisant"><figcaption>La copie de 2,3 Go ne tient pas dans les 1000 Mo libres de la clé : rien n'est écrit. La simulation affiche le même avertissement.</figcaption></figure>
@@ -267,7 +269,19 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   </table>
   <div class="note"><b>Jamais de fichier à moitié copié :</b> chaque fichier est écrit sous un nom provisoire, vérifié, puis seulement renommé. Un arrêt, une coupure de courant ou un câble débranché ne laissent donc jamais un fichier tronqué sous son vrai nom dans la destination.</div>
   <h2>Simulation : le bouton passe en bleu clair</h2>
-  <figure class="f78"><img src="img/m_sim.png" alt="Simulation"><figcaption>Quand <span class="ui">Simulation</span> est cochée, le bouton devient bleu clair et affiche « Lancer la simulation (rien n'est écrit) ». Une vraie copie garde le bouton orange : impossible de confondre les deux. En simulation, la barre verte s'appelle « Analyse » et la barre « Vérification » reste vide, puisque rien n'est écrit.</figcaption></figure>
+  <figure class="f78"><img src="img/m_sim.png" alt="Simulation"><figcaption>Quand <span class="ui">Simulation</span> est cochée, le bouton devient bleu clair et affiche « Lancer la simulation (rien n'est copié) ». Une vraie copie garde le bouton orange : impossible de confondre les deux. En simulation, la barre verte s'appelle « Analyse » et la barre « Vérification » reste vide, puisque rien n'est copié.</figcaption></figure>
+  <h2>Simulation : la durée réelle annoncée à l'avance</h2>
+  <p>Un disque dur, un SSD, une clé USB, un partage réseau ou un NAS n'ont pas du tout la même vitesse. En fin de simulation, Fidelis Copy fait donc un <b>vrai test de vitesse de 3 à 5 secondes</b> et annonce une durée réaliste pour la copie réelle, vérification comprise.</p>
+  <figure class="f78"><img src="img/m_sim_done.png" alt="Durée estimée"><figcaption>La carte « Durée » affiche « ≈ 38 s · durée estimée ». Le résultat précise le support reconnu (ici un SSD NVMe), les débits d'écriture et de relecture mesurés et la vitesse de lecture des sources.</figcaption></figure>
+  <table>
+    <tr><th>Ce qui est mesuré</th><th>Comment</th></tr>
+    <tr><td>Écriture sur la destination</td><td>Un fichier test (au plus 256 Mo, jamais plus d'un vingtième de la place libre) est écrit jusqu'au disque.</td></tr>
+    <tr><td>Relecture (vérification)</td><td>Le fichier test est relu sans la mémoire cache de Windows, comme lors de la vérification.</td></tr>
+    <tr><td>Petits fichiers</td><td>32 petits fichiers sont créés : sur une clé USB ou un NAS, c'est souvent ce qui coûte le plus cher.</td></tr>
+    <tr><td>Lecture des sources</td><td>Un échantillon des plus gros fichiers est lu.</td></tr>
+    <tr><td>Processeur</td><td>Vitesse de l'empreinte choisie (SHA-256, SHA-512 ou BLAKE3), multipliée par le nombre de threads.</td></tr>
+  </table>
+  <div class="note"><b>Rien ne reste sur la destination :</b> le fichier test et les petits fichiers sont supprimés aussitôt. Si la place ou les droits manquent, le test est sauté et l'estimation se fait avec les autres mesures. La durée tient compte du mode (en Différentielle, seuls les fichiers à écrire comptent) et de la limite de débit. Elle est aussi inscrite au journal (ligne <code>ESTIMATION</code>) et dans le rapport HTML.</div>
 </section>
 
 <section>
@@ -378,7 +392,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <tr><td>Relire et vérifier la destination</td><td>Le cœur de la fidélité. À laisser coché.</td></tr>
     <tr><td>Écriture garantie sur disque</td><td>Oblige Windows à écrire physiquement chaque fichier avant de continuer. Protège d'une coupure de courant ou d'un retrait de clé USB.</td></tr>
     <tr><td>Copier les droits NTFS (ACL)</td><td>Reproduit les autorisations d'accès des fichiers. Utile entre serveurs d'un même domaine.</td></tr>
-    <tr><td>Simulation</td><td>N'écrit rien : le journal indique ce qui serait copié, ignoré ou supprimé.</td></tr>
+    <tr><td>Simulation</td><td>Ne copie rien : le journal indique ce qui serait copié, ignoré ou supprimé, et la durée réelle est estimée par un test de vitesse.</td></tr>
     <tr><td>Archiver le rapport</td><td>Crée l'archive .zip scellée en fin de copie.</td></tr>
     <tr><td>Exclure</td><td>Motifs séparés par « ; », par exemple <code>*.tmp; Thumbs.db; ~$*</code> (fichiers temporaires d'Office).</td></tr>
     <tr><td>Limite Mo/s</td><td>Plafonne le débit pour ne pas saturer le réseau pendant les heures de bureau. 0 = sans limite.</td></tr>
@@ -593,12 +607,12 @@ fidelisc run "Sauvegarde Projets"</pre>
   <h1><span class="num">11</span>Déploiement en entreprise par stratégie de groupe</h1>
   <p class="lead">Cette partie s'adresse à l'administrateur du domaine Active Directory.</p>
   <h2>Installation silencieuse</h2>
-<pre>FidelisCopy-1.4.2-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS /TASKS="explorer,addpath" /LOG="C:\Windows\Temp\FidelisCopy-install.log"</pre>
+<pre>FidelisCopy-1.5.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS /TASKS="explorer,addpath" /LOG="C:\Windows\Temp\FidelisCopy-install.log"</pre>
   <p><code>/TASKS</code> choisit les options : <code>explorer</code> (intégration à l'Explorateur), <code>addpath</code> (fidelisc dans le PATH), <code>desktopicon</code> (icône sur le Bureau). Désinstallation silencieuse : <code>"C:\Program Files\Fidelis Copy\unins000.exe" /VERYSILENT</code>.</p>
   <h2>Déployer sur les postes</h2>
   <p>L'installeur produit par Inno Setup est un .exe et non un .msi : on le déploie par <b>script de démarrage ordinateur</b>, ce qui fonctionne avec toutes les versions de Windows Server.</p>
   <ol class="steps">
-    <li>Copiez <code>FidelisCopy-1.4.2-setup.exe</code> et <code>Installer-FidelisCopy.cmd</code> (dossier <i>Deploiement</i> de l'installation) dans un partage accessible en lecture aux <i>Ordinateurs du domaine</i>, par exemple <code>\\domaine\NETLOGON\FidelisCopy\</code>.</li>
+    <li>Copiez <code>FidelisCopy-1.5.0-setup.exe</code> et <code>Installer-FidelisCopy.cmd</code> (dossier <i>Deploiement</i> de l'installation) dans un partage accessible en lecture aux <i>Ordinateurs du domaine</i>, par exemple <code>\\domaine\NETLOGON\FidelisCopy\</code>.</li>
     <li>Dans la console Gestion des stratégies de groupe, créez une GPO liée à l'unité d'organisation des postes.</li>
     <li>Configuration ordinateur › Stratégies › Paramètres Windows › Scripts › <span class="ui">Démarrage</span> › Ajouter › <code>\\domaine\NETLOGON\FidelisCopy\Installer-FidelisCopy.cmd</code>.</li>
     <li>Au démarrage suivant, le script installe Fidelis Copy s'il est absent ou dans une autre version, puis ne fait plus rien. Journal : <code>C:\Windows\Temp\FidelisCopy-install.log</code>.</li>

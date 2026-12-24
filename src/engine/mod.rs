@@ -6,6 +6,7 @@ pub mod remote_copy;
 pub mod report;
 pub mod scan;
 pub mod space;
+pub mod speed;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -297,6 +298,9 @@ pub struct RunSummary {
     /// Contrôle de la place disponible sur la destination, fait avant toute écriture.
     #[serde(default)]
     pub space: Option<space::SpaceCheck>,
+    /// Simulation : test de vitesse des supports et durée estimée de la vraie copie.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimate: Option<speed::Estimate>,
 }
 
 impl RunSummary {

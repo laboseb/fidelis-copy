@@ -1342,8 +1342,22 @@ fn tick(ui: &AppWindow, app: &Rc<RefCell<App>>) {
                 if s.cancelled && s.rolled_back > 0 {
                     text = format!("Arrêt d'urgence : {} fichier(s) créés par cette copie ont été effacés de la destination. Les fichiers qui existaient déjà avant ont été conservés. Le journal détaille chaque fichier.", group(s.rolled_back));
                 }
+                ui.set_dur_sub("".into());
                 if s.task.dry_run {
-                    text = "Rien n'a été écrit. Ouvrez le journal pour voir ce qui serait copié, ignoré ou supprimé.".into();
+                    text = "Rien n'a été écrit (le fichier du test de vitesse a été supprimé). Ouvrez le journal pour voir ce qui serait copié, ignoré ou supprimé.".into();
+                    if let Some(e) = &s.estimate {
+                        ui.set_elapsed_text(e.short().into());
+                        ui.set_dur_sub("durée estimée".into());
+                        text = format!(
+                            "Durée estimée de la vraie copie : {} pour {} fichier(s), {}{}.\n{}\n{}",
+                            report::human_duration(e.seconds),
+                            group(e.files),
+                            report::human_bytes(e.bytes),
+                            if e.verify { ", vérification comprise" } else { "" },
+                            e.detail(),
+                            text
+                        );
+                    }
                 }
                 if let Some(sp) = &s.space {
                     if !sp.ok() {
@@ -1401,7 +1415,7 @@ fn shorten(s: &str) -> String {
 
 fn running_phase(ui: &AppWindow) -> &'static str {
     if ui.get_run_sim() {
-        "Simulation en cours : rien n'est écrit"
+        "Simulation en cours : rien n'est copié"
     } else {
         "Copie et vérification en cours"
     }

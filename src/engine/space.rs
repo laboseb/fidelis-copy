@@ -28,7 +28,7 @@ impl VolumeInfo {
 }
 
 /// Premier dossier existant en remontant (la destination n'existe souvent pas encore).
-fn existing_ancestor(p: &Path) -> Option<PathBuf> {
+pub(super) fn existing_ancestor(p: &Path) -> Option<PathBuf> {
     let p = std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
     let mut cur = Some(p.as_path());
     while let Some(c) = cur {

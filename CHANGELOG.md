@@ -1,5 +1,13 @@
 # Historique des versions
 
+## 1.5.0 (24/12/2026), durée réaliste en simulation
+
+- Simulation : test de vitesse réel de 3 à 5 secondes (écriture puis relecture sans cache d'un fichier test d'au plus 256 Mo sur la destination, coût des petits fichiers, lecture des sources, vitesse de l'empreinte), puis durée estimée de la vraie copie, vérification comprise. Aussi vers un NAS ou un cloud (SFTP, WebDAV, FTPS, FTP). Le fichier test est supprimé aussitôt.
+- Type de support reconnu et affiché : disque dur, SSD, SSD NVMe, disque ou SSD USB, clé USB, carte mémoire, RAM disk ou disque virtuel, lecteur réseau, serveur distant (avec le nom du modèle quand Windows le donne).
+- Durée estimée dans la carte DURÉE, le résultat, le journal (ligne ESTIMATION) et le rapport HTML.
+- Liste des sources : au survol, elle s'agrandit en superposition jusqu'en bas de la carte Mode, et reprend sa taille quand la souris la quitte (ou avec « Réduire »).
+- Aide en ligne : titres de rubrique sur un bandeau jaune, une ligne vide entre les paragraphes et les étapes.
+
 ## 1.4.2 (23/12/2026), connexions
 
 - Connexions SFTP / WebDAV / FTPS / FTP : dès qu'un champ est rempli (serveur, utilisateur, mot de passe, dossier, clé), les autres types sont grisés ; les réglages d'un type ne se retrouvent plus dans les autres. « Changer de type » vide les champs (mot de passe à ressaisir) pour en choisir un autre.

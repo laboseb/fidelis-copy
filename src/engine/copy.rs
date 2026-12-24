@@ -4,6 +4,7 @@ use super::hash::Hasher;
 use super::report::{self, RunLog};
 use super::scan::{self, Item, TMP_SUFFIX};
 use super::space;
+use super::speed;
 use super::{FileRecord, HashAlgo, Mode, Progress, RunSummary, Status, TaskSpec};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -102,7 +103,7 @@ pub(super) fn open_src(p: &Path) -> io::Result<File> {
 }
 
 /// Ouvre en lecture sans cache Windows : on relit vraiment ce qui est sur le disque.
-fn open_uncached(p: &Path) -> io::Result<File> {
+pub(super) fn open_uncached(p: &Path) -> io::Result<File> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
@@ -139,7 +140,7 @@ fn read_full(f: &mut File, buf: &mut [u8]) -> io::Result<usize> {
 /// chaque appel doit partir d'une adresse et d'une longueur multiples du secteur.
 /// Une lecture qui ne remplit pas un multiple de 4 Kio signifie la fin du fichier :
 /// on ne relance jamais une lecture à une position non alignée (erreur 87 sous Windows).
-fn read_full_aligned(f: &mut File, buf: &mut [u8]) -> io::Result<usize> {
+pub(super) fn read_full_aligned(f: &mut File, buf: &mut [u8]) -> io::Result<usize> {
     let mut n = 0;
     while n < buf.len() {
         match f.read(&mut buf[n..]) {
@@ -593,6 +594,30 @@ pub fn run_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path, archi
     }
     let skip_all = space_abort;
 
+    // Simulation : test de vitesse réel pour une durée réaliste (fichier test supprimé aussitôt).
+    let estimate = if spec.dry_run {
+        progress.set_slot(0, "Test de vitesse des supports", "test", 0.0);
+        let mut e = speed::Estimate { threads, verify: spec.verify, limit_mbs: spec.bandwidth_mbs as f64, ..Default::default() };
+        let mut src_files = vec![];
+        for it in &scan.items {
+            if matches!(spec.mode, Mode::Differential | Mode::Mirror) && same_file(it) {
+                continue;
+            }
+            e.files += 1;
+            e.bytes += it.size;
+            src_files.push((it.src.clone(), it.size));
+        }
+        e.src_media = spec.sources.first().map(|p| speed::media_label(p)).unwrap_or_default();
+        speed::test_local(&spec.dest, spec.flush, &mut e);
+        e.src_mbs = speed::source_speed(&src_files);
+        e.hash_mbs = speed::hash_speed(spec.algo);
+        e.compute();
+        log.line(&e.line());
+        Some(e)
+    } else {
+        None
+    };
+
     // Dossiers créés par cette copie, pour pouvoir les retirer après un arrêt d'urgence.
     let mut new_dirs: Vec<PathBuf> = vec![];
     if !spec.dry_run && !skip_all {
@@ -750,6 +775,7 @@ pub fn run_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path, archi
         log_seal: String::new(),
         mail_status: String::new(),
         space: Some(space),
+        estimate,
     };
     report::finalize(&mut summary, &records, &log, archive_dir)?;
     progress.finished.store(true, Ordering::Relaxed);

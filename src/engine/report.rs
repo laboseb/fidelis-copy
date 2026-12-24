@@ -269,7 +269,7 @@ tr.err td{{background:#FBEDE5}} footer{{padding:16px 40px;color:#4C5875;font-siz
 <header><div class="s">Fidelis Copy · rapport de tâche</div><h1>{name}</h1></header>
 <main><div class="v">{verdict}</div>
 <p>Du {start} au {end} · mode {mode} · empreinte {algo} · {threads} threads · processeur {cpu}</p>
-<p><b>Sources :</b> {sources}<br><b>Destination :</b> {dest}</p>
+<p><b>Sources :</b> {sources}<br><b>Destination :</b> {dest}</p>{estimate}
 <div class="k"><div>Fichiers copiés<b>{fok}</b></div><div>Identiques ignorés<b>{fsame}</b></div><div>Erreurs<b>{err}</b></div><div>Volume · débit<b>{vol} · {speed:.0} Mo/s</b></div><div>Durée de la tâche<b>{hms}</b></div></div>
 <table><thead><tr><th>Résultat</th><th>Source</th><th>Destination</th><th>Taille</th><th>Empreinte {algo}</th></tr></thead><tbody>
 {rows}</tbody></table></main>
@@ -294,5 +294,13 @@ tr.err td{{background:#FBEDE5}} footer{{padding:16px 40px;color:#4C5875;font-siz
         rows = rows,
         dur = human_duration(s.seconds),
         hms = hms(s.seconds),
+        estimate = s.estimate.as_ref().map(|e| format!(
+            "<p style=\"background:#FFF1B0;border:1px solid #E8D27A;border-radius:10px;padding:12px 16px\"><b>Durée estimée de la vraie copie : {}</b> pour {} fichier(s), {}{}.<br>{}</p>",
+            esc(&human_duration(e.seconds)),
+            e.files,
+            esc(&human_bytes(e.bytes)),
+            if e.verify { ", vérification comprise" } else { "" },
+            esc(&e.detail())
+        )).unwrap_or_default(),
     )
 }

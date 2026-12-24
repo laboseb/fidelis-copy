@@ -420,6 +420,44 @@ pub fn run_remote_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path
         }
     }
 
+    // Simulation : test de vitesse réel sur le serveur (fichier test supprimé aussitôt).
+    let estimate = if spec.dry_run && fatal.is_none() {
+        progress.set_slot(0, "Test de vitesse du serveur", "test", 0.0);
+        let mut e = super::speed::Estimate { threads, verify: spec.verify, limit_mbs: spec.bandwidth_mbs as f64, ..Default::default() };
+        let mut src_files = vec![];
+        for it in &scan.items {
+            let ex = before.get(&remote::join(&root, &rel_of(&it.dst)));
+            if matches!(spec.mode, Mode::Differential | Mode::Mirror) && same_remote(it, ex) {
+                continue;
+            }
+            e.files += 1;
+            e.bytes += it.size;
+            src_files.push((it.src.clone(), it.size));
+        }
+        e.src_media = spec.sources.first().map(|p| super::speed::media_label(p)).unwrap_or_default();
+        let media = conn.as_ref().map(|c| format!("serveur {} ({})", c.kind.label(), c.host)).unwrap_or_else(|| "serveur distant".into());
+        if let Some(r) = first.as_mut() {
+            // Dossier existant le plus proche de la destination.
+            let mut dir = Some(root.clone());
+            while let Some(d) = dir.clone() {
+                if matches!(r.stat(&d), Ok(Some(ref en)) if en.is_dir) || d == "/" {
+                    break;
+                }
+                dir = remote::parent(&d);
+            }
+            super::speed::test_remote(r.as_mut(), &dir.unwrap_or_else(|| "/".into()), media, &mut e);
+        } else {
+            e.dest_media = media;
+        }
+        e.src_mbs = super::speed::source_speed(&src_files);
+        e.hash_mbs = super::speed::hash_speed(spec.algo);
+        e.compute();
+        log.line(&e.line());
+        Some(e)
+    } else {
+        None
+    };
+
     let new_dirs: Mutex<Vec<String>> = Mutex::new(vec![]);
     let known_dirs: Mutex<HashSet<String>> = Mutex::new(before.iter().filter(|(_, e)| e.is_dir).map(|(p, _)| p.clone()).collect());
     if !before.is_empty() || first.as_mut().map(|r| matches!(r.stat(&root), Ok(Some(_)))).unwrap_or(false) {
@@ -610,6 +648,7 @@ pub fn run_remote_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path
         log_seal: String::new(),
         mail_status: String::new(),
         space,
+        estimate,
     };
     report::finalize(&mut summary, &records, &log, archive_dir)?;
     progress.finished.store(true, Ordering::Relaxed);

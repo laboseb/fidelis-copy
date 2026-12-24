@@ -115,6 +115,9 @@ fn full(kind: Kind, port: u16, base: &str, server_root: &str) {
     let before = files_under(&server_dir);
     let s4 = run_task(&sp, Progress::new(), &data, &work.join("arch")).unwrap();
     assert_eq!(s4.errors, 0);
+    // Le test de vitesse a eu lieu sur le serveur, et son fichier a disparu.
+    let e = s4.estimate.as_ref().expect("estimation");
+    assert!(e.tested && e.write_mbs > 0.0 && e.read_mbs > 0.0 && e.seconds > 0.0, "{tag} : {e:?}");
     assert_eq!(files_under(&server_dir), before);
     sp.dry_run = false;
 

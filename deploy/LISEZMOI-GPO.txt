@@ -1,7 +1,7 @@
 Fidelis Copy - déploiement par stratégie de groupe (GPO)
 ========================================================
 
-1. Copier FidelisCopy-1.4.2-setup.exe et Installer-FidelisCopy.cmd dans un partage
+1. Copier FidelisCopy-1.5.0-setup.exe et Installer-FidelisCopy.cmd dans un partage
    accessible en lecture aux « Ordinateurs du domaine ».
 2. GPMC : nouvelle GPO liée à l'OU des postes > Configuration ordinateur > Stratégies >
    Paramètres Windows > Scripts > Démarrage > Ajouter > \\partage\Installer-FidelisCopy.cmd

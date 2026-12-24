@@ -391,6 +391,8 @@ export component AppWindow inherits Window {
     in property <string> volume-text;
     in property <string> speed-text: "–";
     in property <string> eta-text: "–";
+    // Simulation : sous-titre de la carte DURÉE (« durée estimée de la vraie copie »).
+    in property <string> dur-sub: "";
     in property <string> elapsed-text: "–";
     in property <string> files-text: "0";
     in property <string> files-sub;
@@ -950,7 +952,7 @@ export component AppWindow inherits Window {
                                     }
                                     Row {
                                         CheckBox { tip: "Oblige Windows à écrire réellement chaque fichier avant de passer au suivant. Plus sûr si une clé USB est retirée ou en cas de coupure de courant."; text: "Écriture garantie sur disque"; checked <=> root.flush; enabled: !root.running; }
-                                        CheckBox { tip: "Montre ce qui serait copié, ignoré ou supprimé, sans rien écrire. Le bouton de lancement devient bleu clair."; text: "Simulation (n'écrit rien)"; checked <=> root.dry-run; enabled: !root.running; }
+                                        CheckBox { tip: "Montre ce qui serait copié, ignoré ou supprimé, sans rien copier, et estime la durée réelle grâce à un court test de vitesse (fichier test supprimé aussitôt). Le bouton de lancement devient bleu clair."; text: "Simulation (rien n'est copié)"; checked <=> root.dry-run; enabled: !root.running; }
                                     }
                                     Row {
                                         CheckBox { tip: "Range le journal et les rapports dans un fichier .zip scellé, preuve de la copie."; text: "Archiver le rapport (.zip scellé)"; checked <=> root.archive; enabled: !root.running && !root.lock-archive; }
@@ -1048,7 +1050,7 @@ export component AppWindow inherits Window {
                                 HorizontalLayout {
                                     spacing: 10px;
                                     Stat { label: "DÉBIT"; value: root.speed-text; sub: " "; width: stats.cw; }
-                                    Stat { label: "DURÉE"; value: root.elapsed-text; sub: root.running ? "reste " + root.eta-text : (root.has-result ? "temps total de la tâche" : " "); width: stats.cw; }
+                                    Stat { label: "DURÉE"; value: root.elapsed-text; sub: root.running ? "reste " + root.eta-text : (root.has-result ? (root.dur-sub != "" ? root.dur-sub : "temps total de la tâche") : " "); width: stats.cw; }
                                 }
                                 HorizontalLayout {
                                     spacing: 10px;
@@ -1107,7 +1109,7 @@ export component AppWindow inherits Window {
                             }
                             Rectangle { vertical-stretch: 1; }
                             if !root.running: Btn {
-                                text: root.dry-run ? "Lancer la simulation (rien n'est écrit)" : root.mode == 3 ? "Lancer le déplacement" : "Lancer la copie";
+                                text: root.dry-run ? "Lancer la simulation (rien n'est copié)" : root.mode == 3 ? "Lancer le déplacement" : "Lancer la copie";
                                 tip: root.dry-run ? "Simulation : montre ce qui serait fait, sans rien écrire. Décochez « Simulation » pour faire la vraie copie." : "Lancer la vraie copie, avec vérification de chaque fichier.";
                                 primary: !root.dry-run;
                                 sim: root.dry-run;
