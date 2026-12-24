@@ -41,6 +41,7 @@ export struct HistRow { name: string, date: string, files: string, volume: strin
 export struct LogLine { text: string, kind: int }
 export struct HelpSection { title: string, body: string }
 export struct SourceRow { path: string, dir: bool, detail: string, idx: int }
+export struct PickRow { name: string, dir: bool, detail: string }
 export struct ConnRow { name: string, detail: string, warn: bool }
 
 component Icon inherits Path {
@@ -147,6 +148,36 @@ component LinkBtn inherits Text {
     font-weight: 600;
     accessible-role: button;
     ta := TipArea { tip: root.tip; mouse-cursor: pointer; clicked => { Tip.visible = false; root.clicked(); } }
+}
+
+// Pictogramme « information » : un i dans un cercle.
+component InfoIcon inherits Rectangle {
+    in property <color> c: Theme.tq;
+    width: 15px;
+    height: 15px;
+    border-radius: 7.5px;
+    border-width: 1.5px;
+    border-color: c;
+    Text { text: "i"; color: c; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; width: parent.width; height: parent.height; }
+}
+
+// Mention « des informations sont présentes dans la destination ».
+component InfoNote inherits Rectangle {
+    in property <string> tip;
+    in property <string> text: "DES INFORMATIONS SONT PRÉSENTES DANS LA DESTINATION";
+    height: 24px;
+    border-radius: 6px;
+    background: Theme.tq.with-alpha(0.13);
+    border-width: 1px;
+    border-color: Theme.tq.with-alpha(0.5);
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 10px;
+        spacing: 7px;
+        InfoIcon { y: (parent.height - self.height) / 2; }
+        Text { text: root.text; color: Theme.tq; font-size: 11px; font-weight: 700; vertical-alignment: center; }
+    }
+    TipArea { tip: root.tip; }
 }
 
 component Seg inherits Rectangle {
@@ -518,7 +549,10 @@ export component AppWindow inherits Window {
     in property <[string]> pick-conns;
     in-out property <int> pick-conn: -1;
     in-out property <string> pick-path: "/";
-    in property <[string]> pick-dirs;
+    in property <[PickRow]> pick-dirs;
+    in property <string> pick-info;
+    in-out property <string> dest-info;
+    in-out property <string> dest-info-for;
     in property <string> pick-status;
     in property <bool> pick-busy;
     callback browse-remote();
@@ -912,6 +946,8 @@ export component AppWindow inherits Window {
                                         alignment: LayoutAlignment.start;
                                         Btn { tip: "Choisir le dossier où les fichiers seront copiés : disque, clé USB ou partage réseau."; text: "Parcourir"; enabled: !root.running; clicked => { root.browse-dest(); } }
                                         Btn { tip: "Envoyer la copie vers un serveur : NAS Synology, Infomaniak kDrive, serveur SFTP, WebDAV ou FTP. Les connexions se créent dans Paramètres."; text: "Serveur…"; enabled: !root.running; clicked => { root.browse-remote(); } }
+                                        Rectangle { width: 4px; }
+                                        if root.dest-info != "": InfoNote { y: (parent.height - self.height) / 2; tip: root.dest-info; }
                                     }
                                 }
                             }
@@ -1962,7 +1998,7 @@ export component AppWindow inherits Window {
                 TouchArea { }
                 Card {
                     CloseX { x: parent.width - 42px; y: 12px; clicked => { root.pick-open = false; } }
-                    width: 640px;
+                    width: 780px;
                     height: 600px;
                     VerticalLayout {
                         padding: 24px;
@@ -1977,7 +2013,9 @@ export component AppWindow inherits Window {
                             label: "CONNEXION";
                             HorizontalLayout {
                                 alignment: LayoutAlignment.start;
+                                spacing: 14px;
                                 Seg { items: root.pick-conns; selected: root.pick-conn; changed(i) => { root.pick-select(i); } }
+                                if root.pick-info != "" && !root.pick-busy: InfoNote { y: (parent.height - self.height) / 2; tip: root.pick-info; }
                             }
                         }
                         if root.pick-conn >= 0: Field {
@@ -2001,12 +2039,15 @@ export component AppWindow inherits Window {
                                     for d in root.pick-dirs: Rectangle {
                                         height: 30px;
                                         border-radius: 6px;
-                                        background: dta.has-hover ? Theme.pn2h : transparent;
+                                        background: d.dir && dta.has-hover ? Theme.pn2h : transparent;
                                         HorizontalLayout {
                                             padding-left: 10px;
-                                            Text { text: "▸   " + d; color: Theme.tx; font-size: 13px; vertical-alignment: center; overflow: elide; }
+                                            padding-right: 12px;
+                                            spacing: 10px;
+                                            Text { text: (d.dir ? "▸   " : "      ") + d.name; color: d.dir ? Theme.tx : Theme.mu; font-size: 13px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                            Text { text: d.detail; color: d.dir ? Theme.tq : Theme.mu; font-size: 11px; vertical-alignment: center; horizontal-stretch: 0; }
                                         }
-                                        dta := TouchArea { mouse-cursor: pointer; clicked => { root.pick-enter(d); } }
+                                        dta := TouchArea { mouse-cursor: d.dir ? MouseCursor.pointer : MouseCursor.default; clicked => { if (d.dir) { root.pick-enter(d.name); } } }
                                     }
                                 }
                             }

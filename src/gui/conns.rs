@@ -1,6 +1,7 @@
 //! Rubrique « Connexions » (Paramètres) et choix d'un dossier sur un serveur distant.
 //! Toute opération réseau tourne dans un thread : l'interface ne se fige jamais.
-use crate::{AppWindow, ConnRow};
+use crate::{AppWindow, ConnRow, PickRow};
+use fidelis_copy::engine::report::human_bytes;
 use fidelis_copy::remote::{self, secrets, Connection, Kind};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -293,7 +294,8 @@ pub fn install(ui: &AppWindow, app: &Rc<RefCell<crate::App>>) {
             let idx = if idx < 0 && !names.is_empty() { 0 } else { idx };
             ui.set_pick_conn(idx);
             ui.set_pick_path(path.into());
-            ui.set_pick_dirs(ModelRc::new(VecModel::from(Vec::<SharedString>::new())));
+            ui.set_pick_dirs(ModelRc::new(VecModel::from(Vec::<PickRow>::new())));
+            ui.set_pick_info("".into());
             ui.set_pick_status("".into());
             ui.set_pick_open(true);
             if idx >= 0 {
@@ -344,6 +346,8 @@ pub fn install(ui: &AppWindow, app: &Rc<RefCell<crate::App>>) {
             let list = remote::load_all();
             let Some(c) = list.get(ui.get_pick_conn().max(0) as usize) else { return };
             ui.set_dest(remote::display(&c.name, &ui.get_pick_path()).into());
+            ui.set_dest_info(ui.get_pick_info());
+            ui.set_dest_info_for(ui.get_dest());
             ui.set_pick_open(false);
         });
     }
@@ -366,40 +370,83 @@ fn list_dir(ui: &AppWindow, create: bool) {
     ui.set_pick_busy(true);
     let w = ui.as_weak();
     std::thread::spawn(move || {
-        let res = (|| -> std::io::Result<(Vec<String>, String)> {
+        let res = (|| -> std::io::Result<(Vec<remote::Entry>, String)> {
             let mut r = remote::open(&c)?;
             let mut note = String::new();
             if create {
                 let made = remote::mkdir_all(r.as_mut(), &path)?;
                 note = if made.is_empty() { "Ce dossier existe déjà. ".into() } else { "Dossier créé. ".into() };
             }
-            let mut dirs: Vec<String> = r.list(&path)?.into_iter().filter(|e| e.is_dir).map(|e| e.name).collect();
-            dirs.sort_by_key(|d| d.to_lowercase());
-            Ok((dirs, note))
+            let mut items = r.list(&path)?;
+            items.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+            Ok((items, note))
         })();
+        let full = if c.base.trim_matches('/').is_empty() { path.clone() } else { format!("{}{}", remote::norm_path(&c.base), if path == "/" { String::new() } else { path.clone() }) };
         let _ = w.upgrade_in_event_loop(move |ui| {
             ui.set_pick_busy(false);
             match res {
-                Ok((dirs, note)) => {
-                    let n = dirs.len();
-                    ui.set_pick_dirs(ModelRc::new(VecModel::from(dirs.into_iter().map(SharedString::from).collect::<Vec<_>>())));
-                    ui.set_pick_status(format!("{note}{n} sous-dossier(s). La copie ira dans « {} » sur « {} ».", path, c.name).into());
+                Ok((items, note)) => {
+                    let nd = items.iter().filter(|e| e.is_dir).count();
+                    let nf = items.len() - nd;
+                    let bytes: u64 = items.iter().filter(|e| !e.is_dir).map(|e| e.size).sum();
+                    let names: Vec<String> = items.iter().take(3).map(|e| e.name.clone()).collect();
+                    ui.set_pick_info(content_info(nd, nf, bytes, &names, items.len() > 3).into());
+                    let rows: Vec<PickRow> = items
+                        .into_iter()
+                        .map(|e| PickRow { name: e.name.into(), dir: e.is_dir, detail: if e.is_dir { "DOSSIER".into() } else { human_bytes(e.size).into() } })
+                        .collect();
+                    ui.set_pick_dirs(ModelRc::new(VecModel::from(rows)));
+                    ui.set_pick_status(
+                        format!(
+                            "{note}{nd} sous-dossier(s), {nf} fichier(s). La copie ira dans « {} » sur « {} »{}.",
+                            path,
+                            c.name,
+                            if full != path { format!(" (chemin complet sur le serveur : {full})") } else { String::new() }
+                        )
+                        .into(),
+                    );
                 }
                 Err(e) => {
-                    ui.set_pick_dirs(ModelRc::new(VecModel::from(Vec::<SharedString>::new())));
+                    ui.set_pick_dirs(ModelRc::new(VecModel::from(Vec::<PickRow>::new())));
+                    ui.set_pick_info("".into());
                     let m = e.to_string();
-                    let hint = if m.contains("introuvable") || m.contains("No such") || m.contains("404") || m.contains("550") {
-                        " Ce dossier n'existe pas encore : cliquez sur « Créer », ou choisissez-le quand même (il sera créé à la copie)."
-                    } else if m.contains("permission") || m.contains("Permission") || m.contains("403") || m.contains("refus") {
-                        " Ce compte n'a pas le droit d'écrire ici : choisissez un dossier de votre espace (sur un NAS Synology, un dossier partagé comme /home ou /Sauvegardes)."
+                    let ml = m.to_lowercase();
+                    let hint = if ml.contains("introuvable") || ml.contains("no such") || m.contains("404") || m.contains("550") {
+                        if full != path {
+                            format!(" Les chemins sont comptés à partir du dossier de base de la connexion (« {} ») : « {} » désigne donc « {full} » sur le serveur. Pour copier dans le dossier de base lui-même, revenez à « / » avec « ↑ ». Sinon cliquez sur « Créer », ou choisissez-le quand même (il sera créé à la copie).", remote::norm_path(&c.base), path)
+                        } else {
+                            " Ce dossier n'existe pas sur le serveur (sur un NAS Synology, le chemin commence par le nom du dossier partagé, par exemple /Sauvegardes). Cliquez sur « ↑ » pour voir les dossiers disponibles, sur « Créer », ou choisissez-le quand même (il sera créé à la copie).".to_string()
+                        }
+                    } else if ml.contains("permission") || m.contains("403") || ml.contains("refus") {
+                        " Ce compte n'a pas le droit d'écrire ici : choisissez un dossier de votre espace (sur un NAS Synology, un dossier partagé comme /home ou /Sauvegardes).".to_string()
                     } else if m.contains("EMPREINTE") || m.contains("CERTIFICAT") {
-                        " Ouvrez Paramètres › Connexions › Modifier puis « Tester » pour accepter le serveur."
+                        " Ouvrez Paramètres › Connexions › Modifier puis « Tester » pour accepter le serveur.".to_string()
                     } else {
-                        ""
+                        String::new()
                     };
                     ui.set_pick_status(format!("{m}.{hint}").into());
                 }
             }
         });
     });
+}
+
+/// Infobulle de la mention « des informations sont présentes dans la destination » (vide si le dossier est vide).
+pub fn content_info(dirs: usize, files: usize, bytes: u64, names: &[String], more: bool) -> String {
+    if dirs + files == 0 {
+        return String::new();
+    }
+    let mut parts = vec![];
+    if dirs > 0 {
+        parts.push(format!("{dirs} dossier{}", if dirs > 1 { "s" } else { "" }));
+    }
+    if files > 0 {
+        parts.push(format!("{files} fichier{} ({})", if files > 1 { "s" } else { "" }, human_bytes(bytes)));
+    }
+    format!(
+        "Ce dossier contient déjà {} : {}{}.\nTout copier et Différentielle les conservent (un fichier de même nom est remplacé ou, s'il est identique, ignoré). Synchroniser supprime ceux qui ne sont pas dans les sources. Lancez une simulation pour voir le détail.",
+        parts.join(" et "),
+        names.join(", "),
+        if more { ", …" } else { "" }
+    )
 }

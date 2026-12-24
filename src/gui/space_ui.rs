@@ -26,7 +26,7 @@ pub struct SpaceState {
     usb_root: Option<PathBuf>,
     /// Résultats des calculs en arrière-plan, relevés par la minuterie (génération, valeur).
     src_res: Arc<Mutex<Option<(u64, Vec<(PathBuf, (u64, u64))>)>>>,
-    dest_res: Arc<Mutex<Option<(u64, Option<VolumeInfo>)>>>,
+    dest_res: Arc<Mutex<Option<(u64, Option<VolumeInfo>, String)>>>,
 }
 
 /// Destination locale saisie (None pour un serveur distant ou un champ vide).
@@ -77,14 +77,20 @@ pub fn poll(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let g = a.space.gen_dest.fetch_add(1, Ordering::SeqCst) + 1;
         let gen = a.space.gen_dest.clone();
         if let Some(d) = dest {
+            ui.set_dest_info("".into());
+            ui.set_dest_info_for("".into());
             let out = a.space.dest_res.clone();
             // Un partage réseau injoignable peut bloquer plusieurs secondes : jamais sur le fil de l'interface.
             std::thread::spawn(move || {
                 let v = space::volume_info(&d);
+                let info = local_content(&d);
                 if gen.load(Ordering::SeqCst) == g {
-                    *out.lock().unwrap() = Some((g, v));
+                    *out.lock().unwrap() = Some((g, v, info));
                 }
             });
+        } else if ui.get_dest_info_for() != ui.get_dest() {
+            // Serveur distant : la mention vient du sélecteur « Serveur… », valable pour ce chemin seulement.
+            ui.set_dest_info("".into());
         }
     }
     // Résultats arrivés depuis le dernier passage.
@@ -99,9 +105,10 @@ pub fn poll(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         }
     }
     let dst = a.space.dest_res.lock().unwrap().take();
-    if let Some((g, v)) = dst {
+    if let Some((g, v, info)) = dst {
         if g == a.space.gen_dest.load(Ordering::SeqCst) {
             a.space.dest_vol = v;
+            ui.set_dest_info(info.into());
         }
     }
     drop(a);
@@ -269,4 +276,26 @@ pub fn install(ui: &AppWindow, app: &Rc<RefCell<App>>) {
             }
         });
     }
+}
+
+/// Contenu déjà présent dans une destination locale (vide si le dossier est vide ou n'existe pas encore).
+fn local_content(d: &std::path::Path) -> String {
+    let Ok(rd) = std::fs::read_dir(fidelis_copy::engine::fsutil::long_path(d)) else { return String::new() };
+    let (mut dirs, mut files, mut bytes, mut names, mut more) = (0usize, 0usize, 0u64, Vec::new(), false);
+    for e in rd.flatten().take(5000) {
+        let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        if is_dir {
+            dirs += 1;
+        } else {
+            files += 1;
+            bytes += e.metadata().map(|m| m.len()).unwrap_or(0);
+        }
+        if names.len() < 3 {
+            names.push(e.file_name().to_string_lossy().to_string());
+        } else {
+            more = true;
+        }
+    }
+    names.sort_by_key(|n| n.to_lowercase());
+    super::conns::content_info(dirs, files, bytes, &names, more)
 }
