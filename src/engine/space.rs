@@ -270,9 +270,18 @@ fn remove_tree(p: &Path, files: &mut u64, bytes: &mut u64, on_file: &dyn Fn(u64)
 }
 
 /// Taille totale et nombre de fichiers des sources (affichage sous la liste). `stop` interrompt le calcul.
+/// Taille et nombre de fichiers de chaque source, dans l'ordre de la liste.
+pub fn measure_each(sources: &[PathBuf], excludes: &[String], stop: &dyn Fn() -> bool) -> Vec<(u64, u64)> {
+    sources.iter().map(|s| if stop() { (0, 0) } else { measure_from(std::slice::from_ref(s), sources, excludes, stop) }).collect()
+}
+
 pub fn measure_sources(sources: &[PathBuf], excludes: &[String], stop: &dyn Fn() -> bool) -> (u64, u64) {
+    measure_from(sources, sources, excludes, stop)
+}
+
+fn measure_from(start: &[PathBuf], sources: &[PathBuf], excludes: &[String], stop: &dyn Fn() -> bool) -> (u64, u64) {
     let (mut bytes, mut files) = (0u64, 0u64);
-    let mut stack: Vec<PathBuf> = sources.to_vec();
+    let mut stack: Vec<PathBuf> = start.to_vec();
     while let Some(p) = stack.pop() {
         if stop() {
             break;

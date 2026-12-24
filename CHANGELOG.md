@@ -6,6 +6,8 @@
 - Type de support reconnu et affiché : disque dur, SSD, SSD NVMe, disque ou SSD USB, clé USB, carte mémoire, RAM disk ou disque virtuel, lecteur réseau, serveur distant (avec le nom du modèle quand Windows le donne).
 - Durée estimée dans la carte DURÉE, le résultat, le journal (ligne ESTIMATION) et le rapport HTML.
 - Liste des sources : au survol, elle s'agrandit en superposition jusqu'en bas de la carte Mode, et reprend sa taille quand la souris la quitte (ou avec « Réduire »).
+- Carte DÉBIT en simulation : débit moyen estimé de la vraie copie, cohérent avec la durée affichée (et non plus la vitesse d'analyse).
+- Liste des sources : taille réelle de chaque dossier, et tri « ↕ Trier » (nom A→Z, Z→A, taille décroissante ou croissante).
 - Aide en ligne : titres de rubrique sur un bandeau jaune, une ligne vide entre les paragraphes et les étapes.
 
 ## 1.4.2 (23/12/2026), connexions

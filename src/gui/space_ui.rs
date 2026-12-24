@@ -17,13 +17,15 @@ pub struct SpaceState {
     gen_dest: Arc<AtomicU64>,
     /// Taille et nombre de fichiers des sources (None = calcul en cours).
     src_total: Option<(u64, u64)>,
+    /// Taille et nombre de fichiers de chaque source (pour l'affichage et le tri par taille).
+    pub src_each: std::collections::HashMap<PathBuf, (u64, u64)>,
     dest_vol: Option<VolumeInfo>,
     /// Lancement en attente de la réponse à la fenêtre « clé USB » : Some(forçage simulation).
     pending: Option<Option<bool>>,
     /// Racine de la clé proposée à l'effacement.
     usb_root: Option<PathBuf>,
     /// Résultats des calculs en arrière-plan, relevés par la minuterie (génération, valeur).
-    src_res: Arc<Mutex<Option<(u64, (u64, u64))>>>,
+    src_res: Arc<Mutex<Option<(u64, Vec<(PathBuf, (u64, u64))>)>>>,
     dest_res: Arc<Mutex<Option<(u64, Option<VolumeInfo>)>>>,
 }
 
@@ -61,7 +63,8 @@ pub fn poll(ui: &AppWindow, app: &Rc<RefCell<App>>) {
             ui.set_src_size_detail("".into());
             let out = a.space.src_res.clone();
             std::thread::spawn(move || {
-                let r = space::measure_sources(&sources, &ex, &|| gen.load(Ordering::SeqCst) != g);
+                let each = space::measure_each(&sources, &ex, &|| gen.load(Ordering::SeqCst) != g);
+                let r: Vec<(PathBuf, (u64, u64))> = sources.into_iter().zip(each).collect();
                 if gen.load(Ordering::SeqCst) == g {
                     *out.lock().unwrap() = Some((g, r));
                 }
@@ -86,9 +89,13 @@ pub fn poll(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     }
     // Résultats arrivés depuis le dernier passage.
     let src = a.space.src_res.lock().unwrap().take();
+    let mut sizes_arrived = false;
     if let Some((g, r)) = src {
         if g == a.space.gen_src.load(Ordering::SeqCst) {
-            a.space.src_total = Some(r);
+            let total = r.iter().fold((0u64, 0u64), |t, (_, (b, f))| (t.0 + b, t.1 + f));
+            a.space.src_total = Some(total);
+            a.space.src_each = r.into_iter().collect();
+            sizes_arrived = true;
         }
     }
     let dst = a.space.dest_res.lock().unwrap().take();
@@ -98,6 +105,9 @@ pub fn poll(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         }
     }
     drop(a);
+    if sizes_arrived {
+        super::refresh_sources(ui, app);
+    }
     show(ui, app);
 }
 

@@ -393,6 +393,7 @@ export component AppWindow inherits Window {
     in property <string> eta-text: "–";
     // Simulation : sous-titre de la carte DURÉE (« durée estimée de la vraie copie »).
     in property <string> dur-sub: "";
+    in property <string> speed-sub: "";
     in property <string> elapsed-text: "–";
     in property <string> files-text: "0";
     in property <string> files-sub;
@@ -478,6 +479,8 @@ export component AppWindow inherits Window {
     in property <int> sources-total;
     in-out property <string> src-filter;
     callback src-filter-changed();
+    in-out property <int> src-sort: 0;
+    callback src-sort-changed();
     callback browse-dest();
     // Connexions distantes (SFTP, WebDAV, FTPS, FTP)
     in property <[ConnRow]> conns;
@@ -773,6 +776,13 @@ export component AppWindow inherits Window {
                                         text <=> root.src-filter;
                                         edited => { root.src-filter-changed(); }
                                     }
+                                    Rectangle { width: 12px; }
+                                    LinkBtn {
+                                        vertical-alignment: center;
+                                        tip: "Classer la liste des sources. Chaque clic passe au tri suivant : ordre d'ajout, nom de A à Z, nom de Z à A, taille décroissante, taille croissante. La taille d'un dossier compte tout son contenu.";
+                                        text: root.src-sort == 1 ? "↕ A→Z" : root.src-sort == 2 ? "↕ Z→A" : root.src-sort == 3 ? "↕ Taille ↓" : root.src-sort == 4 ? "↕ Taille ↑" : "↕ Trier";
+                                        clicked => { root.src-sort = Math.mod(root.src-sort + 1, 5); root.src-sort-changed(); }
+                                    }
                                     Rectangle { width: 14px; }
                                     HorizontalLayout {
                                         spacing: 16px;
@@ -1049,7 +1059,7 @@ export component AppWindow inherits Window {
                                 spacing: 10px;
                                 HorizontalLayout {
                                     spacing: 10px;
-                                    Stat { label: "DÉBIT"; value: root.speed-text; sub: " "; width: stats.cw; }
+                                    Stat { label: "DÉBIT"; value: root.speed-text; sub: root.running ? (root.dry-run ? "vitesse d'analyse (simulation)" : " ") : (root.has-result && root.speed-sub != "" ? root.speed-sub : " "); width: stats.cw; }
                                     Stat { label: "DURÉE"; value: root.elapsed-text; sub: root.running ? "reste " + root.eta-text : (root.has-result ? (root.dur-sub != "" ? root.dur-sub : "temps total de la tâche") : " "); width: stats.cw; }
                                 }
                                 HorizontalLayout {

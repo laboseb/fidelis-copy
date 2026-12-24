@@ -182,6 +182,10 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
             let (w, a) = (w.clone(), a.clone());
             ui.on_src_filter_changed(move || refresh_sources(&w.unwrap(), &a));
         }
+        {
+            let (w, a) = (ui.as_weak(), app.clone());
+            ui.on_src_sort_changed(move || refresh_sources(&w.unwrap(), &a));
+        }
         ui.on_remove_source(move |i| {
             let ui = w.unwrap();
             let mut app = a.borrow_mut();
@@ -752,25 +756,58 @@ fn refresh_cpu_threads(ui: &AppWindow, app: &Rc<RefCell<App>>) {
 }
 
 /// Ligne de la liste des sources : chemin, dossier ou fichier, et un détail lisible.
-fn source_row(p: &PathBuf) -> SourceRow {
+fn source_row(p: &PathBuf, size: Option<(u64, u64)>) -> SourceRow {
     let path = shown(&engine::fsutil::display(p));
     match std::fs::metadata(engine::fsutil::long_path(p)) {
-        Ok(m) if m.is_dir() => SourceRow { path: path.into(), dir: true, detail: "DOSSIER · tout son contenu".into(), idx: 0 },
+        Ok(m) if m.is_dir() => SourceRow {
+            path: path.into(),
+            dir: true,
+            detail: match size {
+                Some((b, f)) => format!("DOSSIER · {} · {} fichier{}", report::human_bytes(b), group(f), if f > 1 { "s" } else { "" }),
+                None => "DOSSIER · tout son contenu".into(),
+            }
+            .into(),
+            idx: 0,
+        },
         Ok(m) => SourceRow { path: path.into(), dir: false, detail: format!("FICHIER · {}", report::human_bytes(m.len())).into(), idx: 0 },
         Err(_) => SourceRow { path: path.into(), dir: false, detail: "INTROUVABLE".into(), idx: 0 },
     }
 }
 
 /// Liste des sources, filtrée par la recherche rapide (nom de fichier ou de dossier, sans casse).
-fn refresh_sources(ui: &AppWindow, app: &Rc<RefCell<App>>) {
+/// Tri : 0 = ordre d'ajout, 1 = nom A→Z, 2 = nom Z→A, 3 = taille décroissante, 4 = taille croissante.
+pub(crate) fn refresh_sources(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     let filter = ui.get_src_filter().trim().to_lowercase();
-    let all = app.borrow().sources.clone();
-    let v: Vec<SourceRow> = all
+    let sort = ui.get_src_sort();
+    let (all, each) = {
+        let a = app.borrow();
+        (a.sources.clone(), a.space.src_each.clone())
+    };
+    let size_of = |p: &PathBuf| -> u64 {
+        match each.get(p) {
+            Some((b, _)) => *b,
+            None => std::fs::metadata(engine::fsutil::long_path(p)).map(|m| if m.is_dir() { 0 } else { m.len() }).unwrap_or(0),
+        }
+    };
+    let name_of = |p: &PathBuf| -> String {
+        p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| engine::fsutil::display(p)).to_lowercase()
+    };
+    let mut items: Vec<(usize, &PathBuf)> = all
         .iter()
         .enumerate()
         .filter(|(_, p)| filter.is_empty() || engine::fsutil::display(p).to_lowercase().contains(&filter))
+        .collect();
+    match sort {
+        1 => items.sort_by(|a, b| name_of(a.1).cmp(&name_of(b.1)).then(a.0.cmp(&b.0))),
+        2 => items.sort_by(|a, b| name_of(b.1).cmp(&name_of(a.1)).then(a.0.cmp(&b.0))),
+        3 => items.sort_by(|a, b| size_of(b.1).cmp(&size_of(a.1)).then(a.0.cmp(&b.0))),
+        4 => items.sort_by(|a, b| size_of(a.1).cmp(&size_of(b.1)).then(a.0.cmp(&b.0))),
+        _ => {}
+    }
+    let v: Vec<SourceRow> = items
+        .into_iter()
         .map(|(i, p)| {
-            let mut r = source_row(p);
+            let mut r = source_row(p, each.get(p).copied());
             r.idx = i as i32;
             r
         })
@@ -1343,11 +1380,20 @@ fn tick(ui: &AppWindow, app: &Rc<RefCell<App>>) {
                     text = format!("Arrêt d'urgence : {} fichier(s) créés par cette copie ont été effacés de la destination. Les fichiers qui existaient déjà avant ont été conservés. Le journal détaille chaque fichier.", group(s.rolled_back));
                 }
                 ui.set_dur_sub("".into());
+                ui.set_speed_sub("".into());
                 if s.task.dry_run {
+                    // En simulation, le débit d'analyse n'a pas de sens pour l'utilisateur :
+                    // on affiche le débit moyen estimé de la vraie copie, cohérent avec la durée.
+                    ui.set_speed_text("–".into());
+                    ui.set_speed_sub("non estimé".into());
                     text = "Rien n'a été écrit (le fichier du test de vitesse a été supprimé). Ouvrez le journal pour voir ce qui serait copié, ignoré ou supprimé.".into();
                     if let Some(e) = &s.estimate {
                         ui.set_elapsed_text(e.short().into());
                         ui.set_dur_sub("durée estimée".into());
+                        if e.seconds > 0.0 && e.bytes > 0 {
+                            ui.set_speed_text(fmt_speed(e.bytes as f64 / e.seconds).into());
+                            ui.set_speed_sub("débit moyen estimé".into());
+                        }
                         text = format!(
                             "Durée estimée de la vraie copie : {} pour {} fichier(s), {}{}.\n{}\n{}",
                             report::human_duration(e.seconds),
