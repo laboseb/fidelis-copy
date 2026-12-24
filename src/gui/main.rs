@@ -108,7 +108,7 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
     ui.set_cpu_info(format!("Processeur : {} cœurs logiques", engine::fsutil::cpu_cores()).into());
     ui.set_archive_dir(settings.archive_dir.display().to_string().into());
     ui.set_help(ModelRc::new(VecModel::from(
-        help::SECTIONS.iter().map(|(t, b)| HelpSection { title: (*t).into(), body: (*b).into() }).collect::<Vec<_>>(),
+        help::SECTIONS.iter().map(|(t, b)| HelpSection { title: (*t).into(), body: help::spaced(b).into() }).collect::<Vec<_>>(),
     )));
     apply_policy_ui(&ui, &policy);
     apply_settings_ui(&ui, &settings);

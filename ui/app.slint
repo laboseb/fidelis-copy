@@ -481,6 +481,10 @@ export component AppWindow inherits Window {
     in-out property <string> ce-original;
     in-out property <string> ce-name;
     in-out property <int> ce-kind;
+    // Liste des sources agrandie en superposition (jusqu'au bas de la carte Mode).
+    in-out property <bool> src-expanded;
+    property <length> src-ax; property <length> src-ay; property <length> src-aw;
+    property <length> src-bottom;
     // Un type est choisi dès qu'un champ de connexion est rempli : les autres types sont grisés.
     property <bool> ce-locked: root.ce-host != "" || root.ce-user != "" || root.ce-pass != "" || root.ce-has-pass || (root.ce-base != "" && root.ce-base != "/") || root.ce-key != "";
     in-out property <string> ce-host;
@@ -773,11 +777,14 @@ export component AppWindow inherits Window {
                                         LinkBtn { tip: "Coller les fichiers et dossiers copiés (Ctrl+C) dans l'Explorateur Windows."; text: "Coller"; clicked => { root.paste-clipboard(); } }
                                     }
                                 }
-                                Rectangle {
+                                srclist := Rectangle {
                                     min-height: 84px;
                                     vertical-stretch: 1;
                                     background: Theme.pn2;
                                     border-radius: 10px;
+                                    init => { root.src-ax = self.absolute-position.x; root.src-ay = self.absolute-position.y; root.src-aw = self.width; }
+                                    changed absolute-position => { root.src-ax = self.absolute-position.x; root.src-ay = self.absolute-position.y; }
+                                    changed width => { root.src-aw = self.width; }
                                     if root.sources.length == 0: Text {
                                         text: root.sources-total == 0 ? "Ajoutez des fichiers ou des dossiers à copier" : "Aucune source ne contient « " + root.src-filter + " »";
                                         color: Theme.mu;
@@ -813,6 +820,14 @@ export component AppWindow inherits Window {
                                                 Text { text: s.path.character-count + " car."; color: Theme.acc; font-size: 11px; font-weight: 600; }
                                             }
                                             LinkBtn { tip: "Enlever cette source de la liste (rien n'est supprimé sur le disque)."; text: "Retirer"; vertical-alignment: center; clicked => { root.remove-source(s.idx); } }
+                                        }
+                                    }
+                                    // Survol de la liste : elle s'agrandit en superposition jusqu'au bas de la carte Mode.
+                                    if root.sources-total > 0 && !root.src-expanded: src-hover := TouchArea {
+                                        Timer {
+                                            interval: 250ms;
+                                            running: src-hover.has-hover;
+                                            triggered => { root.src-expanded = true; }
                                         }
                                     }
                                 }
@@ -890,6 +905,9 @@ export component AppWindow inherits Window {
                         Card {
                             vertical-stretch: 0;
                             head: hd2.height + 20px;
+                            init => { root.src-bottom = self.absolute-position.y + self.height; }
+                            changed absolute-position => { root.src-bottom = self.absolute-position.y + self.height; }
+                            changed height => { root.src-bottom = self.absolute-position.y + self.height; }
                             VerticalLayout {
                                 padding: 16px;
                                 padding-top: 10px;
@@ -1451,13 +1469,17 @@ export component AppWindow inherits Window {
                         spacing: 14px;
                         padding-right: 16px;
                         for h in root.help: Card {
+                            // Titre de rubrique dans le bandeau jaune pâle, centré verticalement.
+                            head: hth.height + 24px;
                             HorizontalLayout {
                                 padding: 20px;
+                                padding-top: 12px;
                                 spacing: 16px;
                                 VerticalLayout {
-                                    spacing: 8px;
+                                    spacing: 10px;
                                     horizontal-stretch: 1;
-                                    Text { text: h.title; font-size: 17px; font-weight: 700; color: Theme.acc; wrap: word-wrap; }
+                                    hth := Text { text: h.title; font-size: 16px; font-weight: 800; color: Theme.hdtx; wrap: word-wrap; vertical-alignment: center; }
+                                    Rectangle { height: 10px; }
                                     Text { text: h.body; font-size: 13px; color: Theme.tx; wrap: word-wrap; }
                                 }
                                 if h.title == "À propos": VerticalLayout {
@@ -1465,6 +1487,78 @@ export component AppWindow inherits Window {
                                     opacity: 0.55;
                                     AboutSlint { width: 120px; }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Liste des sources agrandie (superposition, revient à sa taille dès que la souris s'en va)
+            if root.page == 0 && root.src-expanded && root.sources-total > 0: Rectangle {
+                x: root.src-ax - self.parent-ax;
+                y: root.src-ay - self.parent-ay;
+                width: root.src-aw;
+                height: max(120px, root.src-bottom - root.src-ay);
+                property <length> parent-ax: 0px;
+                property <length> parent-ay: 0px;
+                init => { self.parent-ax = parent.absolute-position.x; self.parent-ay = parent.absolute-position.y; }
+                background: Theme.pn2;
+                border-radius: 10px;
+                border-width: 1px;
+                border-color: Theme.tq.with-alpha(0.55);
+                drop-shadow-blur: 24px;
+                drop-shadow-color: #00000088;
+                ov-area := TouchArea {
+                    // Se réduit 0,45 s après que la souris a quitté la liste agrandie.
+                    property <bool> entered;
+                    changed has-hover => { if (self.has-hover) { self.entered = true; } }
+                    Timer {
+                        interval: 450ms;
+                        running: ov-area.entered && !ov-area.has-hover;
+                        triggered => { root.src-expanded = false; }
+                    }
+                    VerticalLayout {
+                        padding: 6px;
+                        spacing: 4px;
+                        HorizontalLayout {
+                            padding-left: 6px;
+                            padding-right: 6px;
+                            height: 24px;
+                            Text {
+                                text: root.src-filter == "" ? root.sources-total + " source(s)" : root.sources.length + " sur " + root.sources-total + " (filtre « " + root.src-filter + " »)";
+                                color: Theme.tq; font-size: 12px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1;
+                            }
+                            LinkBtn { tip: "Revenir à la taille normale (la liste se réduit aussi dès que la souris la quitte)."; text: "Réduire"; vertical-alignment: center; clicked => { root.src-expanded = false; } }
+                        }
+                        ListView {
+                            for s[i] in root.sources: HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 8px;
+                                height: 34px;
+                                spacing: 10px;
+                                Rectangle {
+                                    width: 26px;
+                                    height: 26px;
+                                    y: 4px;
+                                    border-radius: 7px;
+                                    background: s.dir ? Theme.tq.with-alpha(0.18) : Theme.acc.with-alpha(0.16);
+                                    Icon {
+                                        width: 18px; height: 18px;
+                                        c: s.dir ? Theme.tq : Theme.acc;
+                                        commands: s.dir ? "M 3 7 L 3 19 L 21 19 L 21 9 L 11.5 9 L 9.5 6 L 3 6 Z" : "M 6 3 L 14 3 L 19 8 L 19 21 L 6 21 Z M 14 3 L 14 8 L 19 8";
+                                    }
+                                }
+                                Text { text: s.path; font-family: Theme.mono; font-size: 12px; color: Theme.tx; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                                Text { text: s.detail; font-size: 10.5px; color: s.dir ? Theme.tq : Theme.acc; font-weight: 600; vertical-alignment: center; }
+                                if s.path.character-count > 260: Rectangle {
+                                    width: 70px;
+                                    height: 22px;
+                                    y: 6px;
+                                    border-radius: 6px;
+                                    background: Theme.chip;
+                                    Text { text: s.path.character-count + " car."; color: Theme.acc; font-size: 11px; font-weight: 600; }
+                                }
+                                if !root.running: LinkBtn { tip: "Enlever cette source de la liste (rien n'est supprimé sur le disque)."; text: "Retirer"; vertical-alignment: center; clicked => { root.remove-source(s.idx); } }
                             }
                         }
                     }

@@ -1,7 +1,7 @@
 //! Aide intégrée (affichée dans la page « Aide »).
 pub const SECTIONS: &[(&str, &str)] = &[
     ("Copier en 3 étapes",
-     "1. Ajoutez ce que vous voulez copier avec « + Fichiers » ou « + Dossier ». Vous pouvez aussi sélectionner des fichiers dans l'Explorateur, faire Ctrl+C, puis cliquer sur « Coller ». Le champ de recherche à côté de SOURCES filtre la liste par nom de fichier ou de dossier.\n2. Choisissez la destination avec « Parcourir » : un dossier, une clé USB, un disque externe ou un partage réseau (\\\\serveur\\partage). Si un dossier est déjà saisi, l'explorateur s'ouvre directement dessus ; s'il est introuvable, une fenêtre le signale et propose le disque C:. « Serveur… » envoie vers un NAS ou un cloud.\nDans la liste des sources, un repère turquoise marque un dossier (copié avec tout son contenu), un repère orange un fichier (avec sa taille).\n3. Cliquez sur « Lancer la copie ». Fidelis Copy copie, relit chaque fichier sur la destination et compare son empreinte avec celle de l'original. À la fin, « Copie fidèle » signifie que chaque octet est identique."),
+     "1. Ajoutez ce que vous voulez copier avec « + Fichiers » ou « + Dossier ». Vous pouvez aussi sélectionner des fichiers dans l'Explorateur, faire Ctrl+C, puis cliquer sur « Coller ». Le champ de recherche à côté de SOURCES filtre la liste par nom de fichier ou de dossier.\n2. Choisissez la destination avec « Parcourir » : un dossier, une clé USB, un disque externe ou un partage réseau (\\\\serveur\\partage). Si un dossier est déjà saisi, l'explorateur s'ouvre directement dessus ; s'il est introuvable, une fenêtre le signale et propose le disque C:. « Serveur… » envoie vers un NAS ou un cloud.\n3. Cliquez sur « Lancer la copie ». Fidelis Copy copie, relit chaque fichier sur la destination et compare son empreinte avec celle de l'original. À la fin, « Copie fidèle » signifie que chaque octet est identique.\nDans la liste des sources, un repère turquoise marque un dossier (copié avec tout son contenu), un repère orange un fichier (avec sa taille)."),
     ("Donner un nom à la tâche",
      "Le nom apparaît dans le journal, dans le rapport et dans le nom de l'archive. Avec « Enregistrer la tâche », vous la retrouvez dans « Tâches enregistrées » pour la relancer en un clic ou la planifier (tous les jours, toutes les semaines ou tous les mois)."),
     ("Les quatre modes",
@@ -45,3 +45,8 @@ pub const SECTIONS: &[(&str, &str)] = &[
     ("À propos",
      "Fidelis Copy 1.4.2 · © S.BAILLEUL · Décembre 2026.\nLogiciel libre sous licence GNU GPL version 3 (voir LICENSE.txt dans le dossier d'installation).\nMoteur écrit en Rust. Interface réalisée avec Slint. Polices Inter et JetBrains Mono (licence SIL Open Font)."),
 ];
+
+/// Une ligne vide entre chaque paragraphe et chaque étape (1., 2., •…) pour la lisibilité.
+pub fn spaced(body: &str) -> String {
+    body.split('\n').map(str::trim_end).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n\n")
+}
