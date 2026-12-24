@@ -2,6 +2,7 @@
 pub mod copy;
 pub mod fsutil;
 pub mod hash;
+pub mod pack;
 pub mod remote_copy;
 pub mod report;
 pub mod scan;
@@ -120,6 +121,9 @@ pub struct TaskSpec {
     /// Ligne inscrite au journal avant la copie (ex. effacement de la clé USB fait juste avant). Jamais enregistrée dans les tâches.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub pre_note: String,
+    /// Copie dans une archive .zip / .7z / .rar (version 1.6). None = copie fichier par fichier.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack: Option<pack::PackOptions>,
 }
 
 impl TaskSpec {
@@ -157,6 +161,7 @@ impl Default for TaskSpec {
             remote: String::new(),
             mail: Default::default(),
             pre_note: String::new(),
+            pack: None,
         }
     }
 }

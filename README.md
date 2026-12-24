@@ -14,7 +14,7 @@ Chaque fichier copié est relu sur la destination (sans le cache Windows) et son
 **SHA-256, SHA-512 ou BLAKE3** est comparée à celle de l'original. Journal complet, rapports
 HTML/CSV, manifeste standard et archive `.zip` scellée.
 
-© S.BAILLEUL - ver 1.5.0 - Dec. 2026
+© S.BAILLEUL - ver 1.6.0 - Dec. 2026
 
 | Copie terminée et prouvée fidèle | Thème clair |
 |---|---|
@@ -45,6 +45,10 @@ HTML/CSV, manifeste standard et archive `.zip` scellée.
 - **Clé USB** (1.4) : badge, proposition d'effacer toute la clé avant la copie (confirmation écrite « EFFACER F: »)
 - **Durée réaliste en simulation** (1.5) : test de vitesse réel de la destination (disque dur, SSD, NVMe, clé USB, RAM disk, réseau, NAS) et des sources, durée estimée de la vraie copie
 - **Liste des sources agrandie** (1.5) : au survol, jusqu'en bas de la carte Mode
+- **Copie en archive** (1.6) : .zip, .7z, et .rar si WinRAR est installé ; compression maximale, mot de passe AES-256, découpage en morceaux ; archive relue et chaque fichier vérifié par empreinte
+- **ⓘ Destination non vide** (1.6) : mention « Des informations sont présentes dans la destination », aussi sur un NAS ou un cloud
+- **Fidelis sur clé USB** (1.6) : copie vérifiée de l'application sur une clé, mode portable (réglages sur la clé)
+- **Mises à jour** (1.6) : nouvelle version signalée et installée en un clic, installeur contrôlé par SHA-256 ; désactivable par GPO
 - Intégration Explorateur : « Coller avec Fidelis Copy », « Envoyer vers »
 - Ligne de commande `fidelisc.exe` (codes de retour pour scripts et supervision)
 - Stratégies de groupe : modèles ADMX/ADML, installation silencieuse
@@ -58,6 +62,8 @@ HTML/CSV, manifeste standard et archive `.zip` scellée.
 | `src/cli.rs`, `src/bin/` | Ligne de commande `fidelisc` |
 | `src/remote/` | Destinations distantes : SFTP, WebDAV, FTP/FTPS, coffre des mots de passe, TLS |
 | `src/mail.rs` | Envoi des rapports par email (SMTP, sécurité des destinataires) |
+| `src/engine/pack.rs` | Copie en archive ZIP / 7z / RAR, relecture vérifiée |
+| `src/portable.rs`, `src/update.rs` | Copie de l'application sur clé USB (mode portable), mises à jour depuis GitHub |
 | `src/settings.rs` | Paramètres, tâches, historique, stratégies de groupe |
 | `ui/` | Interface Slint et polices |
 | `installer/` | Script Inno Setup 7.1 |
@@ -70,7 +76,7 @@ HTML/CSV, manifeste standard et archive `.zip` scellée.
 
 - `Tout-Compiler.cmd` : enchaîne les trois étapes ci-dessous et ouvre `dist\`.
 - `1-Compiler-EXE.cmd` : tests puis `fidelis.exe` et `fidelisc.exe` dans `dist\` (Rust requis : https://rustup.rs).
-- `2-Compiler-Setup.cmd` : `dist\FidelisCopy-1.5.0-setup.exe` avec Inno Setup 7.1 (ISCC.exe trouvé automatiquement).
+- `2-Compiler-Setup.cmd` : `dist\FidelisCopy-1.6.0-setup.exe` avec Inno Setup 7.1 (ISCC.exe trouvé automatiquement).
 - `3-Generer-Manuel-PDF.cmd` : régénère le manuel PDF avec Microsoft Edge.
 
 ## Compiler (détail)

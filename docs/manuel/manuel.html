@@ -12,7 +12,7 @@
 @page {
   size: A4;
   margin: 20mm 18mm 20mm 18mm;
-  @bottom-left { content: "© S.BAILLEUL - ver 1.5.0 - Dec. 2026"; font-family: Inter; font-size: 8pt; color: #4C5875; }
+  @bottom-left { content: "© S.BAILLEUL - ver 1.6.0 - Dec. 2026"; font-family: Inter; font-size: 8pt; color: #4C5875; }
   @bottom-right { content: "Fidelis Copy · page " counter(page); font-family: Inter; font-size: 8pt; color: #4C5875; }
 }
 @page cover { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
@@ -92,7 +92,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <div class="desc">La copie de fichiers rapide, multi-thread et vérifiée octet par octet. Chaque fichier est relu sur la destination et son empreinte SHA est comparée à l'original, avec un journal complet et une archive scellée comme preuve.</div>
   </div>
   <div class="shot"><img src="img/m_done.png" alt="Fenêtre principale de Fidelis Copy après une copie fidèle"></div>
-  <div class="foot"><span>© S.BAILLEUL - ver 1.5.0 - Dec. 2026</span><span>Windows 10 · Windows 11 · Windows Server</span></div>
+  <div class="foot"><span>© S.BAILLEUL - ver 1.6.0 - Dec. 2026</span><span>Windows 10 · Windows 11 · Windows Server</span></div>
 </section>
 
 <!-- ───────── Sommaire ───────── -->
@@ -171,7 +171,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   <div class="kicker">Chapitre 2</div>
   <h1><span class="num">2</span>Installer Fidelis Copy</h1>
   <ol class="steps">
-    <li>Double-cliquez sur <b>FidelisCopy-1.5.0-setup.exe</b>.</li>
+    <li>Double-cliquez sur <b>FidelisCopy-1.6.0-setup.exe</b>.</li>
     <li>Choisissez <span class="ui">Installer pour tous les utilisateurs</span> (droits administrateur) ou <span class="ui">pour moi uniquement</span> (aucun droit particulier).</li>
     <li>Acceptez la licence (GNU GPL v3), puis gardez les options proposées :
       <br>• <b>Intégrer à l'Explorateur Windows</b> : ajoute « Coller avec Fidelis Copy » au clic droit et Fidelis Copy au menu <i>Envoyer vers</i>.
@@ -191,6 +191,21 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <tr><td>Manuel PDF</td><td>Ce document, accessible depuis le menu Démarrer.</td></tr>
   </table>
   <p>Vos tâches et paramètres sont enregistrés dans <code>%APPDATA%\FidelisCopy</code>, l'historique et les journaux dans <code>%LOCALAPPDATA%\FidelisCopy\runs</code>, les archives dans <code>Documents\Fidelis Copy\Archives</code>. La désinstallation (Paramètres Windows › Applications) les conserve.</p>
+  <h2>Emporter Fidelis Copy sur une clé USB</h2>
+  <p>Fidelis Copy est <b>autonome</b> : il fonctionne directement depuis son <code>.exe</code>, sans installation. L'entrée orange <span class="ui">Copier Fidelis sur la clé USB</span>, sous <span class="ui">Paramètres</span> dans le menu de gauche, le copie sur une clé pour l'utiliser sur n'importe quel PC.</p>
+  <ol class="steps">
+    <li>Branchez la clé, cliquez sur l'entrée orange et choisissez la clé (<span class="ui">Rechercher</span> si vous venez de la brancher). Seules les clés USB et les cartes mémoire sont proposées.</li>
+    <li><span class="ui">Copier sur la clé</span> copie <code>fidelis.exe</code>, <code>fidelisc.exe</code>, ce manuel et la licence dans le dossier <code>FidelisCopy</code> de la clé, puis relit chaque fichier et compare son empreinte SHA-256 avec l'original.</li>
+    <li>Sur un autre PC, ouvrez la clé et lancez <code>FidelisCopy\fidelis.exe</code>.</li>
+  </ol>
+  <figure class="f78" style="width:62%"><img src="img/m_appusb.png" alt="Copier Fidelis sur la clé USB"><figcaption>Les fichiers sont copiés puis vérifiés un par un ; leurs empreintes sont aussi notées dans <code>FidelisCopy-portable.txt</code> sur la clé.</figcaption></figure>
+  <div class="tip"><b>Mode portable :</b> lancé depuis la clé, Fidelis Copy range ses paramètres, tâches, journaux et rapports dans <code>FidelisCopy\Donnees</code>, sur la clé, et n'écrit rien dans le PC. Le cadre en bas à gauche affiche « Mode portable ». Les mots de passe des connexions restent dans le Gestionnaire d'identification de chaque PC : ressaisissez-les sur un nouveau poste. Supprimez <code>FidelisCopy-portable.txt</code> pour revenir aux paramètres du poste.</div>
+  <h2>Mises à jour</h2>
+  <p>Dans <span class="ui">Paramètres</span>, carte <span class="ui">MISES À JOUR</span>, l'option <span class="ui">Rechercher les mises à jour sur GitHub</span> (cochée par défaut) fait vérifier par Fidelis Copy, au démarrage et une fois par jour au plus, si une version plus récente est publiée sur <code>github.com/laboseb/fidelis-copy</code>. <span class="ui">Vérifier maintenant</span> interroge GitHub tout de suite.</p>
+  <figure class="f78"><img src="img/m_update_settings.png" alt="Carte Mises à jour"><figcaption>La carte « Mises à jour » des Paramètres après « Vérifier maintenant ».</figcaption></figure>
+  <p>Si une nouvelle version existe, un bandeau turquoise apparaît en haut de l'écran principal :</p>
+  <figure class="f78"><img src="img/m_update_banner.png" alt="Bandeau de mise à jour"><figcaption><span class="ui">Nouveautés</span> ouvre la page de la version, <span class="ui">Plus tard</span> masque le bandeau jusqu'au prochain démarrage.</figcaption></figure>
+  <p><span class="ui">Télécharger et installer</span> télécharge l'installeur depuis la page officielle des versions, compare son empreinte SHA-256 à celle publiée avec la version (fichier <code>SHA256SUMS.txt</code>), puis le lance ; Fidelis Copy se ferme pendant l'installation et vos tâches, paramètres et journaux sont conservés. <b>Si l'empreinte est différente</b> (fichier abîmé ou modifié en route), le fichier est supprimé et rien n'est installé. Rien n'est jamais installé sans votre clic. En entreprise, l'administrateur peut désactiver cette recherche par stratégie de groupe (chapitre 11).</p>
 </section>
 
 <!-- ───────── 3. Écran principal ───────── -->
@@ -251,6 +266,24 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   <div class="note"><b>Garde-fous de l'effacement :</b> la clé n'est pas formatée (son nom est conservé) ; l'effacement est refusé si une des sources se trouve sur la clé ; les disques durs USB externes ne sont jamais proposés à l'effacement (ils sont vus par Windows comme des disques fixes) ; l'effacement est inscrit au journal de la copie. La simulation et les tâches planifiées n'effacent jamais rien.</div>
   <h2>Fermer une fenêtre</h2>
   <p>Toutes les fenêtres (connexion, compte email, planification, clé USB…) se ferment sans rien changer avec la croix <span class="ui">✕</span> en haut à droite, le bouton <span class="ui">Annuler</span> ou la touche <span class="kbd">Échap</span>.</p>
+  <h2>ⓘ Des informations sont présentes dans la destination</h2>
+  <p>Quand le dossier de destination contient déjà des fichiers ou des dossiers, le pictogramme turquoise <span class="ui">ⓘ DES INFORMATIONS SONT PRÉSENTES</span> s'affiche à côté de <span class="ui">DESTINATION</span>, pour un dossier local, une clé USB, un partage réseau ou un serveur. Survolez-le : il indique ce qui est présent et ce que chaque mode en fera. Ce n'est pas une erreur : <span class="ui">Tout copier</span> et <span class="ui">Différentielle</span> conservent ces fichiers, <span class="ui">Synchroniser</span> supprime ceux qui n'existent pas dans les sources. En cas de doute, lancez d'abord une simulation.</p>
+  <figure class="f78" style="width:70%"><img src="img/m_info.png" alt="Des informations sont présentes"><figcaption>La mention ⓘ à côté de DESTINATION.</figcaption></figure>
+  <p>Dans la fenêtre <span class="ui">Serveur…</span>, la mention complète s'affiche à côté du nom de la connexion, et les fichiers déjà présents sont listés en gris avec leur taille, sous les dossiers.</p>
+  <figure class="f78" style="width:62%"><img src="img/m_info_server.png" alt="Informations présentes sur le serveur"><figcaption>Le dossier choisi sur le NAS contient déjà deux fichiers.</figcaption></figure>
+  <h2>Copier dans une archive (.zip, .7z, .rar)</h2>
+  <p>Le bouton <span class="ui">Archive…</span>, à côté de <span class="ui">Serveur…</span>, regroupe toute la copie dans <b>une seule archive compressée</b> créée dans le dossier de destination. Un badge orange <span class="ui">ARCHIVE</span> rappelle ce choix à côté de <span class="ui">DESTINATION</span>.</p>
+  <figure class="f78" style="width:58%"><img src="img/m_archive.png" alt="Fenêtre Archive"><figcaption>La fenêtre « Copier dans une archive ». RAR est grisé tant que WinRAR n'est pas installé sur le PC.</figcaption></figure>
+  <table>
+    <tr><th style="width:28%">Réglage</th><th>Choix</th></tr>
+    <tr><td>Format</td><td><b>ZIP</b> : s'ouvre partout, même avec l'Explorateur Windows. <b>7z</b> : format libre, compresse mieux (s'ouvre avec 7-Zip). <b>RAR</b> : proposé seulement si WinRAR est installé, car ce format appartient à WinRAR.</td></tr>
+    <tr><td>Compression</td><td>Rapide, Normale ou Maximale. Les fichiers déjà compressés (photos, vidéos, musique, archives, documents Office) sont enregistrés tels quels : les recompresser prendrait beaucoup de temps pour un gain nul.</td></tr>
+    <tr><td>Nom de l'archive</td><td>Par défaut, le nom de la tâche suivi de la date.</td></tr>
+    <tr><td>Mot de passe</td><td>Facultatif : chiffrement AES-256 (en 7z et RAR, même la liste des fichiers est cachée). Sans ce mot de passe, l'archive est illisible : il n'est enregistré nulle part.</td></tr>
+    <tr><td>Découper en morceaux</td><td>650 Mo, 4 Go (clé USB en FAT32, qui refuse les fichiers de plus de 4 Go) ou 25 Go. Les morceaux s'appellent <code>.001</code>, <code>.002</code>… (<code>.part1.rar</code>… en RAR).</td></tr>
+  </table>
+  <p>Après sa création, l'archive est <b>relue</b> et chaque fichier est comparé à l'original par son empreinte, comme pour une copie : « Copie fidèle » garantit que l'archive restitue exactement les originaux. Le journal indique, pour chaque fichier, son nom dans l'archive (<code>archive.7z › dossier/fichier</code>), et la ligne <code>ARCHIVE</code> donne le nombre de morceaux, la taille et le taux de compression. <span class="ui">Revérifier la destination</span> fonctionne aussi sur une archive (sans mot de passe).</p>
+  <figure class="f78"><img src="img/m_archive_done.png" alt="Archive créée et vérifiée"><figcaption>138 fichiers (2,3 Go) placés dans une archive 7z chiffrée, compression maximale, puis relus : 0 erreur.</figcaption></figure>
   <h2>Destination introuvable</h2>
   <p>Si le dossier saisi dans <span class="ui">Destination</span> n'existe pas (disque débranché, partage réseau indisponible, faute de frappe), <span class="ui">Parcourir</span> le signale dans une fenêtre et propose d'ouvrir l'explorateur sur le disque <code>C:</code> du PC.</p>
   <figure class="f78" style="width:60%"><img src="img/m_dest_missing.png" alt="Destination introuvable"><figcaption>La fenêtre « Destination introuvable ».</figcaption></figure>
@@ -607,12 +640,12 @@ fidelisc run "Sauvegarde Projets"</pre>
   <h1><span class="num">11</span>Déploiement en entreprise par stratégie de groupe</h1>
   <p class="lead">Cette partie s'adresse à l'administrateur du domaine Active Directory.</p>
   <h2>Installation silencieuse</h2>
-<pre>FidelisCopy-1.5.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS /TASKS="explorer,addpath" /LOG="C:\Windows\Temp\FidelisCopy-install.log"</pre>
+<pre>FidelisCopy-1.6.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS /TASKS="explorer,addpath" /LOG="C:\Windows\Temp\FidelisCopy-install.log"</pre>
   <p><code>/TASKS</code> choisit les options : <code>explorer</code> (intégration à l'Explorateur), <code>addpath</code> (fidelisc dans le PATH), <code>desktopicon</code> (icône sur le Bureau). Désinstallation silencieuse : <code>"C:\Program Files\Fidelis Copy\unins000.exe" /VERYSILENT</code>.</p>
   <h2>Déployer sur les postes</h2>
   <p>L'installeur produit par Inno Setup est un .exe et non un .msi : on le déploie par <b>script de démarrage ordinateur</b>, ce qui fonctionne avec toutes les versions de Windows Server.</p>
   <ol class="steps">
-    <li>Copiez <code>FidelisCopy-1.5.0-setup.exe</code> et <code>Installer-FidelisCopy.cmd</code> (dossier <i>Deploiement</i> de l'installation) dans un partage accessible en lecture aux <i>Ordinateurs du domaine</i>, par exemple <code>\\domaine\NETLOGON\FidelisCopy\</code>.</li>
+    <li>Copiez <code>FidelisCopy-1.6.0-setup.exe</code> et <code>Installer-FidelisCopy.cmd</code> (dossier <i>Deploiement</i> de l'installation) dans un partage accessible en lecture aux <i>Ordinateurs du domaine</i>, par exemple <code>\\domaine\NETLOGON\FidelisCopy\</code>.</li>
     <li>Dans la console Gestion des stratégies de groupe, créez une GPO liée à l'unité d'organisation des postes.</li>
     <li>Configuration ordinateur › Stratégies › Paramètres Windows › Scripts › <span class="ui">Démarrage</span> › Ajouter › <code>\\domaine\NETLOGON\FidelisCopy\Installer-FidelisCopy.cmd</code>.</li>
     <li>Au démarrage suivant, le script installe Fidelis Copy s'il est absent ou dans une autre version, puis ne fait plus rien. Journal : <code>C:\Windows\Temp\FidelisCopy-install.log</code>.</li>
@@ -635,6 +668,7 @@ fidelisc run "Sauvegarde Projets"</pre>
     <tr><td>Désactiver le mode Synchroniser</td><td>Empêche les suppressions en destination.</td></tr>
     <tr><td>Désactiver le mode Déplacer</td><td>Empêche la suppression des originaux.</td></tr>
     <tr><td>Imposer le thème de l'interface</td><td>Sombre ou clair (configuration utilisateur).</td></tr>
+    <tr><td>Désactiver la recherche des mises à jour sur GitHub</td><td>(version 1.6) Fidelis Copy n'interroge plus GitHub ; à utiliser quand le service informatique déploie lui-même les nouvelles versions.</td></tr>
   </table>
   <p>Sous-dossier <span class="ui">Fidelis Copy › Envoi du rapport par email</span> (version 1.3) :</p>
   <table>

@@ -286,3 +286,127 @@ fn usb_key_space_guard_and_erase() {
     assert!(space::erase_removable(&key, &[src.clone()], &|_| {}).is_err());
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// Archive ZIP et 7z : création, relecture, empreintes, chiffrement, découpage en morceaux, nom des entrées.
+#[test]
+fn pack_zip_and_7z_verified() {
+    use super::pack::{PackFormat, PackOptions, SplitFile};
+    let base = tmpdir("pack");
+    let src = base.join("Projets");
+    make_tree(&src);
+    // Données incompressibles : enregistrées telles quelles, sans recompression.
+    let mut x = 0x2545F4914F6CDD1Du64;
+    let alea: Vec<u8> = (0..300_000).map(|_| {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x as u8
+    }).collect();
+    std::fs::write(src.join("alea.bin"), &alea).unwrap();
+    let data = base.join("data");
+    for (fmt, pw, split) in [
+        (PackFormat::Zip, "", 0u64),
+        (PackFormat::Zip, "Secret!", 0),
+        (PackFormat::Zip, "", 64 * 1024),
+        (PackFormat::SevenZ, "", 0),
+        (PackFormat::SevenZ, "Secret!", 0),
+        (PackFormat::SevenZ, "", 4096),
+    ] {
+        let dst = base.join(format!("dest-{}-{}-{}", fmt.ext(), pw.len(), split));
+        let mut s = spec(&src, &dst, Mode::Differential, HashAlgo::Sha256);
+        s.verify = true;
+        s.pack = Some(PackOptions { format: fmt, level: 2, name: "Sauvegarde".into(), password: pw.into(), split });
+        let r = run(&s, &data);
+        assert_eq!(r.errors, 0, "{fmt:?} {pw} {split}");
+        assert_eq!(r.files_ok, 5, "{fmt:?} {pw} {split}");
+        let target = dst.join(format!("Sauvegarde.{}", fmt.ext()));
+        let parts = SplitFile::parts(&target, split);
+        if split > 0 {
+            assert!(parts.len() >= 2, "{fmt:?} découpage : {parts:?}");
+            for p in &parts[..parts.len() - 1] {
+                assert_eq!(std::fs::metadata(p).unwrap().len(), split);
+            }
+        } else {
+            assert_eq!(parts, vec![target.clone()]);
+        }
+        // Rien d'autre que l'archive dans la destination.
+        assert_eq!(std::fs::read_dir(&dst).unwrap().count(), parts.len());
+        // Les entrées gardent le dossier source et les chemins longs, sans les fichiers exclus.
+        let recs = report::load_records(&r.run_dir).unwrap();
+        assert!(recs.iter().any(|x| x.dst.ends_with("› Projets/a/b/gros.dat") && x.status == Status::Ok && !x.hash.is_empty()));
+        assert!(recs.iter().any(|x| x.dst.contains("fichier_au_bout_du_chemin_long.txt")));
+        assert!(!recs.iter().any(|x| x.dst.contains("x.tmp")));
+        if pw.is_empty() {
+            let (ok, bad, _) = super::copy::reverify(&r.run_dir, Progress::new()).unwrap();
+            assert_eq!((ok, bad), (5, 0), "revérification {fmt:?} {split}");
+        }
+    }
+    // Un mauvais mot de passe ne relit pas un ZIP chiffré.
+    let target = base.join("dest-zip-7-0/Sauvegarde.zip");
+    let mut z = zip::ZipArchive::new(std::fs::File::open(&target).unwrap()).unwrap();
+    let idx = (0..z.len()).find(|i| z.by_index_raw(*i).map(|f| f.size() > 0).unwrap_or(false)).unwrap();
+    let bad = z.by_index_decrypt(idx, b"faux").map(|mut f| {
+        let mut v = vec![];
+        std::io::Read::read_to_end(&mut f, &mut v).is_ok()
+    });
+    assert!(!matches!(bad, Ok(true)));
+    // Simulation : rien n'est écrit.
+    let dst = base.join("dest-sim");
+    let mut s = spec(&src, &dst, Mode::All, HashAlgo::Blake3);
+    s.dry_run = true;
+    s.pack = Some(PackOptions { format: PackFormat::SevenZ, level: 0, ..Default::default() });
+    let r = run(&s, &data);
+    assert_eq!(r.errors, 0);
+    assert!(!dst.exists());
+    if std::env::var("FIDELIS_KEEP").is_err() {
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}
+
+/// Morceaux : écriture et relecture au travers des frontières, déplacements arbitraires.
+#[test]
+fn split_file_roundtrip() {
+    use super::pack::SplitFile;
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let base = tmpdir("split");
+    let p = base.join("x.bin");
+    let data: Vec<u8> = (0..100_000u32).map(|i| (i * 7 % 251) as u8).collect();
+    let mut w = SplitFile::create(&p, 4096).unwrap();
+    w.write_all(&data[..50_000]).unwrap();
+    w.seek(SeekFrom::Start(10)).unwrap();
+    w.write_all(&data[10..5000]).unwrap();
+    w.seek(SeekFrom::End(0)).unwrap();
+    w.write_all(&data[50_000..]).unwrap();
+    w.flush().unwrap();
+    drop(w);
+    let mut r = SplitFile::open(&p, 4096).unwrap();
+    let mut back = vec![];
+    r.read_to_end(&mut back).unwrap();
+    assert_eq!(back, data);
+    r.seek(SeekFrom::Start(8190)).unwrap();
+    let mut b = [0u8; 10];
+    r.read_exact(&mut b).unwrap();
+    assert_eq!(&b, &data[8190..8200]);
+    assert_eq!(SplitFile::parts(&p, 4096).len(), 25);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// RAR : commandes passées à WinRAR (simulé ici par un script qui appelle 7-Zip), relecture fichier par fichier.
+#[test]
+fn pack_rar_with_winrar() {
+    use super::pack::{PackFormat, PackOptions};
+    let Ok(rar) = std::env::var("FIDELIS_TEST_RAR") else { return };
+    std::env::set_var("FIDELIS_RAR", rar);
+    let base = tmpdir("packrar");
+    let src = base.join("Projets");
+    make_tree(&src);
+    let dst = base.join("dest");
+    let mut s = spec(&src, &dst, Mode::All, HashAlgo::Sha256);
+    s.verify = true;
+    s.pack = Some(PackOptions { format: PackFormat::Rar, level: 2, name: "Sauvegarde".into(), password: "Secret!".into(), split: 0 });
+    let r = run(&s, &base.join("data"));
+    assert_eq!(r.errors, 0);
+    assert_eq!(r.files_ok, 4);
+    assert!(dst.join("Sauvegarde.rar").exists());
+    let _ = std::fs::remove_dir_all(&base);
+}

@@ -76,6 +76,21 @@ pub fn open_scheduler() {
     }
 }
 
+/// Ouvre une adresse web dans le navigateur par défaut.
+pub fn open_url(url: &str) {
+    if !url.starts_with("https://") {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", url]).spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
+}
+
 pub fn open_path(p: &std::path::Path) {
     #[cfg(windows)]
     {

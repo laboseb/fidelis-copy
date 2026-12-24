@@ -2,6 +2,8 @@
 pub mod cli;
 pub mod engine;
 pub mod mail;
+pub mod portable;
+pub mod update;
 pub mod remote;
 pub mod schedule;
 pub mod settings;

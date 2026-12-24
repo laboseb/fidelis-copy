@@ -524,6 +524,9 @@ pub fn run_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path, archi
     if !spec.remote.is_empty() {
         return super::remote_copy::run_remote_task(spec, progress, data_dir, archive_dir);
     }
+    if let Some(p) = &spec.pack {
+        return super::pack::run_pack_task(spec, p, progress, data_dir, archive_dir);
+    }
     let started = chrono::Local::now();
     let t0 = Instant::now();
     // Identifiant unique, même pour deux exécutions de la même tâche dans la même seconde.
@@ -828,6 +831,19 @@ pub(super) fn p_idle(p: &Progress, slot: usize) {
 pub fn reverify(run_dir: &Path, progress: Arc<Progress>) -> io::Result<(u64, u64, Vec<String>)> {
     let recs = report::load_records(run_dir)?;
     let summary = report::load_summary(run_dir)?;
+    if summary.task.pack.is_some() {
+        let (ok, bad, problems) = super::pack::reverify(&summary, &recs, &progress);
+        progress.errors.store(bad, Ordering::Relaxed);
+        progress.finished.store(true, Ordering::Relaxed);
+        let stamp = chrono::Local::now().format("%Y-%m-%d_%H%M%S");
+        let mut txt = format!("Revérification de l'archive du {}\r\nFichiers conformes : {ok}\r\nFichiers en écart : {bad}\r\n", chrono::Local::now().format("%d/%m/%Y %H:%M:%S"));
+        for p in &problems {
+            txt.push_str(p);
+            txt.push_str("\r\n");
+        }
+        std::fs::write(run_dir.join(format!("reverification_{stamp}.txt")), txt)?;
+        return Ok((ok, bad, problems));
+    }
     // Fichiers copiés : comparés à l'empreinte enregistrée le jour de la copie.
     // Fichiers « déjà identiques » (aucune empreinte enregistrée) : comparés à la source actuelle.
     let todo: Vec<&FileRecord> = recs

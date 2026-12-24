@@ -175,7 +175,7 @@ component InfoNote inherits Rectangle {
         padding-right: 10px;
         spacing: 7px;
         InfoIcon { y: (parent.height - self.height) / 2; }
-        Text { text: root.text; color: Theme.tq; font-size: 11px; font-weight: 700; vertical-alignment: center; }
+        Text { text: root.text; color: Theme.tq; font-size: 11px; font-weight: 700; vertical-alignment: center; overflow: elide; min-width: 40px; }
     }
     TipArea { tip: root.tip; }
 }
@@ -324,6 +324,9 @@ component NavItem inherits Rectangle {
     in property <string> icon;
     in property <bool> active;
     in property <string> tip;
+    in property <color> tint: #C9D2EA;
+    in property <length> fsize: 14px;
+    in property <length> gap: 12px;
     callback clicked;
     height: 44px;
     border-radius: 10px;
@@ -332,18 +335,18 @@ component NavItem inherits Rectangle {
     accessible-label: text;
     HorizontalLayout {
         padding-left: 14px;
-        spacing: 12px;
+        spacing: root.gap;
         alignment: LayoutAlignment.start;
-        Icon { commands: root.icon; c: root.active ? #FFB27A : #C9D2EA; y: (parent.height - self.height) / 2; }
+        Icon { commands: root.icon; c: root.active ? #FFB27A : root.tint; y: (parent.height - self.height) / 2; }
         Text {
             text: root.text;
-            color: root.active ? #FFB27A : #C9D2EA;
-            font-size: 14px;
+            color: root.active ? #FFB27A : root.tint;
+            font-size: root.fsize;
             font-weight: root.active ? 600 : 400;
             vertical-alignment: center;
         }
     }
-    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    ta := TipArea { tip: root.tip; mouse-cursor: pointer; clicked => { Tip.visible = false; root.clicked(); } }
 }
 
 component Stat inherits Rectangle {
@@ -469,6 +472,7 @@ export component AppWindow inherits Window {
     in-out property <bool> sd6;
     in property <[HelpSection]> help;
     in property <string> version: "1.0.0";
+    in property <bool> portable;
     // Confirmation
     in property <bool> confirm-open;
     // Destination sur clé USB : proposition d'effacement complet avant la copie.
@@ -556,6 +560,41 @@ export component AppWindow inherits Window {
     in property <string> pick-status;
     in property <bool> pick-busy;
     callback browse-remote();
+    callback copy-to-usb();
+    // Fenêtre « Copier Fidelis sur la clé USB »
+    in-out property <bool> appusb-open;
+    in property <[string]> appusb-drives;
+    in-out property <int> appusb-sel: 0;
+    in property <bool> appusb-busy;
+    in property <bool> appusb-done;
+    in property <bool> appusb-ok;
+    in property <string> appusb-status;
+    callback appusb-go(int);
+    // Mises à jour (GitHub)
+    in-out property <bool> upd-check: true;
+    in property <bool> upd-lock;
+    in property <string> upd-status;
+    in property <int> upd-status-kind;
+    in property <bool> upd-available;
+    in property <string> upd-version;
+    in property <bool> upd-busy;
+    in property <float> upd-progress;
+    callback upd-check-changed();
+    callback upd-check-now();
+    callback upd-install();
+    callback upd-notes();
+    callback upd-later();
+    // Destination en archive (.zip, .7z, ou .rar si WinRAR est installé)
+    in-out property <bool> arc-open;
+    in-out property <bool> arc-on;
+    in property <bool> arc-rar-ok;
+    in property <string> arc-rar-path;
+    in-out property <int> arc-format: 0;
+    in-out property <int> arc-level: 2;
+    in-out property <string> arc-name;
+    in-out property <string> arc-pass;
+    in-out property <int> arc-split: 0;
+    out property <string> arc-summary: (arc-format == 2 ? "RAR" : arc-format == 1 ? "7z" : "ZIP") + " · compression " + (arc-level == 0 ? "rapide" : arc-level == 1 ? "normale" : "maximale") + (arc-pass != "" ? " · chiffrée" : "") + (arc-split == 1 ? " · morceaux de 650 Mo" : arc-split == 2 ? " · morceaux de 4 Go" : arc-split == 3 ? " · morceaux de 25 Go" : "");
     callback pick-select(int);
     callback pick-enter(string);
     callback pick-up();
@@ -675,6 +714,7 @@ export component AppWindow inherits Window {
         if root.me-open { root.me-open = false; return true; }
         if root.conn-open { root.conn-close(); return true; }
         if root.info-open { root.info-open = false; return true; }
+        if root.appusb-open && !root.appusb-busy { root.appusb-open = false; return true; }
         if root.sched-open { root.sched-close(); return true; }
         if root.stop-open { root.stop-choice(0); return true; }
         return false;
@@ -730,6 +770,7 @@ export component AppWindow inherits Window {
                     NavItem { tip: "Vos copies enregistrées : les relancer en un clic ou les planifier."; text: "Tâches enregistrées"; icon: "M 4 6 L 20 6 M 4 12 L 20 12 M 4 18 L 14 18"; active: root.page == 1; clicked => { root.page = 1; root.refresh-tasks(); } }
                     NavItem { tip: "Toutes les copies déjà faites, avec leur journal, leur rapport et leurs empreintes."; text: "Historique & rapports"; icon: "M 12 4 A 8 8 0 1 1 11.99 4 M 12 8 L 12 12 L 15 14"; active: root.page == 2; clicked => { root.page = 2; root.refresh-history(); } }
                     NavItem { tip: "Réglages par défaut : dossier des archives, thème, options."; text: "Paramètres"; icon: "M 12 9 A 3 3 0 1 1 11.99 9 M 12 2 L 12 5 M 12 19 L 12 22 M 2 12 L 5 12 M 19 12 L 22 12 M 5 5 L 7 7 M 17 17 L 19 19 M 5 19 L 7 17 M 17 7 L 19 5"; active: root.page == 3; clicked => { root.page = 3; } }
+                    NavItem { tip: "Copie Fidelis Copy (programme, ligne de commande et manuel) sur une clé USB, puis vérifie la copie. Pratique pour transporter l'appli : elle est autonome depuis son .exe, sans installation, et garde ses réglages sur la clé."; text: "Copier Fidelis sur la clé USB"; tint: #F2924F; fsize: 12px; gap: 9px; icon: "M 9 2 L 15 2 L 15 7 L 9 7 Z M 7 7 L 17 7 L 17 20 A 2 2 0 0 1 15 22 L 9 22 A 2 2 0 0 1 7 20 Z M 10.5 4 L 10.5 5 M 13.5 4 L 13.5 5"; clicked => { root.copy-to-usb(); } }
                     NavItem { tip: "Mode d'emploi complet, pas à pas."; text: "Aide"; icon: "M 12 3 A 9 9 0 1 1 11.99 3 M 9.5 9.5 A 2.5 2.5 0 1 1 12 12 L 12 14 M 12 17 L 12 17.5"; active: root.page == 4; clicked => { root.page = 4; } }
                 }
                 Rectangle { }
@@ -743,6 +784,7 @@ export component AppWindow inherits Window {
                         Text { text: root.cpu-info; color: #C9D2EA; font-size: 12px; wrap: word-wrap; }
                         Text { text: "Chemins longs (> 260 car.) activés"; color: #C9D2EA; font-size: 12px; wrap: word-wrap; }
                         Text { text: "Version " + root.version; color: #C9D2EA; font-size: 12px; }
+                        if root.portable: Text { text: "Mode portable (réglages sur la clé)"; color: #F2924F; font-size: 12px; wrap: word-wrap; }
                     }
                 }
             }
@@ -768,6 +810,25 @@ export component AppWindow inherits Window {
                     Btn { tip: root.dark ? "Thème clair : passer au thème clair." : "Thème sombre : revenir au thème bleu nuit."; text: root.dark ? "Thème clair" : "Thème sombre"; icon: root.dark ? "M 12 8 A 4 4 0 1 1 11.99 8 M 12 2 L 12 4 M 12 20 L 12 22 M 2 12 L 4 12 M 20 12 L 22 12 M 4.9 4.9 L 6.3 6.3 M 17.7 17.7 L 19.1 19.1 M 4.9 19.1 L 6.3 17.7 M 17.7 6.3 L 19.1 4.9" : "M 20 14.5 A 8.5 8.5 0 1 1 9.5 4 A 6.5 6.5 0 0 0 20 14.5 Z"; width: 42px; height: 42px; y: (parent.height - self.height) / 2; clicked => { root.dark = !root.dark; root.theme-changed(); } }
                     Btn { tip: "Vider le formulaire pour préparer une autre copie."; text: "Nouvelle tâche"; enabled: !root.running; height: 42px; y: (parent.height - self.height) / 2; clicked => { root.new-task(); } }
                     Btn { tip: "Mémoriser ces réglages sous le nom de la tâche, pour la relancer ou la planifier plus tard."; text: "Enregistrer la tâche"; height: 42px; y: (parent.height - self.height) / 2; clicked => { root.save-task(); } }
+                }
+                if root.upd-available: Rectangle {
+                    background: Theme.tq.with-alpha(0.14);
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: Theme.tq;
+                    HorizontalLayout {
+                        padding: 10px;
+                        padding-left: 14px;
+                        spacing: 12px;
+                        Icon { commands: "M 12 3 L 12 15 M 7 10 L 12 15 L 17 10 M 4 19 L 20 19"; c: Theme.tq; width: 20px; height: 20px; y: (parent.height - self.height) / 2; }
+                        Text {
+                            text: root.upd-busy ? "Téléchargement de la version " + root.upd-version + " : " + Math.round(root.upd-progress * 100) + " %" : (root.upd-status-kind == 2 ? "⚠  " + root.upd-status : (root.upd-status-kind == 1 ? root.upd-status : "Nouvelle version " + root.upd-version + " disponible sur GitHub."));
+                            color: root.upd-status-kind == 2 ? Theme.err : (root.upd-status-kind == 1 ? Theme.ok : Theme.tx); font-size: 13.5px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap;
+                        }
+                        Btn { text: "Nouveautés"; height: 34px; y: (parent.height - self.height) / 2; tip: "Ouvrir la page de la nouvelle version sur GitHub."; clicked => { root.upd-notes(); } }
+                        Btn { text: "Plus tard"; height: 34px; y: (parent.height - self.height) / 2; enabled: !root.upd-busy; tip: "Masquer ce bandeau jusqu'au prochain démarrage."; clicked => { root.upd-later(); } }
+                        Btn { text: root.upd-busy ? "Téléchargement…" : "Télécharger et installer"; primary: true; height: 34px; y: (parent.height - self.height) / 2; enabled: !root.upd-busy && !root.running; tip: "Télécharger l'installeur depuis GitHub, contrôler son empreinte SHA-256, puis le lancer. Fidelis Copy se ferme pendant l'installation."; clicked => { root.upd-install(); } }
+                    }
                 }
                 if root.policy-note != "": Rectangle {
                     background: Theme.chip;
@@ -905,6 +966,21 @@ export component AppWindow inherits Window {
                                     HorizontalLayout {
                                         spacing: 10px;
                                         Lbl { text: "DESTINATION"; color: Theme.tq; vertical-alignment: center; horizontal-stretch: 0; }
+                                        if root.arc-on: Rectangle {
+                                            horizontal-stretch: 0;
+                                            height: 20px;
+                                            border-radius: 10px;
+                                            background: Theme.acc.with-alpha(0.16);
+                                            border-width: 1px;
+                                            border-color: Theme.acc.with-alpha(0.6);
+                                            HorizontalLayout {
+                                                padding-left: 9px;
+                                                padding-right: 9px;
+                                                Text { text: "ARCHIVE " + root.arc-summary; color: Theme.acc; font-size: 11px; font-weight: 700; vertical-alignment: center; }
+                                            }
+                                            TipArea { tip: "La copie sera regroupée dans une archive. Cliquez sur « Archive ✓ » pour changer les options ou revenir à une copie normale."; }
+                                        }
+                                        if root.dest-info != "": InfoNote { height: 20px; horizontal-stretch: 0; tip: root.dest-info; text: "DES INFORMATIONS SONT PRÉSENTES"; }
                                         if root.dest-usb != "": Rectangle {
                                             horizontal-stretch: 0;
                                             height: 20px;
@@ -946,8 +1022,8 @@ export component AppWindow inherits Window {
                                         alignment: LayoutAlignment.start;
                                         Btn { tip: "Choisir le dossier où les fichiers seront copiés : disque, clé USB ou partage réseau."; text: "Parcourir"; enabled: !root.running; clicked => { root.browse-dest(); } }
                                         Btn { tip: "Envoyer la copie vers un serveur : NAS Synology, Infomaniak kDrive, serveur SFTP, WebDAV ou FTP. Les connexions se créent dans Paramètres."; text: "Serveur…"; enabled: !root.running; clicked => { root.browse-remote(); } }
-                                        Rectangle { width: 4px; }
-                                        if root.dest-info != "": InfoNote { y: (parent.height - self.height) / 2; tip: root.dest-info; }
+                                        Btn { tip: "Regrouper la copie dans une seule archive compressée (.zip, .7z, ou .rar si WinRAR est installé), avec mot de passe et découpage en option. Chaque fichier est vérifié dans l'archive après sa création."; text: root.arc-on ? "Archive ✓" : "Archive…"; enabled: !root.running; clicked => { root.arc-open = true; } }
+
                                     }
                                 }
                             }
@@ -1383,6 +1459,33 @@ export component AppWindow inherits Window {
                         }
                     }
                     Card {
+                        head: hdmaj.height + 28px;
+                        VerticalLayout {
+                            padding: 20px;
+                            padding-top: 14px;
+                            spacing: 12px;
+                            hdmaj := CardTitle { text: "MISES À JOUR"; }
+                            Rectangle { height: 8px; }  // écart sous le bandeau de titre
+                            CheckBox {
+                                text: "Rechercher les mises à jour sur GitHub" + (root.upd-lock ? " (désactivé par l'administrateur)" : "");
+                                checked <=> root.upd-check;
+                                enabled: !root.upd-lock;
+                                tip: "Au démarrage, une fois par jour au plus, Fidelis Copy regarde si une version plus récente est publiée sur github.com/laboseb/fidelis-copy. Rien n'est installé sans votre accord.";
+                                changed checked => { root.upd-check-changed(); }
+                            }
+                            Text {
+                                text: "L'installeur est téléchargé depuis la page officielle des versions, puis son empreinte SHA-256 est comparée à celle publiée avec la version avant d'être lancé. Vos tâches, paramètres et journaux sont conservés.";
+                                color: Theme.mu; font-size: 12px; wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                alignment: LayoutAlignment.start;
+                                Btn { text: "Vérifier maintenant"; enabled: !root.upd-lock && !root.upd-busy; tip: "Interroger GitHub tout de suite."; clicked => { root.upd-check-now(); } }
+                                Text { text: root.upd-status; vertical-alignment: center; font-size: 12.5px; wrap: word-wrap; color: root.upd-status-kind == 1 ? Theme.ok : (root.upd-status-kind == 2 ? Theme.err : (root.upd-status-kind == 3 ? Theme.tq : Theme.mu)); }
+                            }
+                        }
+                    }
+                    Card {
                         head: hd6.height + 20px;
                         VerticalLayout {
                             padding: 20px;
@@ -1719,6 +1822,66 @@ export component AppWindow inherits Window {
             }
 
             // Éditeur de connexion
+            if root.appusb-open: Rectangle {
+                background: #000000A8;
+                TouchArea { }
+                Card {
+                    CloseX { x: parent.width - 42px; y: 12px; clicked => { if !root.appusb-busy { root.appusb-open = false; } } }
+                    width: 600px;
+                    height: 440px;
+                    head: hdau.height + 22px;
+                    VerticalLayout {
+                        padding: 22px;
+                        padding-top: 14px;
+                        spacing: 14px;
+                        hdau := HorizontalLayout {
+                            spacing: 10px;
+                            alignment: LayoutAlignment.start;
+                            Icon { commands: "M 9 2 L 15 2 L 15 7 L 9 7 Z M 7 7 L 17 7 L 17 20 A 2 2 0 0 1 15 22 L 9 22 A 2 2 0 0 1 7 20 Z M 10.5 4 L 10.5 5 M 13.5 4 L 13.5 5"; c: Theme.hdtx; width: 22px; height: 22px; }
+                            CardTitle { text: "COPIER FIDELIS SUR LA CLÉ USB"; vertical-alignment: center; }
+                        }
+                        Text { text: "Fidelis Copy est autonome : il fonctionne directement depuis son .exe, sans installation. La copie sur la clé est vérifiée par empreinte SHA-256, et vos paramètres, tâches et journaux restent ensuite sur la clé (mode portable)."; font-size: 12.5px; color: Theme.mu; wrap: word-wrap; }
+                        Lbl { text: root.appusb-drives.length == 0 ? "AUCUNE CLÉ USB DÉTECTÉE" : "CLÉ DE DESTINATION"; }
+                        if root.appusb-drives.length == 0: Text { text: "Branchez une clé USB ou une carte mémoire, puis cliquez sur « Rechercher ». Les disques USB externes ne sont pas proposés."; font-size: 13px; color: Theme.tx; wrap: word-wrap; }
+                        VerticalLayout {
+                            spacing: 6px;
+                            for d[i] in root.appusb-drives: Rectangle {
+                                height: 38px;
+                                border-radius: 8px;
+                                background: root.appusb-sel == i ? Theme.acc.with-alpha(0.16) : Theme.pn2;
+                                border-width: 1px;
+                                border-color: root.appusb-sel == i ? Theme.acc : Theme.line;
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    spacing: 10px;
+                                    Icon { commands: "M 9 2 L 15 2 L 15 7 L 9 7 Z M 7 7 L 17 7 L 17 20 A 2 2 0 0 1 15 22 L 9 22 A 2 2 0 0 1 7 20 Z M 10.5 4 L 10.5 5 M 13.5 4 L 13.5 5"; c: #F2924F; width: 18px; height: 18px; y: 10px; }
+                                    Text { text: d; font-size: 13px; color: Theme.tx; vertical-alignment: center; horizontal-stretch: 1; }
+                                }
+                                TouchArea { enabled: !root.appusb-busy; clicked => { root.appusb-sel = i; } }
+                            }
+                        }
+                        Text {
+                            text: root.appusb-status;
+                            font-size: 12.5px;
+                            wrap: word-wrap;
+                            vertical-stretch: 1;
+                            color: root.appusb-done ? (root.appusb-ok ? Theme.ok : Theme.err) : Theme.mu;
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: LayoutAlignment.end;
+                            Btn { text: "Rechercher"; tip: "Chercher à nouveau les clés USB branchées."; clicked => { if !root.appusb-busy { root.copy-to-usb(); } } }
+                            Btn { text: root.appusb-done ? "Fermer" : "Annuler"; tip: "Fermer cette fenêtre."; clicked => { if !root.appusb-busy { root.appusb-open = false; } } }
+                            if !root.appusb-done: Btn {
+                                text: root.appusb-busy ? "Copie en cours…" : "Copier sur la clé";
+                                primary: true;
+                                tip: "Copier fidelis.exe, fidelisc.exe et le manuel dans le dossier FidelisCopy de la clé, puis vérifier chaque fichier.";
+                                clicked => { if !root.appusb-busy && root.appusb-drives.length > 0 { root.appusb-go(root.appusb-sel); } }
+                            }
+                        }
+                    }
+                }
+            }
             if root.info-open: Rectangle {
                 background: #000000A8;
                 TouchArea { }
@@ -1993,6 +2156,61 @@ export component AppWindow inherits Window {
             }
 
             // Choix d'un dossier sur un serveur
+            if root.arc-open: Rectangle {
+                background: #000000A8;
+                TouchArea { }
+                Card {
+                    CloseX { x: parent.width - 42px; y: 12px; clicked => { root.arc-open = false; } }
+                    width: 600px;
+                    height: 560px;
+                    VerticalLayout {
+                        padding: 24px;
+                        spacing: 14px;
+                        Text { text: "Copier dans une archive"; font-size: 20px; font-weight: 700; color: Theme.tx; }
+                        Text { text: "Au lieu de recopier les fichiers un par un, Fidelis Copy les regroupe dans une seule archive compressée, placée dans le dossier de destination. L'archive est ensuite relue et chaque fichier comparé à l'original."; color: Theme.mu; font-size: 12px; wrap: word-wrap; }
+                        Field {
+                            label: "FORMAT";
+                            HorizontalLayout {
+                                alignment: LayoutAlignment.start;
+                                spacing: 14px;
+                                Seg { items: ["ZIP", "7z", "RAR"]; disabled-items: [false, false, !root.arc-rar-ok]; tips: ["S'ouvre partout, même avec l'Explorateur Windows, sans logiciel à installer.", "Format libre, compression nettement meilleure (LZMA2). S'ouvre avec 7-Zip, WinRAR, et l'Explorateur de Windows 11.", root.arc-rar-ok ? "Créé avec WinRAR (" + root.arc-rar-path + "). WinRAR ou 7-Zip est nécessaire pour l'ouvrir." : "WinRAR n'est pas installé sur ce PC : le format RAR n'est pas disponible."]; selected <=> root.arc-format; }
+                                Text { text: root.arc-rar-ok ? "WinRAR détecté" : "RAR : WinRAR non détecté"; color: root.arc-rar-ok ? Theme.ok : Theme.mu; font-size: 11px; font-weight: 600; vertical-alignment: center; }
+                            }
+                        }
+                        Field {
+                            label: "COMPRESSION";
+                            HorizontalLayout {
+                                alignment: LayoutAlignment.start;
+                                spacing: 14px;
+                                Seg { items: ["Rapide", "Normale", "Maximale"]; tips: ["Compression légère, la plus rapide.", "Bon compromis entre taille et vitesse.", "Archive la plus petite possible ; plus lent, surtout sur de gros volumes."]; selected <=> root.arc-level; }
+                                Text { text: root.arc-level == 2 ? "taille minimale" : root.arc-level == 1 ? "compromis" : "vitesse maximale"; color: Theme.mu; font-size: 11px; vertical-alignment: center; }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 14px;
+                            Field { label: "NOM DE L'ARCHIVE"; horizontal-stretch: 1; LineEdit { text <=> root.arc-name; placeholder-text: "Nom de la tâche + date"; } }
+                            Field { label: "MOT DE PASSE (FACULTATIF)"; horizontal-stretch: 1; LineEdit { input-type: password; text <=> root.arc-pass; placeholder-text: "Aucun : archive non chiffrée"; } }
+                        }
+                        Field {
+                            label: "DÉCOUPER EN MORCEAUX";
+                            HorizontalLayout {
+                                alignment: LayoutAlignment.start;
+                                Seg { items: ["Non", "650 Mo", "4 Go", "25 Go"]; tips: ["Une seule archive.", "Taille d'un CD.", "Pour une clé USB formatée en FAT32 (fichiers limités à 4 Go).", "Taille d'un Blu-ray."]; selected <=> root.arc-split; }
+                            }
+                        }
+                        Text { text: root.arc-pass != "" ? "Chiffrement AES-256 : sans le mot de passe, personne ne peut ouvrir l'archive, pas même Fidelis Copy. Conservez-le en lieu sûr." : "Le nom final sera « " + (root.arc-name != "" ? root.arc-name : root.task-name != "" ? root.task-name : "Copie") + " " + "2026-12-24." + (root.arc-format == 2 ? "rar" : root.arc-format == 1 ? "7z" : "zip") + " »."; color: root.arc-pass != "" ? Theme.acc : Theme.mu; font-size: 12px; wrap: word-wrap; }
+                        Rectangle { vertical-stretch: 1; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: LayoutAlignment.end;
+                            if root.arc-on: Btn { tip: "Revenir à une copie normale, fichier par fichier."; text: "Ne plus archiver"; clicked => { root.arc-on = false; root.arc-open = false; } }
+                            Btn { tip: "Fermer sans rien changer."; text: "Annuler"; clicked => { root.arc-open = false; } }
+                            Btn { tip: "La prochaine copie créera cette archive dans le dossier de destination."; text: "Copier en archive"; primary: true; clicked => { root.arc-on = true; root.arc-open = false; } }
+                        }
+                    }
+                }
+            }
+
             if root.pick-open: Rectangle {
                 background: #000000A8;
                 TouchArea { }

@@ -10,6 +10,7 @@
     <definitions>
       <definition name="SUPPORTED_Fidelis1" displayName="$(string.SUPPORTED_Fidelis1)" />
       <definition name="SUPPORTED_Fidelis13" displayName="$(string.SUPPORTED_Fidelis13)" />
+      <definition name="SUPPORTED_Fidelis16" displayName="$(string.SUPPORTED_Fidelis16)" />
     </definitions>
   </supportedOn>
   <categories>
@@ -83,6 +84,12 @@
     <policy name="DisableMoveMode" class="Both" displayName="$(string.DisableMoveMode)" explainText="$(string.DisableMoveMode_Help)" key="Software\Policies\FidelisCopy" valueName="DisableMoveMode">
       <parentCategory ref="FidelisCopy" />
       <supportedOn ref="SUPPORTED_Fidelis1" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="DisableUpdateCheck" class="Both" displayName="$(string.DisableUpdateCheck)" explainText="$(string.DisableUpdateCheck_Help)" key="Software\Policies\FidelisCopy" valueName="DisableUpdateCheck">
+      <parentCategory ref="FidelisCopy" />
+      <supportedOn ref="SUPPORTED_Fidelis16" />
       <enabledValue><decimal value="1" /></enabledValue>
       <disabledValue><decimal value="0" /></disabledValue>
     </policy>

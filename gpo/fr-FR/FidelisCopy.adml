@@ -40,6 +40,9 @@ Recommandé sur les postes utilisateurs : Discret ou Équilibré. Sur les serveu
       <string id="Theme_Dark">Sombre (bleu nuit)</string>
       <string id="Theme_Light">Clair</string>
       <string id="SUPPORTED_Fidelis13">Fidelis Copy 1.3 et versions ultérieures</string>
+      <string id="SUPPORTED_Fidelis16">Fidelis Copy 1.6 et versions ultérieures</string>
+      <string id="DisableUpdateCheck">Désactiver la recherche des mises à jour sur GitHub</string>
+      <string id="DisableUpdateCheck_Help">Activée : Fidelis Copy n'interroge plus GitHub au démarrage et le bouton « Vérifier maintenant » est grisé. À utiliser quand les mises à jour sont déployées par le service informatique (script de démarrage, Intune, SCCM).</string>
       <string id="Cat_FidelisMail">Envoi du rapport par email</string>
       <string id="MailServer">Imposer le serveur d'envoi (SMTP)</string>
       <string id="MailServer_Help">Remplace les comptes d'envoi des utilisateurs par le serveur de l'entreprise (Exchange, relais SMTP). Identifiant facultatif : vide pour un relais sans mot de passe ; sinon chaque utilisateur saisit le mot de passe une fois dans Paramètres, il est rangé dans le Gestionnaire d'identification de Windows. Adresse d'expédition : vide = l'identifiant.</string>

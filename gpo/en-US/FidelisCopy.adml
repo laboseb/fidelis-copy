@@ -37,6 +37,9 @@ Not configured: users choose.</string>
       <string id="Theme_Dark">Dark (navy)</string>
       <string id="Theme_Light">Light</string>
       <string id="SUPPORTED_Fidelis13">Fidelis Copy 1.3 and later</string>
+      <string id="SUPPORTED_Fidelis16">Fidelis Copy 1.6 and later</string>
+      <string id="DisableUpdateCheck">Disable the update check on GitHub</string>
+      <string id="DisableUpdateCheck_Help">Enabled: Fidelis Copy no longer queries GitHub at startup and the "Check now" button is disabled. Use it when updates are deployed by IT (startup script, Intune, SCCM).</string>
       <string id="Cat_FidelisMail">Email report</string>
       <string id="MailServer">Enforce the outgoing mail server (SMTP)</string>
       <string id="MailServer_Help">Replaces users' sending accounts with the company server (Exchange, SMTP relay). User name optional: empty for a relay without password; otherwise each user enters the password once in Settings (stored in Windows Credential Manager). Sender address: empty = user name.</string>

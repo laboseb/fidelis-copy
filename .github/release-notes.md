@@ -1,9 +1,8 @@
-**Fidelis Copy 1.5.0** : la simulation annonce la durée réelle de la copie.
+**Fidelis Copy 1.6.0** : copie en archive, Fidelis sur clé USB et mises à jour automatiques.
 
-- **Durée réaliste en simulation** : un test de vitesse de 3 à 5 secondes mesure la destination (écriture, relecture, petits fichiers), les sources et le calcul d'empreinte, puis annonce la durée de la vraie copie, vérification comprise. Le fichier test est supprimé aussitôt. Fonctionne aussi vers un NAS ou un cloud.
-- **Support reconnu** : disque dur, SSD, NVMe, clé USB, carte mémoire, RAM disk, réseau ou serveur, avec le modèle quand Windows le donne.
-- **Liste des sources** agrandie au survol, jusqu'en bas de la carte Mode.
-- **Aide en ligne** plus lisible : titres sur bandeau jaune, paragraphes aérés.
-- Rappel 1.4 : contrôle de la place disponible, clé USB (badge, effacement), connexions SFTP / WebDAV / FTPS / FTP, rapport par email.
+- **Copie en archive** (.zip, .7z, et .rar si WinRAR est installé) : compression jusqu'au maximum, mot de passe AES-256 facultatif, découpage en morceaux (650 Mo, 4 Go, 25 Go). L'archive est relue et chaque fichier vérifié par empreinte. Photos et vidéos stockées telles quelles, sans recompression inutile.
+- **ⓘ Des informations sont présentes dans la destination** : la destination contient déjà des fichiers ? Une mention l'indique, avec le détail au survol, aussi pour un NAS ou un cloud.
+- **Copier Fidelis sur la clé USB** : l'application autonome est copiée et vérifiée sur la clé, puis fonctionne en mode portable sur n'importe quel PC.
+- **Mises à jour** : Fidelis Copy signale les nouvelles versions publiées ici et les installe en un clic, après contrôle de l'empreinte SHA-256 de l'installeur. Désactivable dans les Paramètres ou par stratégie de groupe.
 
-Fichiers joints : l'installeur (recommandé), l'application seule (`fidelis.exe`), la ligne de commande (`fidelisc.exe`) et le manuel PDF. L'installeur `FidelisCopy-1.5.0-setup.exe` est compilé automatiquement par GitHub Actions sous Windows. `SHA256SUMS.txt` donne l'empreinte de chaque fichier.
+Fichiers joints : l'installeur (recommandé), l'application seule (`fidelis.exe`), la ligne de commande (`fidelisc.exe`) et le manuel PDF. L'installeur `FidelisCopy-1.6.0-setup.exe` est compilé automatiquement par GitHub Actions sous Windows. `SHA256SUMS.txt` donne l'empreinte de chaque fichier.

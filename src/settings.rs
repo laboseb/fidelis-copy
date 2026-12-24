@@ -26,6 +26,10 @@ pub struct Settings {
     pub mail_domains: String,
     /// Empreinte SHA-256 du mot de passe interne (vide = mot de passe livré par défaut).
     pub mail_internal_sha256: String,
+    /// Rechercher les mises à jour sur GitHub (au plus une fois par jour, au démarrage).
+    pub check_updates: bool,
+    /// Dernière recherche de mise à jour (secondes depuis 1970).
+    pub last_update_check: u64,
 }
 
 impl Default for Settings {
@@ -46,6 +50,8 @@ impl Default for Settings {
             retries: 3,
             mail_domains: String::new(),
             mail_internal_sha256: String::new(),
+            check_updates: true,
+            last_update_check: 0,
         }
     }
 }
@@ -77,6 +83,8 @@ pub struct Policy {
     pub mail_domains: Option<String>,
     /// Empreinte SHA-256 (hexadécimal) du mot de passe interne imposé.
     pub mail_internal_sha256: Option<String>,
+    /// Recherche des mises à jour désactivée par l'administrateur.
+    pub disable_update_check: bool,
 }
 
 impl Policy {
@@ -96,6 +104,7 @@ impl Policy {
             || self.mail_when.is_some()
             || self.mail_domains.is_some()
             || self.mail_internal_sha256.is_some()
+            || self.disable_update_check
     }
 
     /// Compte d'envoi imposé par l'administrateur (serveur SMTP de l'entreprise).
@@ -146,6 +155,7 @@ impl Policy {
             mail_when: sz("MailWhen").and_then(|s| crate::mail::When::parse(&s)),
             mail_domains: sz("MailAllowedDomains").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
             mail_internal_sha256: sz("MailInternalPasswordSha256").map(|s| s.trim().to_lowercase()).filter(|s| s.len() == 64),
+            disable_update_check: dw("DisableUpdateCheck").unwrap_or(0) != 0,
         }
     }
     #[cfg(not(windows))]
@@ -170,6 +180,7 @@ impl Policy {
             mail_when: g("MailWhen").and_then(|s| crate::mail::When::parse(&s)),
             mail_domains: g("MailAllowedDomains"),
             mail_internal_sha256: g("MailInternalPasswordSha256"),
+            disable_update_check: v.get("DisableUpdateCheck").and_then(|x| x.as_u64()).unwrap_or(0) != 0,
             ..Default::default()
         })
     }
@@ -296,6 +307,9 @@ pub fn config_dir() -> PathBuf {
     if let Ok(p) = std::env::var("FIDELIS_HOME") {
         return PathBuf::from(p);
     }
+    if let Some(p) = crate::portable::portable_home() {
+        return p;
+    }
     dirs::config_dir().unwrap_or_else(std::env::temp_dir).join(APP)
 }
 
@@ -303,6 +317,9 @@ pub fn config_dir() -> PathBuf {
 pub fn data_dir() -> PathBuf {
     if let Ok(p) = std::env::var("FIDELIS_HOME") {
         return PathBuf::from(p).join("data");
+    }
+    if let Some(p) = crate::portable::portable_home() {
+        return p.join("data");
     }
     dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join(APP)
 }
@@ -416,5 +433,6 @@ pub fn task_from_settings(s: &Settings, name: &str, sources: Vec<PathBuf>, dest:
         remote,
         mail: Default::default(),
         pre_note: String::new(),
+        pack: None,
     }
 }

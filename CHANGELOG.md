@@ -1,5 +1,15 @@
 # Historique des versions
 
+## 1.6.0 (24/12/2026), archive, clé USB portable et mises à jour
+
+- Destination en archive : bouton « Archive… » à côté de « Serveur… ». Formats ZIP et 7z, et RAR si WinRAR est installé sur le PC. Compression Rapide / Normale / Maximale, nom de l'archive, mot de passe facultatif (AES-256 ; en 7z et RAR la liste des fichiers est aussi chiffrée), découpage en morceaux de 650 Mo, 4 Go ou 25 Go. L'archive est relue et chaque fichier comparé à l'original par son empreinte ; « Revérifier la destination » fonctionne aussi sur une archive.
+- Les fichiers déjà compressés (photos, vidéos, musique, archives, documents Office) sont stockés tels quels dans l'archive : la création est environ dix fois plus rapide sur ce type de données.
+- « ⓘ DES INFORMATIONS SONT PRÉSENTES » à côté de DESTINATION quand le dossier choisi contient déjà des fichiers (local, clé USB, réseau, serveur), avec le détail en infobulle ; dans la fenêtre « Serveur… », la mention complète à côté de la connexion et les fichiers présents listés en gris avec leur taille.
+- Fenêtre « Serveur… » : quand un dossier est introuvable, le message explique que le chemin saisi est ajouté au dossier de base de la connexion et affiche le chemin complet sur le serveur.
+- « Copier Fidelis sur la clé USB » (menu de gauche, en orange) : copie fidelis.exe, fidelisc.exe, le manuel et la licence dans le dossier FidelisCopy de la clé, vérifiés par SHA-256. Lancé depuis la clé, Fidelis Copy fonctionne en mode portable (paramètres, tâches et journaux sur la clé).
+- Mises à jour : option « Rechercher les mises à jour sur GitHub » dans Paramètres (une fois par jour au plus) et bouton « Vérifier maintenant ». Bandeau « Nouvelle version disponible » avec « Télécharger et installer » : l'installeur est contrôlé par SHA-256 avant d'être lancé, refusé s'il diffère. Nouvelle stratégie de groupe « Désactiver la recherche des mises à jour sur GitHub ».
+- Infobulles sur les entrées du menu de gauche.
+
 ## 1.5.0 (24/12/2026), durée réaliste en simulation
 
 - Simulation : test de vitesse réel de 3 à 5 secondes (écriture puis relecture sans cache d'un fichier test d'au plus 256 Mo sur la destination, coût des petits fichiers, lecture des sources, vitesse de l'empreinte), puis durée estimée de la vraie copie, vérification comprise. Aussi vers un NAS ou un cloud (SFTP, WebDAV, FTPS, FTP). Le fichier test est supprimé aussitôt.

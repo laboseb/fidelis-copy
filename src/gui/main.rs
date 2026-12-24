@@ -6,7 +6,9 @@ mod dialogs;
 mod help;
 mod mail_ui;
 mod space_ui;
+mod update_ui;
 
+use fidelis_copy::engine::pack::{PackFormat, PackOptions};
 use fidelis_copy::engine::{self, report, CpuLevel, HashAlgo, Mode, Progress, RunSummary, TaskSpec};
 use fidelis_copy::settings::{self, Policy, Settings};
 use fidelis_copy::{schedule, cli, shell};
@@ -81,6 +83,10 @@ fn attach_console() {}
 
 fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
+    if let Some(r) = fidelis_copy::engine::pack::find_rar() {
+        ui.set_arc_rar_ok(true);
+        ui.set_arc_rar_path(r.display().to_string().into());
+    }
     let settings = settings::load_settings();
     let policy = Policy::load();
     let app = Rc::new(RefCell::new(App {
@@ -104,6 +110,7 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
     }));
 
     ui.set_version(env!("CARGO_PKG_VERSION").into());
+    ui.set_portable(std::env::var_os("FIDELIS_HOME").is_none() && fidelis_copy::portable::portable_home().is_some());
     ui.set_dark(settings.dark_theme);
     ui.set_cpu_info(format!("Processeur : {} cœurs logiques", engine::fsutil::cpu_cores()).into());
     ui.set_archive_dir(settings.archive_dir.display().to_string().into());
@@ -115,6 +122,7 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
     refresh_tasks(&ui);
     conns::install(&ui, &app);
     mail_ui::install(&ui, &app);
+    update_ui::install(&ui, &policy);
     space_ui::install(&ui, &app);
 
     // Arguments venant de l'Explorateur : « paste <dossier> », « sendto <fichiers…> », « open <chemin> ».
@@ -220,6 +228,66 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
         let w = ui.as_weak();
         ui.on_info_ok(move || {
             dialogs::pick_folder(&w.unwrap(), "Dossier de destination", Some(PathBuf::from("C:\\")), |ui, d| ui.set_dest(shown(&d.display().to_string()).into()));
+        });
+    }
+
+    // ── Copier Fidelis sur la clé USB ──
+    {
+        let drives: Rc<RefCell<Vec<fidelis_copy::engine::space::VolumeInfo>>> = Rc::new(RefCell::new(Vec::new()));
+        let (w, d) = (ui.as_weak(), drives.clone());
+        ui.on_copy_to_usb(move || {
+            let ui = w.unwrap();
+            let list = fidelis_copy::portable::removable_drives();
+            let rows: Vec<slint::SharedString> = list
+                .iter()
+                .map(|v| format!("{}   ·   {} libres sur {}", v.badge(), report::human_bytes(v.free), report::human_bytes(v.total)).into())
+                .collect();
+            ui.set_appusb_drives(ModelRc::new(VecModel::from(rows)));
+            if ui.get_appusb_sel() as usize >= list.len() {
+                ui.set_appusb_sel(0);
+            }
+            ui.set_appusb_status(
+                if list.is_empty() {
+                    String::new()
+                } else {
+                    format!("Les fichiers seront copiés dans le dossier {} de la clé choisie, puis relus et vérifiés.", fidelis_copy::portable::DIR)
+                }
+                .into(),
+            );
+            ui.set_appusb_done(false);
+            ui.set_appusb_busy(false);
+            *d.borrow_mut() = list;
+            ui.set_appusb_open(true);
+        });
+        let (w, d) = (ui.as_weak(), drives);
+        ui.on_appusb_go(move |i| {
+            let ui = w.unwrap();
+            let Some(v) = d.borrow().get(i as usize).cloned() else { return };
+            ui.set_appusb_busy(true);
+            ui.set_appusb_status(format!("Copie et vérification sur {} en cours…", v.badge()).into());
+            let w = ui.as_weak();
+            std::thread::spawn(move || {
+                let res = fidelis_copy::portable::copy_app_to(&v.root);
+                let _ = w.upgrade_in_event_loop(move |ui| {
+                    ui.set_appusb_busy(false);
+                    ui.set_appusb_done(true);
+                    match res {
+                        Ok((dest, files)) => {
+                            ui.set_appusb_ok(true);
+                            let mut t = format!("✓ Copie fidèle : {} fichier(s) copiés et vérifiés (SHA-256) dans {}\n", files.len(), dest.display());
+                            for f in &files {
+                                t.push_str(&format!("   {}  ·  {}  ·  {}…\n", f.name, report::human_bytes(f.size), &f.sha256[..16]));
+                            }
+                            t.push_str("Sur un autre PC, ouvrez la clé et lancez FidelisCopy\\fidelis.exe : vos réglages restent sur la clé.");
+                            ui.set_appusb_status(t.into());
+                        }
+                        Err(e) => {
+                            ui.set_appusb_ok(false);
+                            ui.set_appusb_status(format!("✗ {e}").into());
+                        }
+                    }
+                });
+            });
         });
     }
 
@@ -1014,6 +1082,9 @@ fn apply_policy_ui(ui: &AppWindow, p: &Policy) {
         if p.mail_domains.is_some() || p.mail_internal_sha256.is_some() {
             parts.push("sécurité des envois par email imposée".into());
         }
+        if p.disable_update_check {
+            parts.push("recherche des mises à jour désactivée".into());
+        }
         ui.set_policy_note(format!("Réglages imposés par votre administrateur : {}.", parts.join(", ")).into());
     }
 }
@@ -1035,6 +1106,7 @@ fn load_task_ui(ui: &AppWindow, app: &Rc<RefCell<App>>, t: &TaskSpec) {
     app.borrow_mut().sources = t.sources.clone();
     refresh_sources(ui, app);
     mail_ui::show_task(ui, app, &t.mail);
+    pack_to_ui(ui, &t.pack);
 }
 
 fn task_from_ui(ui: &AppWindow, app: &Rc<RefCell<App>>) -> TaskSpec {
@@ -1070,6 +1142,37 @@ fn task_from_ui(ui: &AppWindow, app: &Rc<RefCell<App>>) -> TaskSpec {
             mail_ui::current(ui, app)
         },
         pre_note: String::new(),
+        pack: pack_from_ui(ui),
+    }
+}
+
+const PACK_SPLITS: [u64; 4] = [0, 650 * 1024 * 1024, 4_000_000_000, 25_000_000_000];
+
+fn pack_from_ui(ui: &AppWindow) -> Option<PackOptions> {
+    if !ui.get_arc_on() {
+        return None;
+    }
+    Some(PackOptions {
+        format: [PackFormat::Zip, PackFormat::SevenZ, PackFormat::Rar][ui.get_arc_format().clamp(0, 2) as usize],
+        level: ui.get_arc_level().clamp(0, 2) as u8,
+        name: ui.get_arc_name().trim().to_string(),
+        password: ui.get_arc_pass().to_string(),
+        split: PACK_SPLITS[ui.get_arc_split().clamp(0, 3) as usize],
+    })
+}
+
+fn pack_to_ui(ui: &AppWindow, p: &Option<PackOptions>) {
+    ui.set_arc_on(p.is_some());
+    if let Some(p) = p {
+        ui.set_arc_format(match p.format {
+            PackFormat::Zip => 0,
+            PackFormat::SevenZ => 1,
+            PackFormat::Rar => 2,
+        });
+        ui.set_arc_level(p.level as i32);
+        ui.set_arc_name(p.name.clone().into());
+        ui.set_arc_pass("".into());
+        ui.set_arc_split(PACK_SPLITS.iter().position(|s| *s == p.split).unwrap_or(0) as i32);
     }
 }
 
@@ -1077,6 +1180,14 @@ fn task_from_ui(ui: &AppWindow, app: &Rc<RefCell<App>>) -> TaskSpec {
 fn check_task(t: &TaskSpec) -> Result<(), String> {
     if t.sources.is_empty() {
         return Err("Ajoutez au moins une source.".into());
+    }
+    if let Some(p) = &t.pack {
+        if !t.remote.is_empty() {
+            return Err("L'archive se crée dans un dossier local, sur une clé USB ou sur un partage réseau. Pour envoyer vers un serveur, choisissez « Archive… » puis « Ne plus archiver ».".into());
+        }
+        if p.format == PackFormat::Rar && fidelis_copy::engine::pack::find_rar().is_none() {
+            return Err("WinRAR n'est pas installé sur ce PC : choisissez le format ZIP ou 7z dans « Archive… ».".into());
+        }
     }
     if t.dest.as_os_str().is_empty() {
         return Err("Choisissez un dossier de destination.".into());
