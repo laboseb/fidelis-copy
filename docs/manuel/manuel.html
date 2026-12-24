@@ -12,7 +12,7 @@
 @page {
   size: A4;
   margin: 20mm 18mm 20mm 18mm;
-  @bottom-left { content: "© S.BAILLEUL - ver 1.6.0 - Dec. 2026"; font-family: Inter; font-size: 8pt; color: #4C5875; }
+  @bottom-left { content: "© S.BAILLEUL - ver 1.6.1 - Dec. 2026"; font-family: Inter; font-size: 8pt; color: #4C5875; }
   @bottom-right { content: "Fidelis Copy · page " counter(page); font-family: Inter; font-size: 8pt; color: #4C5875; }
 }
 @page cover { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
@@ -92,7 +92,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <div class="desc">La copie de fichiers rapide, multi-thread et vérifiée octet par octet. Chaque fichier est relu sur la destination et son empreinte SHA est comparée à l'original, avec un journal complet et une archive scellée comme preuve.</div>
   </div>
   <div class="shot"><img src="img/m_done.png" alt="Fenêtre principale de Fidelis Copy après une copie fidèle"></div>
-  <div class="foot"><span>© S.BAILLEUL - ver 1.6.0 - Dec. 2026</span><span>Windows 10 · Windows 11 · Windows Server</span></div>
+  <div class="foot"><span>© S.BAILLEUL - ver 1.6.1 - Dec. 2026</span><span>Windows 10 · Windows 11 · Windows Server</span></div>
 </section>
 
 <!-- ───────── Sommaire ───────── -->
@@ -171,7 +171,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   <div class="kicker">Chapitre 2</div>
   <h1><span class="num">2</span>Installer Fidelis Copy</h1>
   <ol class="steps">
-    <li>Double-cliquez sur <b>FidelisCopy-1.6.0-setup.exe</b>.</li>
+    <li>Double-cliquez sur <b>FidelisCopy-1.6.1-setup.exe</b>.</li>
     <li>Choisissez <span class="ui">Installer pour tous les utilisateurs</span> (droits administrateur) ou <span class="ui">pour moi uniquement</span> (aucun droit particulier).</li>
     <li>Acceptez la licence (GNU GPL v3), puis gardez les options proposées :
       <br>• <b>Intégrer à l'Explorateur Windows</b> : ajoute « Coller avec Fidelis Copy » au clic droit et Fidelis Copy au menu <i>Envoyer vers</i>.
@@ -283,6 +283,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <tr><td>Découper en morceaux</td><td>650 Mo, 4 Go (clé USB en FAT32, qui refuse les fichiers de plus de 4 Go) ou 25 Go. Les morceaux s'appellent <code>.001</code>, <code>.002</code>… (<code>.part1.rar</code>… en RAR).</td></tr>
   </table>
   <p>Après sa création, l'archive est <b>relue</b> et chaque fichier est comparé à l'original par son empreinte, comme pour une copie : « Copie fidèle » garantit que l'archive restitue exactement les originaux. Le journal indique, pour chaque fichier, son nom dans l'archive (<code>archive.7z › dossier/fichier</code>), et la ligne <code>ARCHIVE</code> donne le nombre de morceaux, la taille et le taux de compression. <span class="ui">Revérifier la destination</span> fonctionne aussi sur une archive (sans mot de passe).</p>
+  <p><b>Vers un NAS ou un cloud</b> (destination choisie avec <span class="ui">Serveur…</span>) : l'archive est d'abord créée et vérifiée dans un dossier temporaire du PC, puis envoyée au serveur. L'empreinte SHA-256 de chaque morceau envoyé est contrôlée sur le serveur (calculée par le NAS en SFTP, sinon par relecture) avant d'être validée ; en cas d'échec ou d'arrêt, les morceaux déjà envoyés sont retirés. Le journal note chaque envoi (ligne <code>ENVOI</code>) et le dossier temporaire est vidé. Il faut donc sur le PC une place libre au moins égale à la taille des sources.</p>
   <figure class="f78"><img src="img/m_archive_done.png" alt="Archive créée et vérifiée"><figcaption>138 fichiers (2,3 Go) placés dans une archive 7z chiffrée, compression maximale, puis relus : 0 erreur.</figcaption></figure>
   <h2>Destination introuvable</h2>
   <p>Si le dossier saisi dans <span class="ui">Destination</span> n'existe pas (disque débranché, partage réseau indisponible, faute de frappe), <span class="ui">Parcourir</span> le signale dans une fenêtre et propose d'ouvrir l'explorateur sur le disque <code>C:</code> du PC.</p>
@@ -640,12 +641,12 @@ fidelisc run "Sauvegarde Projets"</pre>
   <h1><span class="num">11</span>Déploiement en entreprise par stratégie de groupe</h1>
   <p class="lead">Cette partie s'adresse à l'administrateur du domaine Active Directory.</p>
   <h2>Installation silencieuse</h2>
-<pre>FidelisCopy-1.6.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS /TASKS="explorer,addpath" /LOG="C:\Windows\Temp\FidelisCopy-install.log"</pre>
+<pre>FidelisCopy-1.6.1-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS /TASKS="explorer,addpath" /LOG="C:\Windows\Temp\FidelisCopy-install.log"</pre>
   <p><code>/TASKS</code> choisit les options : <code>explorer</code> (intégration à l'Explorateur), <code>addpath</code> (fidelisc dans le PATH), <code>desktopicon</code> (icône sur le Bureau). Désinstallation silencieuse : <code>"C:\Program Files\Fidelis Copy\unins000.exe" /VERYSILENT</code>.</p>
   <h2>Déployer sur les postes</h2>
   <p>L'installeur produit par Inno Setup est un .exe et non un .msi : on le déploie par <b>script de démarrage ordinateur</b>, ce qui fonctionne avec toutes les versions de Windows Server.</p>
   <ol class="steps">
-    <li>Copiez <code>FidelisCopy-1.6.0-setup.exe</code> et <code>Installer-FidelisCopy.cmd</code> (dossier <i>Deploiement</i> de l'installation) dans un partage accessible en lecture aux <i>Ordinateurs du domaine</i>, par exemple <code>\\domaine\NETLOGON\FidelisCopy\</code>.</li>
+    <li>Copiez <code>FidelisCopy-1.6.1-setup.exe</code> et <code>Installer-FidelisCopy.cmd</code> (dossier <i>Deploiement</i> de l'installation) dans un partage accessible en lecture aux <i>Ordinateurs du domaine</i>, par exemple <code>\\domaine\NETLOGON\FidelisCopy\</code>.</li>
     <li>Dans la console Gestion des stratégies de groupe, créez une GPO liée à l'unité d'organisation des postes.</li>
     <li>Configuration ordinateur › Stratégies › Paramètres Windows › Scripts › <span class="ui">Démarrage</span> › Ajouter › <code>\\domaine\NETLOGON\FidelisCopy\Installer-FidelisCopy.cmd</code>.</li>
     <li>Au démarrage suivant, le script installe Fidelis Copy s'il est absent ou dans une autre version, puis ne fait plus rien. Journal : <code>C:\Windows\Temp\FidelisCopy-install.log</code>.</li>

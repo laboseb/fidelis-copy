@@ -298,13 +298,112 @@ fn hash_stream(algo: super::hash::HashAlgo, r: &mut dyn Read, progress: &Progres
 
 // ───────────────────────── Tâche « copie en archive » ─────────────────────────
 
+/// Envoie les morceaux de l'archive dans `root` sur le serveur de la tâche : nom provisoire, contrôle de
+/// l'empreinte SHA-256 (calculée par le serveur, sinon par relecture), puis renommage. En cas d'échec ou
+/// d'arrêt, les morceaux déjà envoyés sont retirés du serveur.
+fn upload_parts(spec: &TaskSpec, root: &str, parts: &[PathBuf], log: &RunLog, progress: &Progress) -> Result<(), String> {
+    use super::hash::HashAlgo;
+    use crate::remote;
+    let conn = remote::find(&spec.remote).ok_or_else(|| format!("connexion « {} » introuvable (Paramètres › Connexions)", spec.remote))?;
+    log.line(&format!("SERVEUR {}", conn.describe()));
+    let mut r = remote::open(&conn).map_err(|e| format!("connexion au serveur : {e}"))?;
+    let total: u64 = parts.iter().filter_map(|p| std::fs::metadata(fsutil::long_path(p)).ok()).map(|m| m.len()).sum();
+    if let Some((free, _)) = r.space(root) {
+        if free < total {
+            return Err(format!("place insuffisante sur le serveur ({} libres pour {})", report::human_bytes(free), report::human_bytes(total)));
+        }
+    }
+    remote::mkdir_all(r.as_mut(), root).map_err(|e| format!("création de {root} : {e}"))?;
+    let mut sent: Vec<String> = vec![];
+    let mut done = 0u64;
+    let res = (|| -> Result<(), String> {
+        for p in parts {
+            if progress.cancelled() {
+                return Err("arrêt demandé".into());
+            }
+            let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+            let dst = remote::join(root, &name);
+            let tmp = remote::join(root, &format!("{name}.fidelis-tmp"));
+            let len = std::fs::metadata(fsutil::long_path(p)).map_err(|e| e.to_string())?.len();
+            let want = super::hash::hash_file(HashAlgo::Sha256, p).map_err(|e| e.to_string())?;
+            progress.set_slot(0, &name, "envoi au serveur", 0.0);
+            let mut f = File::open(fsutil::long_path(p)).map_err(|e| e.to_string())?;
+            let mut reader = ProgressReader { inner: &mut f, done: &mut done, total, progress, name: &name };
+            r.put(&tmp, &mut reader, len).map_err(|e| format!("envoi de {name} : {e}"))?;
+            sent.push(tmp.clone());
+            let got = match r.server_sha256(&tmp) {
+                Some(h) => h,
+                None => {
+                    let mut h = HashAlgo::Sha256.hasher();
+                    r.get(&tmp, &mut |b| {
+                        h.update(b);
+                        Ok(())
+                    })
+                    .map_err(|e| format!("relecture de {name} sur le serveur : {e}"))?;
+                    h.finish_hex()
+                }
+            };
+            if !got.eq_ignore_ascii_case(&want) {
+                return Err(format!("{name} : empreinte DIFFÉRENTE sur le serveur"));
+            }
+            let _ = r.remove_file(&dst);
+            r.rename(&tmp, &dst).map_err(|e| format!("renommage de {name} : {e}"))?;
+            sent.pop();
+            sent.push(dst.clone());
+            log.line(&format!("ENVOI  {}  ·  {}  ·  SHA-256 {}  vérifié sur le serveur", remote::display(&spec.remote, &dst), report::human_bytes(len), want));
+        }
+        Ok(())
+    })();
+    if let Err(e) = &res {
+        for p in &sent {
+            let _ = r.remove_file(p);
+        }
+        log.line(&format!("ERREUR envoi de l'archive au serveur : {e} (morceaux déjà envoyés retirés)"));
+    }
+    res
+}
+
+/// Lecteur qui fait avancer la barre de l'envoi et s'interrompt sur arrêt.
+struct ProgressReader<'a> {
+    inner: &'a mut File,
+    done: &'a mut u64,
+    total: u64,
+    progress: &'a Progress,
+    name: &'a str,
+}
+
+impl Read for ProgressReader<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.progress.cancelled() {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "arrêt demandé"));
+        }
+        let n = self.inner.read(buf)?;
+        *self.done += n as u64;
+        if self.total > 0 {
+            self.progress.set_slot(0, self.name, "envoi au serveur", *self.done as f32 / self.total as f32);
+        }
+        Ok(n)
+    }
+}
+
 pub fn run_pack_task(spec: &TaskSpec, opts: &PackOptions, progress: Arc<Progress>, data_dir: &Path, archive_dir: &Path) -> io::Result<RunSummary> {
     let started = chrono::Local::now();
     let t0 = Instant::now();
     let (id, run_dir) = super::copy::new_run_dir(spec, &started, data_dir)?;
     let log = RunLog::create(&run_dir.join("journal.log"))?;
     let file_name = opts.file_name(&spec.name);
-    let target = spec.dest.join(&file_name);
+    // Vers un serveur (NAS, cloud) : l'archive est créée et vérifiée dans un dossier temporaire du PC,
+    // puis envoyée ; l'empreinte de chaque morceau est contrôlée sur le serveur.
+    let remote_root = (!spec.remote.is_empty()).then(|| crate::remote::norm_path(&spec.dest.to_string_lossy()));
+    let local_dest = match &remote_root {
+        Some(_) => std::env::temp_dir().join("FidelisCopy-archive").join(&id),
+        None => spec.dest.clone(),
+    };
+    let target = local_dest.join(&file_name);
+    let shown_target = match &remote_root {
+        Some(root) => crate::remote::display(&spec.remote, &crate::remote::join(root, &file_name)),
+        None => display(&target),
+    };
     log.line(&format!(
         "TÂCHE « {} »  archive {} (compression {}){}{}  hachage={}{}",
         spec.name,
@@ -318,14 +417,14 @@ pub fn run_pack_task(spec: &TaskSpec, opts: &PackOptions, progress: Arc<Progress
     for s in &spec.sources {
         log.line(&format!("SOURCE {}", display(s)));
     }
-    log.line(&format!("DESTINATION {}", display(&target)));
+    log.line(&format!("DESTINATION {shown_target}"));
     if spec.mode != Mode::All {
         log.line(&format!("NOTE   en archive, tous les fichiers des sources sont ajoutés (le mode « {} » ne s'applique pas)", spec.mode.label()));
     }
 
     progress.scanning.store(true, Ordering::Relaxed);
     // Les chemins de destination servent seulement à nommer les entrées de l'archive.
-    let scan = scan::scan(&spec.sources, &spec.dest, &spec.excludes, &progress);
+    let scan = scan::scan(&spec.sources, &local_dest, &spec.excludes, &progress);
     progress.scanning.store(false, Ordering::Relaxed);
     let mut records: Vec<FileRecord> = vec![];
     for (p, e) in &scan.errors {
@@ -339,13 +438,15 @@ pub fn run_pack_task(spec: &TaskSpec, opts: &PackOptions, progress: Arc<Progress
     *progress.slots.lock().unwrap() = vec![Default::default(); 1];
 
     // Place : l'archive ne dépasse pas le total des sources (au pire, pas de compression).
-    let space = space::check_local(&spec.dest, total, 0, 0);
+    // Vers un serveur, c'est la place du dossier temporaire qui compte d'abord ; celle du serveur est demandée à l'envoi.
+    let space_dir = if remote_root.is_some() { std::env::temp_dir() } else { spec.dest.clone() };
+    let space = space::check_local(&space_dir, total, 0, 0);
     log.line(&space.line());
     if !space.ok() {
         log.line("ATTENTION la place libre est inférieure au total des sources : l'archive compressée peut tenir, mais ce n'est pas garanti");
     }
 
-    let dst_of = |it: &Item| format!("{} › {}", display(&target), entry_name(it, &spec.dest));
+    let dst_of = |it: &Item| format!("{} › {}", shown_target, entry_name(it, &local_dest));
     let mut archive_info: Option<String> = None;
     if spec.dry_run {
         for it in &scan.items {
@@ -357,7 +458,7 @@ pub fn run_pack_task(spec: &TaskSpec, opts: &PackOptions, progress: Arc<Progress
             records.push(rec);
         }
     } else if !scan.items.is_empty() {
-        if let Err(e) = std::fs::create_dir_all(fsutil::long_path(&spec.dest)) {
+        if let Err(e) = std::fs::create_dir_all(fsutil::long_path(&local_dest)) {
             log.line(&format!("ERREUR destination inaccessible : {e}"));
         }
         // Une archive du même nom est remplacée : on retire d'abord ses anciens morceaux.
@@ -365,10 +466,12 @@ pub fn run_pack_task(spec: &TaskSpec, opts: &PackOptions, progress: Arc<Progress
             let _ = std::fs::remove_file(fsutil::long_path(&p));
         }
         let restore_priority = fsutil::apply_priority(spec.cpu);
+        // Les noms des entrées sont calculés par rapport au dossier où l'archive est réellement créée.
+        let wspec = TaskSpec { dest: local_dest.clone(), remote: String::new(), ..spec.clone() };
         let res = match opts.format {
-            PackFormat::Zip => write_zip(spec, opts, &target, &scan.items, &progress),
-            PackFormat::SevenZ => write_7z(spec, opts, &target, &scan.items, &progress),
-            PackFormat::Rar => write_rar(spec, opts, &target, &scan.items, &progress),
+            PackFormat::Zip => write_zip(&wspec, opts, &target, &scan.items, &progress),
+            PackFormat::SevenZ => write_7z(&wspec, opts, &target, &scan.items, &progress),
+            PackFormat::Rar => write_rar(&wspec, opts, &target, &scan.items, &progress),
         };
         restore_priority();
         match res {
@@ -377,7 +480,7 @@ pub fn run_pack_task(spec: &TaskSpec, opts: &PackOptions, progress: Arc<Progress
                 let size: u64 = parts.iter().filter_map(|p| std::fs::metadata(fsutil::long_path(p)).ok()).map(|m| m.len()).sum();
                 let info = format!(
                     "ARCHIVE {}  ·  {} morceau(x)  ·  {} pour {} de sources ({:.0} %)",
-                    display(&target),
+                    shown_target,
                     parts.len(),
                     report::human_bytes(size),
                     report::human_bytes(total),
@@ -387,7 +490,7 @@ pub fn run_pack_task(spec: &TaskSpec, opts: &PackOptions, progress: Arc<Progress
                 archive_info = Some(info);
                 // Relecture : chaque fichier de l'archive comparé à l'empreinte prise pendant l'ajout.
                 let found = if spec.verify && !progress.cancelled() {
-                    let names: Vec<(String, u64)> = scan.items.iter().map(|it| (entry_name(it, &spec.dest), it.size)).collect();
+                    let names: Vec<(String, u64)> = scan.items.iter().map(|it| (entry_name(it, &local_dest), it.size)).collect();
                     match verify(spec.algo, opts, &target, &names, &progress) {
                         Ok(m) => Some(m),
                         Err(e) => {
@@ -398,10 +501,16 @@ pub fn run_pack_task(spec: &TaskSpec, opts: &PackOptions, progress: Arc<Progress
                 } else {
                     None
                 };
+                // Envoi au serveur, morceau par morceau, avec contrôle de l'empreinte de chaque morceau envoyé.
+                let upload_err = match &remote_root {
+                    Some(root) if !progress.cancelled() => upload_parts(spec, root, &parts, &log, &progress).err(),
+                    _ => None,
+                };
                 for (it, h) in scan.items.iter().zip(hashes) {
-                    let name = entry_name(it, &spec.dest);
+                    let name = entry_name(it, &local_dest);
                     let status = match (&found, &h) {
                         (_, None) => Status::Error("non ajouté à l'archive (arrêt)".into()),
+                        _ if upload_err.is_some() => Status::Error(format!("envoi de l'archive au serveur : {}", upload_err.as_deref().unwrap_or_default())),
                         (None, Some(_)) => Status::Copied,
                         (Some(m), Some(h)) => match m.get(&name) {
                             Some(v) if v == h => Status::Ok,
@@ -434,6 +543,9 @@ pub fn run_pack_task(spec: &TaskSpec, opts: &PackOptions, progress: Arc<Progress
                 let _ = std::fs::remove_file(fsutil::long_path(&p));
             }
             log.line("ARRÊT archive incomplète supprimée de la destination");
+        }
+        if remote_root.is_some() {
+            let _ = std::fs::remove_dir_all(fsutil::long_path(&local_dest));
         }
     }
     progress.set_slot(0, "", "", 0.0);
@@ -760,7 +872,20 @@ pub fn reverify(summary: &RunSummary, recs: &[FileRecord], progress: &Progress) 
     let Some(opts) = &summary.task.pack else { return (0, 0, vec![]) };
     let todo: Vec<&FileRecord> = recs.iter().filter(|r| !r.hash.is_empty() && r.dst.contains(" › ")).collect();
     let Some(first) = todo.first() else { return (0, 0, vec![]) };
-    let target = PathBuf::from(first.dst.split(" › ").next().unwrap_or_default());
+    let shown = first.dst.split(" › ").next().unwrap_or_default().to_string();
+    // Archive sur un serveur : ses morceaux sont rapatriés dans un dossier temporaire pour la relire.
+    let tmp_dir = std::env::temp_dir().join(format!("FidelisCopy-reverif-{}", std::process::id()));
+    let target = if shown.starts_with(crate::remote::SCHEME) {
+        match fetch_remote(&shown, opts, &tmp_dir) {
+            Ok(t) => t,
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&tmp_dir);
+                return (0, todo.len() as u64, vec![format!("ARCHIVE ILLISIBLE {shown}  (rapatriement depuis le serveur : {e})")]);
+            }
+        }
+    } else {
+        PathBuf::from(&shown)
+    };
     let names: Vec<(String, u64)> = todo.iter().map(|r| (r.dst.split(" › ").nth(1).unwrap_or_default().to_string(), r.size)).collect();
     progress.total_files.store(todo.len() as u64, Ordering::Relaxed);
     progress.total_bytes.store(names.iter().map(|n| n.1).sum(), Ordering::Relaxed);
@@ -786,8 +911,40 @@ pub fn reverify(summary: &RunSummary, recs: &[FileRecord], progress: &Progress) 
         }
         Err(e) => {
             bad = todo.len() as u64;
-            problems.push(format!("ARCHIVE ILLISIBLE {}  ({e}){}", display(&target), " — une archive chiffrée ne peut être revérifiée qu'en l'ouvrant avec son mot de passe (7-Zip, WinRAR)"));
+            problems.push(format!("ARCHIVE ILLISIBLE {shown}  ({e}){}", " — une archive chiffrée ne peut être revérifiée qu'en l'ouvrant avec son mot de passe (7-Zip, WinRAR)"));
         }
     }
+    let _ = std::fs::remove_dir_all(&tmp_dir);
     (ok, bad, problems)
+}
+
+/// Télécharge l'archive (et ses morceaux) depuis le serveur dans `dir`, renvoie le chemin local du premier.
+fn fetch_remote(shown: &str, opts: &PackOptions, dir: &Path) -> Result<PathBuf, String> {
+    use crate::remote;
+    let (conn, path) = remote::parse_display(shown).ok_or("chemin distant invalide")?;
+    let c = remote::find(&conn).ok_or_else(|| format!("connexion « {conn} » introuvable"))?;
+    let mut r = remote::open(&c).map_err(|e| e.to_string())?;
+    let name = path.rsplit('/').next().unwrap_or_default().to_string();
+    let parent = path[..path.len() - name.len()].to_string();
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    // Morceaux présents sur le serveur : même nom, ou nom.001, .002… (ou .partN.rar).
+    let listed: Vec<String> = r.list(&parent).map_err(|e| e.to_string())?.into_iter().map(|e| e.name).collect();
+    let stem = name.strip_suffix(".rar").unwrap_or(&name).to_string();
+    let mut wanted: Vec<String> = listed
+        .into_iter()
+        .filter(|n| {
+            *n == name
+                || (opts.split > 0 && n.strip_prefix(&format!("{name}.")).is_some_and(|x| x.len() == 3 && x.chars().all(|c| c.is_ascii_digit())))
+                || (opts.format == PackFormat::Rar && n.starts_with(&format!("{stem}.part")) && n.ends_with(".rar"))
+        })
+        .collect();
+    wanted.sort();
+    if wanted.is_empty() {
+        return Err(format!("{name} est absent du serveur"));
+    }
+    for n in &wanted {
+        let mut f = File::create(dir.join(n)).map_err(|e| e.to_string())?;
+        r.get(&remote::join(&parent, n), &mut |b| f.write_all(b)).map_err(|e| format!("{n} : {e}"))?;
+    }
+    Ok(dir.join(&name))
 }

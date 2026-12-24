@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 1.6.1 (24/12/2026), archive vers un serveur
+
+- Copie en archive vers un NAS ou un cloud (destination « Serveur… » : SFTP, WebDAV, FTPS, FTP) : l'archive est créée et vérifiée dans un dossier temporaire du PC, puis envoyée ; l'empreinte SHA-256 de chaque morceau est contrôlée sur le serveur avant d'être validée (ligne ENVOI du journal). En cas d'échec ou d'arrêt, les morceaux déjà envoyés sont retirés. Simulation et revérification fonctionnent aussi vers le serveur. Jusqu'ici, l'archive vers un serveur était refusée.
+
 ## 1.6.0 (24/12/2026), archive, clé USB portable et mises à jour
 
 - Destination en archive : bouton « Archive… » à côté de « Serveur… ». Formats ZIP et 7z, et RAR si WinRAR est installé sur le PC. Compression Rapide / Normale / Maximale, nom de l'archive, mot de passe facultatif (AES-256 ; en 7z et RAR la liste des fichiers est aussi chiffrée), découpage en morceaux de 650 Mo, 4 Go ou 25 Go. L'archive est relue et chaque fichier comparé à l'original par son empreinte ; « Revérifier la destination » fonctionne aussi sur une archive.

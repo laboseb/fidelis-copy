@@ -1,9 +1,9 @@
 @echo off
 rem Fidelis Copy - installation silencieuse pour déploiement par GPO (script de démarrage ordinateur)
-rem Placez ce fichier et FidelisCopy-1.6.0-setup.exe dans un partage lisible par "Ordinateurs du domaine",
+rem Placez ce fichier et FidelisCopy-1.6.1-setup.exe dans un partage lisible par "Ordinateurs du domaine",
 rem par exemple \\domaine\NETLOGON\FidelisCopy\ ou \\serveur\Logiciels$\FidelisCopy\
 setlocal
-set VERSION=1.6.0
+set VERSION=1.6.1
 set SETUP=%~dp0FidelisCopy-%VERSION%-setup.exe
 set LOG=%WINDIR%\Temp\FidelisCopy-install.log
 

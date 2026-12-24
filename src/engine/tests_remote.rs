@@ -81,6 +81,34 @@ fn full(kind: Kind, port: u16, base: &str, server_root: &str) {
     let log = std::fs::read_to_string(s.run_dir.join("journal.log")).unwrap();
     assert!(log.contains("distant://"), "{log}");
 
+    // Copie en archive vers le serveur (7z découpé, puis ZIP), relue puis envoyée ; revérification depuis le serveur.
+    for (fmt, split) in [(pack::PackFormat::SevenZ, 2_000_000u64), (pack::PackFormat::Zip, 0)] {
+        let mut ap = sp.clone();
+        ap.dest = PathBuf::from(format!("/fid-{tag}-archive"));
+        ap.pack = Some(pack::PackOptions { format: fmt, level: 0, name: "Sauvegarde".into(), password: String::new(), split });
+        let arch_dir = Path::new(server_root).join(format!("fid-{tag}-archive"));
+        let _ = std::fs::remove_dir_all(&arch_dir);
+        let s = run_task(&ap, Progress::new(), &data, &work.join("arch")).unwrap();
+        let log = std::fs::read_to_string(s.run_dir.join("journal.log")).unwrap();
+        assert_eq!((s.files_ok, s.errors), (4, 0), "{tag} archive {fmt:?} : {log}");
+        assert!(log.contains("vérifié sur le serveur"), "{log}");
+        let on_server = files_under(&arch_dir);
+        let ext = fmt.ext();
+        if split > 0 {
+            assert!(!on_server.is_empty() && on_server.iter().all(|n| n.starts_with(&format!("Sauvegarde.{ext}."))), "{tag} {on_server:?}");
+        } else {
+            assert_eq!(on_server, vec![format!("Sauvegarde.{ext}")], "{tag}");
+        }
+        let (ok, bad, probs) = copy::reverify(&s.run_dir, Progress::new()).unwrap();
+        assert_eq!((ok, bad), (4, 0), "{tag} revérification archive {fmt:?} {probs:?}");
+        // Simulation : rien n'est envoyé.
+        let _ = std::fs::remove_dir_all(&arch_dir);
+        ap.dry_run = true;
+        let s = run_task(&ap, Progress::new(), &data, &work.join("arch")).unwrap();
+        assert_eq!(s.errors, 0);
+        assert!(!arch_dir.exists() || files_under(&arch_dir).is_empty(), "{tag} simulation");
+    }
+
     // Différentielle : rien à renvoyer.
     sp.mode = Mode::Differential;
     let s2 = run_task(&sp, Progress::new(), &data, &work.join("arch")).unwrap();

@@ -521,11 +521,12 @@ pub(super) fn new_run_dir(spec: &TaskSpec, started: &chrono::DateTime<chrono::Lo
 
 /// Exécute une tâche complète. `data_dir` reçoit le dossier de l'exécution (journal, rapports).
 pub fn run_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path, archive_dir: &Path) -> io::Result<RunSummary> {
-    if !spec.remote.is_empty() {
-        return super::remote_copy::run_remote_task(spec, progress, data_dir, archive_dir);
-    }
+    // L'archive passe en premier : vers un serveur, elle est créée sur le PC puis envoyée.
     if let Some(p) = &spec.pack {
         return super::pack::run_pack_task(spec, p, progress, data_dir, archive_dir);
+    }
+    if !spec.remote.is_empty() {
+        return super::remote_copy::run_remote_task(spec, progress, data_dir, archive_dir);
     }
     let started = chrono::Local::now();
     let t0 = Instant::now();

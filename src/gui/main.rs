@@ -1182,9 +1182,6 @@ fn check_task(t: &TaskSpec) -> Result<(), String> {
         return Err("Ajoutez au moins une source.".into());
     }
     if let Some(p) = &t.pack {
-        if !t.remote.is_empty() {
-            return Err("L'archive se crée dans un dossier local, sur une clé USB ou sur un partage réseau. Pour envoyer vers un serveur, choisissez « Archive… » puis « Ne plus archiver ».".into());
-        }
         if p.format == PackFormat::Rar && fidelis_copy::engine::pack::find_rar().is_none() {
             return Err("WinRAR n'est pas installé sur ce PC : choisissez le format ZIP ou 7z dans « Archive… ».".into());
         }
