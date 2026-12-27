@@ -222,6 +222,28 @@ pub fn install(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     }
     {
         let (w, a) = (ui.as_weak(), app.clone());
+        ui.on_queue_report(move |n| {
+            let ui = w.unwrap();
+            let run = a.borrow().queue.get(n as usize).and_then(|q| q.runs.first().cloned());
+            ui.set_hist_filter(0);
+            ui.set_page(2);
+            super::refresh_history(&ui, &a);
+            let Some(run) = run else {
+                toast(&ui, &a, "Cette copie n'a pas encore de rapport (elle n'a pas été exécutée).");
+                return;
+            };
+            let idx = a.borrow().history.iter().position(|s| s.id == run);
+            match idx {
+                Some(i) => {
+                    ui.set_hist_sel(i as i32);
+                    ui.invoke_hist_select(i as i32);
+                }
+                None => toast(&ui, &a, "Le rapport de cette copie est introuvable dans l'Historique."),
+            }
+        });
+    }
+    {
+        let (w, a) = (ui.as_weak(), app.clone());
         ui.on_queue_add_task(move |name| {
             let ui = w.unwrap();
             if let Some(t) = settings::find_task(&name) {
@@ -362,6 +384,9 @@ pub struct QueueItem {
     pub state: u8,
     #[serde(default)]
     pub note: String,
+    /// Identifiants des exécutions dans l'Historique (une par destination).
+    #[serde(default)]
+    pub runs: Vec<String>,
 }
 
 fn queue_file() -> PathBuf {
@@ -400,7 +425,7 @@ fn push_queue(ui: &AppWindow, app: &Rc<RefCell<App>>, t: TaskSpec) {
     {
         let mut b = app.borrow_mut();
         let id = b.queue.iter().map(|q| q.id).max().unwrap_or(0) + 1;
-        b.queue.push(QueueItem { id, spec: t, state: 0, note: String::new() });
+        b.queue.push(QueueItem { id, spec: t, state: 0, note: String::new(), runs: vec![] });
     }
     save_queue(app);
     refresh_queue(ui, app);
@@ -460,7 +485,10 @@ pub fn next(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         return;
     }
     let parallel = app.borrow().settings.queue_parallel == 1;
-    let batch: Vec<(u64, TaskSpec)> = if parallel { pending } else { pending.into_iter().take(1).collect() };
+    let mut batch: Vec<(u64, TaskSpec)> = if parallel { pending } else { pending.into_iter().take(1).collect() };
+    for (_, t) in batch.iter_mut() {
+        t.origin = "file".into();
+    }
     {
         let mut b = app.borrow_mut();
         for q in b.queue.iter_mut() {
@@ -492,18 +520,24 @@ pub fn after_run(ui: &AppWindow, app: &Rc<RefCell<App>>, done: &[(u64, Result<Ve
             if let Some(q) = b.queue.iter_mut().find(|q| q.id == *id) {
                 match r {
                     Ok(v) => {
+                        q.runs = v.iter().map(|s| s.id.clone()).collect();
                         let ok = v.iter().all(|s| s.success());
                         let cancelled = v.iter().any(|s| s.cancelled);
                         q.state = if cancelled { 4 } else if ok { 2 } else { 3 };
                         let files: u64 = v.iter().map(|s| s.files_ok).sum();
                         let same: u64 = v.iter().map(|s| s.files_same).sum();
                         let errors: u64 = v.iter().map(|s| s.errors).sum();
+                        let sim = v.iter().all(|s| s.task.dry_run);
                         q.note = if errors > 0 {
                             format!("{errors} erreur(s)")
+                        } else if sim {
+                            "simulation : rien n'est copié".into()
                         } else if files == 0 && same > 0 {
                             "déjà à jour".into()
+                        } else if same > 0 {
+                            format!("{files} copié(s) · {same} déjà à jour")
                         } else {
-                            format!("{files} fichier(s)")
+                            format!("{files} fichier(s) copié(s)")
                         };
                     }
                     Err(e) => {

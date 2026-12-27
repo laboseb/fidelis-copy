@@ -492,6 +492,7 @@ pub fn task_from_settings(s: &Settings, name: &str, sources: Vec<PathBuf>, dest:
         excludes: s.excludes.clone(),
         exclude_lists: s.default_excl_lists.clone(),
         more_dests: vec![],
+        origin: String::new(),
         retries: s.retries,
         archive: s.archive,
         cpu: s.cpu,

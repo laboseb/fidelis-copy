@@ -124,6 +124,7 @@ pub fn main(args: Vec<String>) -> i32 {
             if args.iter().any(|a| a == "--dry-run") {
                 t.dry_run = true;
             }
+            t.origin = if args.iter().any(|a| a == "--planifiee") { "planifiee" } else { "commande" }.into();
             execute(t)
         }
         "copy" => match parse_copy(&args[1..]) {
@@ -185,6 +186,7 @@ fn parse_copy(a: &[String]) -> Result<(engine::TaskSpec, bool), String> {
             "--no-archive" => t.archive = false,
             "--save" => save = true,
             "--oui-je-veux-deplacer" => move_ok = true,
+            "--planifiee" => t.origin = "planifiee".into(),
             x if x.starts_with("--") => return Err(format!("Option inconnue : {x}")),
             x => sources.push(PathBuf::from(x)),
         }
@@ -198,6 +200,9 @@ fn parse_copy(a: &[String]) -> Result<(engine::TaskSpec, bool), String> {
         t.name = format!("Copie du {}", chrono::Local::now().format("%d-%m-%Y %H:%M"));
     }
     t.sources = sources;
+    if t.origin.is_empty() {
+        t.origin = "commande".into();
+    }
     t.more_dests = more.into_iter().map(|d| engine::DestTarget { dest: d, remote: String::new() }).collect();
     if t.mode == Mode::Move && !t.more_dests.is_empty() {
         return Err("Le mode move n'accepte qu'une seule destination (--to).".into());

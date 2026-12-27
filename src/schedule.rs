@@ -110,7 +110,7 @@ impl Schedule {
             }
         };
         let user_id = user.map(|u| format!("<UserId>{}</UserId>", esc(u))).unwrap_or_default();
-        let args = format!("run \"{}\"", self.task.replace('"', ""));
+        let args = format!("run \"{}\" --planifiee", self.task.replace('"', ""));
         format!(
             r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -479,7 +479,7 @@ mod tests {
         assert!(x.contains("<Monday /><Wednesday /><Sunday />"));
         assert!(x.contains("<Enabled>false</Enabled>"));
         assert!(x.contains("<StartWhenAvailable>true</StartWhenAvailable>"));
-        assert!(x.contains("<Arguments>run &quot;Projets &lt;A&amp;B&gt;&quot;</Arguments>"));
+        assert!(x.contains("<Arguments>run &quot;Projets &lt;A&amp;B&gt;&quot; --planifiee</Arguments>"));
         assert!(x.contains("<UserId>PC\\Labo</UserId>"));
         assert!(!x.contains("<A&B>"));
         s.freq = Freq::Monthly;

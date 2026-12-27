@@ -39,7 +39,7 @@ export global Theme {
 export struct ThreadRow { id: string, file: string, step: string, pct: float }
 // sched-state : 0 aucune, 1 active, 2 absente de Windows, 3 trouvée dans Windows seulement, 4 désactivée
 export struct TaskRow { name: string, detail: string, sched-state: int, sched-text: string, sched-sub: string, sched-ok: int }
-export struct HistRow { name: string, date: string, files: string, volume: string, duration: string, algo: string, result: string, ok: bool }
+export struct HistRow { name: string, date: string, files: string, volume: string, duration: string, algo: string, result: string, ok: bool, dest: string, origin: int }
 export struct LogLine { text: string, kind: int }
 export struct HelpSection { title: string, body: string }
 export struct SourceRow { path: string, dir: bool, detail: string, idx: int }
@@ -516,6 +516,8 @@ export component AppWindow inherits Window {
     in property <[TaskRow]> tasks;
     in property <[HistRow]> history;
     in-out property <int> hist-sel: -1;
+    in-out property <int> hist-filter: 0;
+    callback queue-report(int);
     in property <[LogLine]> hist-lines;
     in property <string> hist-title;
     in property <string> hist-verdict;
@@ -1523,8 +1525,15 @@ export component AppWindow inherits Window {
                 padding-right: 32px;
                 spacing: 16px;
                 HorizontalLayout {
-                    Text { text: "Historique & rapports"; font-size: 26px; font-weight: 600; color: Theme.tx; }
+                    Text { text: "Historique & rapports"; font-size: 26px; font-weight: 600; color: Theme.tx; vertical-alignment: center; }
                     Rectangle { horizontal-stretch: 1; }
+                    Seg {
+                        tips: ["Toutes les copies.", "Copies lancées à la main depuis Fidelis Copy.", "Copies exécutées par la file d'attente.", "Copies lancées par le Planificateur de tâches de Windows."];
+                        items: ["Toutes", "Manuelles", "File d'attente", "Planifiées"];
+                        selected <=> root.hist-filter;
+                        changed(v) => { root.refresh-history(); }
+                    }
+                    Rectangle { width: 12px; }
                     Btn { tip: "Ouvrir le dossier où sont rangées les archives .zip."; text: "Dossier des archives"; clicked => { root.open-archives(); } }
                 }
                 Card {
@@ -1551,13 +1560,33 @@ export component AppWindow inherits Window {
                         ListView {
                             for h[i] in root.history: row := Rectangle {
                                 property <length> u: (self.width - 32px - 60px) / 105;
-                                height: 42px;
+                                height: 52px;
                                 background: i == root.hist-sel ? #F2924F22 : (ta.has-hover ? Theme.pn2 : transparent);
                                 HorizontalLayout {
                                     padding-left: 16px;
                                     padding-right: 16px;
                                     spacing: 10px;
-                                    Text { text: h.name; width: row.u * 30; color: Theme.tx; font-weight: 600; font-size: 13px; vertical-alignment: center; overflow: elide; }
+                                    VerticalLayout {
+                                        width: row.u * 30;
+                                        alignment: center;
+                                        spacing: 3px;
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            Text { text: h.name; color: Theme.tx; font-weight: 600; font-size: 13px; overflow: elide; horizontal-stretch: 1; }
+                                            if h.origin > 0: Rectangle {
+                                                border-radius: 5px;
+                                                background: (h.origin == 1 ? Theme.tq : h.origin == 2 ? Theme.acc : Theme.mu).with-alpha(0.16);
+                                                width: oc.preferred-width + 10px;
+                                                oc := Text {
+                                                    text: h.origin == 1 ? "FILE D'ATTENTE" : h.origin == 2 ? "PLANIFIÉE" : "COMMANDE";
+                                                    font-size: 9.5px; font-weight: 700;
+                                                    color: h.origin == 1 ? Theme.tq : h.origin == 2 ? Theme.acc : Theme.mu;
+                                                    vertical-alignment: center; horizontal-alignment: center;
+                                                }
+                                            }
+                                        }
+                                        Text { text: "→ " + h.dest; color: Theme.mu; font-family: Theme.mono; font-size: 10.5px; overflow: elide; }
+                                    }
                                     Text { text: h.date; width: row.u * 17; overflow: elide; color: Theme.tx; font-size: 13px; vertical-alignment: center; }
                                     Text { text: h.files; width: row.u * 9; horizontal-alignment: right; color: Theme.tx; font-size: 13px; vertical-alignment: center; }
                                     Text { text: h.volume; width: row.u * 10; horizontal-alignment: right; color: Theme.tx; font-size: 13px; vertical-alignment: center; }
@@ -1922,6 +1951,7 @@ export component AppWindow inherits Window {
                                         Text { text: q.state-text; font-size: 11.5px; font-weight: 700; color: q.state == 2 ? Theme.ok : q.state == 3 ? #E5484D : q.state == 1 ? Theme.acc : Theme.mu; vertical-alignment: center; }
                                     }
                                 }
+                                if q.state >= 2 && q.state <= 4: Btn { tip: "Ouvrir le journal et le rapport de cette copie dans l'Historique."; text: "Rapport"; height: 34px; y: (parent.height - self.height) / 2; clicked => { root.queue-report(n); } }
                                 Btn { tip: "Monter dans la file."; text: "↑"; width: 38px; height: 34px; y: (parent.height - self.height) / 2; enabled: q.state == 0 && n > 0; clicked => { root.queue-move(n, -1); } }
                                 Btn { tip: "Descendre dans la file."; text: "↓"; width: 38px; height: 34px; y: (parent.height - self.height) / 2; enabled: q.state == 0 && n < root.queue.length - 1; clicked => { root.queue-move(n, 1); } }
                                 Btn { tip: "Enlever cette copie de la file."; text: "Retirer"; height: 34px; y: (parent.height - self.height) / 2; enabled: q.state != 1; clicked => { root.queue-remove(n); } }

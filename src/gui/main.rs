@@ -1019,8 +1019,17 @@ fn verdict(s: &RunSummary) -> String {
     }
 }
 
-fn refresh_history(ui: &AppWindow, app: &Rc<RefCell<App>>) {
-    let h = settings::history();
+pub(crate) fn refresh_history(ui: &AppWindow, app: &Rc<RefCell<App>>) {
+    let f = ui.get_hist_filter();
+    let h: Vec<RunSummary> = settings::history()
+        .into_iter()
+        .filter(|s| match f {
+            1 => s.task.origin.is_empty(),
+            2 => s.task.origin == "file",
+            3 => s.task.origin == "planifiee",
+            _ => true,
+        })
+        .collect();
     let rows: Vec<HistRow> = h
         .iter()
         .map(|s| HistRow {
@@ -1032,6 +1041,13 @@ fn refresh_history(ui: &AppWindow, app: &Rc<RefCell<App>>) {
             algo: s.task.algo.label().into(),
             result: format!("{}{}", verdict(s), if s.archive.is_some() { " · archivé" } else { "" }).into(),
             ok: s.success(),
+            dest: shown(&s.task.dest_display()).into(),
+            origin: match s.task.origin.as_str() {
+                "file" => 1,
+                "planifiee" => 2,
+                "commande" => 3,
+                _ => 0,
+            },
         })
         .collect();
     ui.set_history(ModelRc::new(VecModel::from(rows)));
@@ -1186,6 +1202,7 @@ pub(crate) fn task_from_ui(ui: &AppWindow, app: &Rc<RefCell<App>>) -> TaskSpec {
         pre_note: String::new(),
         pack: pack_from_ui(ui),
         more_dests: app.borrow().more_dests.clone(),
+        origin: String::new(),
         exclude_lists: {
             // Dans l'ordre des listes enregistrées, sans doublon.
             let a = app.borrow();

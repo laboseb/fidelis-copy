@@ -128,6 +128,9 @@ pub struct TaskSpec {
     /// Destinations supplémentaires, copiées en même temps que `dest` (version 1.7).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub more_dests: Vec<DestTarget>,
+    /// Origine de l'exécution (version 1.7.1) : vide = lancée à la main, « file », « planifiee », « commande ».
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub origin: String,
     /// Listes d'exclusion enregistrées (Paramètres) appliquées à la tâche, en plus de `excludes` (version 1.7).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exclude_lists: Vec<String>,
@@ -188,6 +191,7 @@ impl Default for TaskSpec {
             pre_note: String::new(),
             pack: None,
             more_dests: vec![],
+            origin: String::new(),
             exclude_lists: vec![],
         }
     }
