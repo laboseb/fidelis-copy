@@ -49,6 +49,10 @@ HTML/CSV, manifeste standard et archive `.zip` scellée.
 - **ⓘ Destination non vide** (1.6) : mention « Des informations sont présentes dans la destination », aussi sur un NAS ou un cloud
 - **Fidelis sur clé USB** (1.6) : copie vérifiée de l'application sur une clé, mode portable (réglages sur la clé)
 - **Mises à jour** (1.6) : nouvelle version signalée et installée en un clic, installeur contrôlé par SHA-256 ; désactivable par GPO
+- **Plusieurs destinations** (1.7) : jusqu'à 5 destinations par tâche (dossier, USB, réseau, NAS, cloud), en parallèle sur des supports différents, chacune vérifiée avec son rapport
+- **File d'attente** (1.7) : copies enchaînées une par une ou en parallèle (jamais deux sur le même disque), puis veille ou extinction du PC
+- **Listes d'exclusion** (1.7) : listes fournies et personnelles, cochées par tâche
+- **Fenêtre adaptative** (1.7) : boutons toujours visibles jusqu'en 1024 × 600
 - Intégration Explorateur : « Coller avec Fidelis Copy », « Envoyer vers »
 - Ligne de commande `fidelisc.exe` (codes de retour pour scripts et supervision)
 - Stratégies de groupe : modèles ADMX/ADML, installation silencieuse
