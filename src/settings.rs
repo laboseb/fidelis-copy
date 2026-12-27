@@ -30,6 +30,59 @@ pub struct Settings {
     pub check_updates: bool,
     /// Dernière recherche de mise à jour (secondes depuis 1970).
     pub last_update_check: u64,
+    /// Listes d'exclusion enregistrées (version 1.7).
+    pub excl_lists: Vec<ExclList>,
+    /// Listes cochées par défaut pour une nouvelle copie.
+    pub default_excl_lists: Vec<String>,
+    /// File d'attente : 0 = une par une, 1 = en parallèle (disques différents).
+    pub queue_parallel: u8,
+    /// Fin de la file : 0 = rien, 1 = veille, 2 = arrêt du PC.
+    pub queue_end: u8,
+}
+
+/// Liste d'exclusion enregistrée : un nom et des motifs (noms de fichiers ou de dossiers, * et ?).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ExclList {
+    pub name: String,
+    pub patterns: Vec<String>,
+    /// Fournie avec Fidelis : modifiable, mais ni renommée ni supprimée.
+    #[serde(default)]
+    pub builtin: bool,
+}
+
+pub fn builtin_excl_lists() -> Vec<ExclList> {
+    let l = |name: &str, p: &[&str]| ExclList { name: name.into(), patterns: p.iter().map(|x| x.to_string()).collect(), builtin: true };
+    vec![
+        l("Système Windows", &["Thumbs.db", "desktop.ini", "~$*", "$RECYCLE.BIN", "System Volume Information", "pagefile.sys", "hiberfil.sys", "swapfile.sys", ".DS_Store"]),
+        l("Temporaires", &["*.tmp", "*.temp", "*.bak", "*.part", "*.crdownload", "*.~*"]),
+        l("Développement", &[".git", ".svn", "node_modules", "target", "bin", "obj", "__pycache__", ".vs", "*.pyc"]),
+        l("Médias lourds", &["*.iso", "*.vhd", "*.vhdx", "*.vmdk", "*.mkv", "*.mp4", "*.mov", "*.avi"]),
+    ]
+}
+
+/// Ajoute les listes fournies avec Fidelis qui manqueraient (anciens réglages).
+fn ensure_builtin(s: &mut Settings) {
+    for b in builtin_excl_lists().into_iter().rev() {
+        if !s.excl_lists.iter().any(|x| x.builtin && x.name == b.name) {
+            s.excl_lists.insert(0, b);
+        }
+    }
+}
+
+/// Motifs des listes nommées (les noms inconnus sont ignorés).
+pub fn exclusion_patterns(names: &[String]) -> Vec<String> {
+    let s = load_settings();
+    let mut out: Vec<String> = vec![];
+    for n in names {
+        if let Some(l) = s.excl_lists.iter().find(|l| l.name.eq_ignore_ascii_case(n)) {
+            for p in &l.patterns {
+                if !p.trim().is_empty() && !out.iter().any(|x| x.eq_ignore_ascii_case(p.trim())) {
+                    out.push(p.trim().to_string());
+                }
+            }
+        }
+    }
+    out
 }
 
 impl Default for Settings {
@@ -46,12 +99,16 @@ impl Default for Settings {
             archive: true,
             archive_dir: default_archive_dir(),
             bandwidth_mbs: 0,
-            excludes: vec!["Thumbs.db".into(), "~$*".into(), "desktop.ini".into()],
+            excludes: vec![],
             retries: 3,
             mail_domains: String::new(),
             mail_internal_sha256: String::new(),
             check_updates: true,
             last_update_check: 0,
+            excl_lists: builtin_excl_lists(),
+            default_excl_lists: vec!["Système Windows".into()],
+            queue_parallel: 0,
+            queue_end: 0,
         }
     }
 }
@@ -338,14 +395,21 @@ fn write_json<T: Serialize>(p: &Path, v: &T) -> std::io::Result<()> {
 }
 
 pub fn load_settings() -> Settings {
-    let mut s: Settings = read_json(&config_dir().join("settings.json")).unwrap_or_default();
+    let mut s = load_user_settings();
     Policy::load().apply(&mut s);
     s
 }
 
 /// Paramètres tels que l'utilisateur les a enregistrés (sans les valeurs imposées).
 pub fn load_user_settings() -> Settings {
-    read_json(&config_dir().join("settings.json")).unwrap_or_default()
+    let mut s: Settings = read_json(&config_dir().join("settings.json")).unwrap_or_default();
+    // Réglages d'avant la 1.7 : l'ancienne exclusion par défaut devient la liste « Système Windows ».
+    let old = ["Thumbs.db", "~$*", "desktop.ini"];
+    if s.excludes.len() == 3 && old.iter().all(|o| s.excludes.iter().any(|e| e == o)) {
+        s.excludes.clear();
+    }
+    ensure_builtin(&mut s);
+    s
 }
 
 /// Enregistre les paramètres. Les réglages de sécurité des envois (domaines, mot de passe interne)
@@ -426,6 +490,8 @@ pub fn task_from_settings(s: &Settings, name: &str, sources: Vec<PathBuf>, dest:
         dry_run: false,
         bandwidth_mbs: s.bandwidth_mbs,
         excludes: s.excludes.clone(),
+        exclude_lists: s.default_excl_lists.clone(),
+        more_dests: vec![],
         retries: s.retries,
         archive: s.archive,
         cpu: s.cpu,

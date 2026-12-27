@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-pub const USAGE: &str = "Fidelis Copy 1.6.1 - copie de fichiers rapide et vérifiée
+pub const USAGE: &str = "Fidelis Copy 1.7.0 - copie de fichiers rapide et vérifiée
 
 UTILISATION
   fidelisc copy <source>... --to <destination> [options]
@@ -17,12 +17,14 @@ UTILISATION
   fidelisc help
 
 OPTIONS DE COPIE
+  --to <dossier>        Destination ; répétez --to pour copier vers plusieurs destinations
   --name <nom>          Nom de la tâche (apparaît dans le journal et l'archive)
   --mode <m>            all | diff | sync | move        (défaut : paramètres)
   --hash <h>            sha256 | sha512 | blake3        (défaut : paramètres)
   --cpu <niveau>        discret | equilibre | maximal
   --threads <n>         Nombre de threads (0 = automatique)
   --exclude <motif>     Exclut un motif, ex. *.tmp (répétable)
+  --exclude-list <nom>  Applique une liste d'exclusion enregistrée (répétable)
   --limit <Mo/s>        Limite de débit
   --no-verify           Ne relit pas la destination
   --acl                 Copie les droits NTFS
@@ -150,6 +152,7 @@ fn parse_copy(a: &[String]) -> Result<(engine::TaskSpec, bool), String> {
     let s = settings::load_settings();
     let mut sources = vec![];
     let mut dest: Option<PathBuf> = None;
+    let mut more: Vec<PathBuf> = vec![];
     let mut t = settings::task_from_settings(&s, "", vec![], PathBuf::new());
     let mut save = false;
     let mut move_ok = false;
@@ -160,7 +163,15 @@ fn parse_copy(a: &[String]) -> Result<(engine::TaskSpec, bool), String> {
     };
     while i < a.len() {
         match a[i].as_str() {
-            "--to" => dest = Some(PathBuf::from(val(&mut i)?)),
+            "--to" => {
+                let d = PathBuf::from(val(&mut i)?);
+                if dest.is_none() {
+                    dest = Some(d);
+                } else {
+                    more.push(d);
+                }
+            }
+            "--exclude-list" => t.exclude_lists.push(val(&mut i)?),
             "--name" => t.name = val(&mut i)?,
             "--mode" => t.mode = Mode::parse(&val(&mut i)?).ok_or("Mode inconnu (all, diff, sync, move)")?,
             "--hash" => t.algo = HashAlgo::parse(&val(&mut i)?).ok_or("Algorithme inconnu (sha256, sha512, blake3)")?,
@@ -187,6 +198,10 @@ fn parse_copy(a: &[String]) -> Result<(engine::TaskSpec, bool), String> {
         t.name = format!("Copie du {}", chrono::Local::now().format("%d-%m-%Y %H:%M"));
     }
     t.sources = sources;
+    t.more_dests = more.into_iter().map(|d| engine::DestTarget { dest: d, remote: String::new() }).collect();
+    if t.mode == Mode::Move && !t.more_dests.is_empty() {
+        return Err("Le mode move n'accepte qu'une seule destination (--to).".into());
+    }
     if t.mode == Mode::Move && !t.dry_run && !move_ok {
         return Err("Le mode move SUPPRIME les fichiers de la source après copie et vérification.\nAjoutez --oui-je-veux-deplacer pour confirmer, ou --dry-run pour simuler.".into());
     }
@@ -207,7 +222,7 @@ fn execute(mut t: engine::TaskSpec) -> i32 {
     let p2 = p.clone();
     let name = t.name.clone();
     println!("Tâche « {name} » : analyse…");
-    let h = std::thread::spawn(move || engine::run_task(&t, p2, &settings::data_dir(), &s.archive_dir));
+    let h = std::thread::spawn(move || engine::run_all(&t, p2, &settings::data_dir(), &s.archive_dir));
     let mut last = 0u64;
     while !h.is_finished() {
         std::thread::sleep(Duration::from_millis(1000));
@@ -226,33 +241,42 @@ fn execute(mut t: engine::TaskSpec) -> i32 {
     }
     eprintln!();
     match h.join() {
-        Ok(Ok(mut sum)) => {
-            if let Some(st) = fidelis_mail_after_run(&mut sum) {
-                println!("{st}");
+        Ok(Ok(sums)) => {
+            let several = sums.len() > 1;
+            let mut code = 0;
+            for (n, mut sum) in sums.into_iter().enumerate() {
+                if several {
+                    println!("— Destination {} : {}", n + 1, sum.task.dest_display());
+                }
+                if let Some(st) = fidelis_mail_after_run(&mut sum) {
+                    println!("{st}");
+                }
+                println!(
+                    "{} fichiers copiés et vérifiés · {} identiques · {} erreur(s) · {} en {} ({:.0} Mo/s)",
+                    sum.files_ok,
+                    sum.files_same,
+                    sum.errors,
+                    report::human_bytes(sum.bytes),
+                    report::human_duration(sum.seconds),
+                    sum.speed_mbs()
+                );
+                if let Some(sp) = &sum.space {
+                    println!("{}", sp.line());
+                }
+                println!("Journal : {}", sum.run_dir.join("journal.log").display());
+                if let Some(a) = &sum.archive {
+                    println!("Archive : {}", a.display());
+                }
+                let c = if sum.cancelled {
+                    3
+                } else if sum.errors > 0 || !sum.space_ok() {
+                    1
+                } else {
+                    0
+                };
+                code = code.max(c);
             }
-            println!(
-                "{} fichiers copiés et vérifiés · {} identiques · {} erreur(s) · {} en {} ({:.0} Mo/s)",
-                sum.files_ok,
-                sum.files_same,
-                sum.errors,
-                report::human_bytes(sum.bytes),
-                report::human_duration(sum.seconds),
-                sum.speed_mbs()
-            );
-            if let Some(sp) = &sum.space {
-                println!("{}", sp.line());
-            }
-            println!("Journal : {}", sum.run_dir.join("journal.log").display());
-            if let Some(a) = &sum.archive {
-                println!("Archive : {}", a.display());
-            }
-            if sum.cancelled {
-                3
-            } else if sum.errors > 0 || !sum.space_ok() {
-                1
-            } else {
-                0
-            }
+            code
         }
         Ok(Err(e)) => {
             eprintln!("Erreur : {e}");

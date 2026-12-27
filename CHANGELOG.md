@@ -1,5 +1,13 @@
 # Historique des versions
 
+## 1.7.0 (27/12/2026), plusieurs destinations, file d'attente et listes d'exclusion
+
+- Plusieurs destinations à la fois : « AUTRE DESTINATION + Dossier / + Serveur » ajoute jusqu'à 4 destinations (dossiers, clés USB, partages réseau, NAS ou cloud). Les copies tournent en parallèle quand les destinations sont sur des supports différents ; chacune est vérifiée et a son propre journal, rapport et email. Le mode Déplacer reste limité à une destination.
+- File d'attente : bouton « + File » sur l'écran Nouvelle copie et sur chaque tâche enregistrée, même pendant une copie. Exécution une par une ou en parallèle (jamais deux copies sur le même disque : « attente du disque »), ordre modifiable, file conservée à la fermeture. À la fin de la file : ne rien faire, mettre en veille ou éteindre le PC (après 60 s, annulable).
+- Listes d'exclusion enregistrées : quatre listes fournies (Système Windows, Temporaires, Développement, Médias lourds) et listes personnelles dans Paramètres, un motif par ligne. On les coche par tâche dans la carte MODE ; une liste modifiée vaut pour toutes les tâches qui l'utilisent. « Autres motifs » garde les exclusions propres à une tâche.
+- Fenêtre adaptative : la colonne de réglages et la carte PROGRESSION défilent, les boutons « Lancer » restent toujours visibles ; sous 1200 px de large, le menu de gauche n'affiche que les icônes ; marges réduites sur les écrans peu hauts. Taille minimale 960 × 560.
+- Ligne de commande : --to répétable (plusieurs destinations) et --exclude-list <nom> ; les tâches enregistrées et planifiées utilisent leurs destinations et listes d'exclusion.
+
 ## 1.6.1 (24/12/2026), archive vers un serveur
 
 - Copie en archive vers un NAS ou un cloud (destination « Serveur… » : SFTP, WebDAV, FTPS, FTP) : l'archive est créée et vérifiée dans un dossier temporaire du PC, puis envoyée ; l'empreinte SHA-256 de chaque morceau est contrôlée sur le serveur avant d'être validée (ligne ENVOI du journal). En cas d'échec ou d'arrêt, les morceaux déjà envoyés sont retirés. Simulation et revérification fonctionnent aussi vers le serveur. Jusqu'ici, l'archive vers un serveur était refusée.

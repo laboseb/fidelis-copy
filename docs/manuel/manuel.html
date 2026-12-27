@@ -12,7 +12,7 @@
 @page {
   size: A4;
   margin: 20mm 18mm 20mm 18mm;
-  @bottom-left { content: "© S.BAILLEUL - ver 1.6.1 - Dec. 2026"; font-family: Inter; font-size: 8pt; color: #4C5875; }
+  @bottom-left { content: "© S.BAILLEUL - ver 1.7.0 - Dec. 2026"; font-family: Inter; font-size: 8pt; color: #4C5875; }
   @bottom-right { content: "Fidelis Copy · page " counter(page); font-family: Inter; font-size: 8pt; color: #4C5875; }
 }
 @page cover { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
@@ -92,7 +92,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <div class="desc">La copie de fichiers rapide, multi-thread et vérifiée octet par octet. Chaque fichier est relu sur la destination et son empreinte SHA est comparée à l'original, avec un journal complet et une archive scellée comme preuve.</div>
   </div>
   <div class="shot"><img src="img/m_done.png" alt="Fenêtre principale de Fidelis Copy après une copie fidèle"></div>
-  <div class="foot"><span>© S.BAILLEUL - ver 1.6.1 - Dec. 2026</span><span>Windows 10 · Windows 11 · Windows Server</span></div>
+  <div class="foot"><span>© S.BAILLEUL - ver 1.7.0 - Dec. 2026</span><span>Windows 10 · Windows 11 · Windows Server</span></div>
 </section>
 
 <!-- ───────── Sommaire ───────── -->
@@ -107,12 +107,13 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <div><span>5</span><span>Les réglages expliqués simplement</span></div>
     <div><span>6</span><span>Journal, rapport et archive scellée</span></div>
     <div><span>7</span><span>Tâches enregistrées et planification</span></div>
-    <div><span>8</span><span>Copier vers un NAS, un cloud ou un serveur (SFTP, WebDAV, FTP)</span></div>
-    <div><span>9</span><span>Recevoir le rapport par email, en toute sécurité</span></div>
-    <div><span>10</span><span>Ligne de commande et serveurs</span></div>
-    <div><span>11</span><span>Déploiement en entreprise par stratégie de groupe (GPO)</span></div>
-    <div><span>12</span><span>Questions fréquentes et dépannage</span></div>
-    <div><span>13</span><span>Caractéristiques techniques</span></div>
+    <div><span>8</span><span>Plusieurs destinations, file d'attente et listes d'exclusion</span></div>
+    <div><span>9</span><span>Copier vers un NAS, un cloud ou un serveur (SFTP, WebDAV, FTP)</span></div>
+    <div><span>10</span><span>Recevoir le rapport par email, en toute sécurité</span></div>
+    <div><span>11</span><span>Ligne de commande et serveurs</span></div>
+    <div><span>12</span><span>Déploiement en entreprise par stratégie de groupe (GPO)</span></div>
+    <div><span>13</span><span>Questions fréquentes et dépannage</span></div>
+    <div><span>14</span><span>Caractéristiques techniques</span></div>
   </div>
   <div class="tip" style="margin-top:8mm"><b>Aide intégrée.</b> L'essentiel de ce manuel est aussi disponible dans le logiciel, page <span class="ui">Aide</span> de la barre latérale.</div>
 </section>
@@ -149,6 +150,9 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <tr><td>Rejouer et planifier la même copie</td><td class="n">Non</td><td class="y">Tâches enregistrées, Planificateur Windows</td></tr>
     <tr><td>Doser l'effort du processeur</td><td class="n">Non</td><td class="y">Discret, Équilibré, Maximal</td></tr>
     <tr><td>Copier vers un NAS ou un cloud (SFTP, WebDAV, FTP) avec vérification</td><td class="n">Non (lecteur réseau sans vérification)</td><td class="y">Oui, mot de passe protégé par Windows</td></tr>
+    <tr><td>Copier vers plusieurs destinations en une fois</td><td class="n">Non</td><td class="y">Jusqu'à 5, en parallèle, chacune vérifiée</td></tr>
+    <tr><td>Enchaîner des copies sans surveillance</td><td>Fenêtres de copie séparées, en concurrence</td><td class="y">File d'attente, puis veille ou extinction</td></tr>
+    <tr><td>Écarter les fichiers inutiles (Thumbs.db, *.tmp…)</td><td class="n">Non</td><td class="y">Listes d'exclusion réutilisables</td></tr>
     <tr><td>Limiter le débit réseau</td><td class="n">Non</td><td class="y">Oui, en Mo/s</td></tr>
     <tr><td>Paramètres imposés par l'administrateur</td><td class="n">Non</td><td class="y">Stratégies de groupe (ADMX)</td></tr>
   </table>
@@ -171,7 +175,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   <div class="kicker">Chapitre 2</div>
   <h1><span class="num">2</span>Installer Fidelis Copy</h1>
   <ol class="steps">
-    <li>Double-cliquez sur <b>FidelisCopy-1.6.1-setup.exe</b>.</li>
+    <li>Double-cliquez sur <b>FidelisCopy-1.7.0-setup.exe</b>.</li>
     <li>Choisissez <span class="ui">Installer pour tous les utilisateurs</span> (droits administrateur) ou <span class="ui">pour moi uniquement</span> (aucun droit particulier).</li>
     <li>Acceptez la licence (GNU GPL v3), puis gardez les options proposées :
       <br>• <b>Intégrer à l'Explorateur Windows</b> : ajoute « Coller avec Fidelis Copy » au clic droit et Fidelis Copy au menu <i>Envoyer vers</i>.
@@ -205,7 +209,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   <figure class="f78"><img src="img/m_update_settings.png" alt="Carte Mises à jour"><figcaption>La carte « Mises à jour » des Paramètres après « Vérifier maintenant ».</figcaption></figure>
   <p>Si une nouvelle version existe, un bandeau turquoise apparaît en haut de l'écran principal :</p>
   <figure class="f78"><img src="img/m_update_banner.png" alt="Bandeau de mise à jour"><figcaption><span class="ui">Nouveautés</span> ouvre la page de la version, <span class="ui">Plus tard</span> masque le bandeau jusqu'au prochain démarrage.</figcaption></figure>
-  <p><span class="ui">Télécharger et installer</span> télécharge l'installeur depuis la page officielle des versions, compare son empreinte SHA-256 à celle publiée avec la version (fichier <code>SHA256SUMS.txt</code>), puis le lance ; Fidelis Copy se ferme pendant l'installation et vos tâches, paramètres et journaux sont conservés. <b>Si l'empreinte est différente</b> (fichier abîmé ou modifié en route), le fichier est supprimé et rien n'est installé. Rien n'est jamais installé sans votre clic. En entreprise, l'administrateur peut désactiver cette recherche par stratégie de groupe (chapitre 11).</p>
+  <p><span class="ui">Télécharger et installer</span> télécharge l'installeur depuis la page officielle des versions, compare son empreinte SHA-256 à celle publiée avec la version (fichier <code>SHA256SUMS.txt</code>), puis le lance ; Fidelis Copy se ferme pendant l'installation et vos tâches, paramètres et journaux sont conservés. <b>Si l'empreinte est différente</b> (fichier abîmé ou modifié en route), le fichier est supprimé et rien n'est installé. Rien n'est jamais installé sans votre clic. En entreprise, l'administrateur peut désactiver cette recherche par stratégie de groupe (chapitre 12).</p>
 </section>
 
 <!-- ───────── 3. Écran principal ───────── -->
@@ -234,16 +238,16 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <div><b>1 Barre latérale</b> : nouvelle copie, tâches enregistrées, historique, paramètres, aide.</div>
     <div><b>2 Nom de la tâche</b> : il apparaît dans le journal, le rapport et le nom de l'archive.</div>
     <div><b>3 Ajouter des sources</b> : <span class="ui">+ Fichiers</span>, <span class="ui">+ Dossier</span>, ou <span class="ui">Coller</span> ce que vous avez copié avec <span class="kbd">Ctrl</span>+<span class="kbd">C</span> dans l'Explorateur. Chaque ligne porte un repère : <b>dossier turquoise</b> (« DOSSIER · tout son contenu ») ou <b>fichier orange</b> (« FICHIER » et sa taille). La taille réelle de chaque dossier s'affiche dès qu'elle est calculée. Le champ <b>Rechercher</b> filtre la liste en tapant une partie d'un nom : pratique quand vous avez ajouté beaucoup de sources. Le lien <span class="ui">↕ Trier</span> classe la liste ; chaque clic passe au tri suivant : nom de A à Z, nom de Z à A, taille décroissante, taille croissante, puis retour à l'ordre d'ajout. La liste s'agrandit avec la fenêtre.</div>
-    <div><b>4 Destination</b> : dossier local, clé USB, disque externe, partage réseau <code>\\serveur\partage</code>, ou serveur avec <span class="ui">Serveur…</span>. <span class="ui">Parcourir</span> ouvre l'explorateur directement sur le dossier déjà saisi. La pastille orange signale un chemin de plus de 260 caractères.</div>
+    <div><b>4 Destination</b> : dossier local, clé USB, disque externe, partage réseau <code>\\serveur\partage</code>, ou serveur avec <span class="ui">Serveur…</span>. <span class="ui">Parcourir</span> ouvre l'explorateur directement sur le dossier déjà saisi. La pastille orange signale un chemin de plus de 260 caractères. <span class="ui">AUTRE DESTINATION + Dossier / + Serveur</span> ajoute d'autres destinations (chapitre 8).</div>
     <div><b>5 Mode</b> : quatre pictogrammes (survolez-les pour lire leur nom) : deux feuilles = Tout copier, Δ = Différentielle, flèches en cercle = Synchroniser, flèche vers une barre = Déplacer.</div>
     <div><b>6 Empreinte</b> : SHA-256, SHA-512 ou BLAKE3.</div>
     <div><b>7 Processeur</b> : Discret (vert), Équilibré (orange) ou Maximal (rouge) : la couleur du bouton choisi rappelle l'effort demandé à la machine.</div>
     <div><b>8 Options</b> : vérification, droits NTFS, écriture garantie, simulation, archivage.</div>
-    <div><b>9 Exclusions, threads, limite de débit</b>.</div>
+    <div><b>9 Listes d'exclusion, autres motifs, threads, limite de débit</b> (chapitre 8). Sur un écran peu haut, cette colonne défile avec la molette.</div>
     <div><b>10 Progression</b> : pourcentage, débit, durée (temps écoulé et temps restant), fichiers, erreurs, courbe de débit, activité de chaque thread.</div>
-    <div><b>11 Lancer</b> la copie (orange) ou la simulation (bleu clair), puis Pause ou Arrêt d'urgence pendant l'exécution. Juste en dessous, à droite, un message rouge clignotant signale ce qui manque (par exemple « Choisissez un dossier de destination »).</div>
+    <div><b>11 Lancer</b> la copie (orange) ou la simulation (bleu clair), puis Pause ou Arrêt d'urgence pendant l'exécution. <span class="ui">+ File</span> ajoute la copie à la file d'attente (chapitre 8). Juste en dessous, à droite, un message rouge clignotant signale ce qui manque (par exemple « Choisissez un dossier de destination »).</div>
     <div><b>12 Thème</b> : le soleil passe au thème clair, la lune revient au thème sombre. À côté : nouvelle tâche, enregistrement de la tâche.</div>
-    <div><b>13 Email</b> : envoi du rapport par email à la fin de la copie (jamais, toujours, ou seulement en cas d'erreur). Voir le chapitre 9.</div>
+    <div><b>13 Email</b> : envoi du rapport par email à la fin de la copie (jamais, toujours, ou seulement en cas d'erreur). Voir le chapitre 10.</div>
     <div><b>14 Total à copier</b> : taille de toutes les sources, avec l'unité adaptée (octets, Ko, Mo, Go, To), le nombre exact d'octets et de fichiers. La flèche rappelle le sens de la copie, des sources vers la destination.</div>
     <div><b>15 Place libre</b> de la destination, avec une jauge : gris = déjà occupé, vert = ce que la copie va ajouter (rouge si cela ne tient pas). Survolez-la pour le détail.</div>
   </div>
@@ -428,7 +432,8 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <tr><td>Copier les droits NTFS (ACL)</td><td>Reproduit les autorisations d'accès des fichiers. Utile entre serveurs d'un même domaine.</td></tr>
     <tr><td>Simulation</td><td>Ne copie rien : le journal indique ce qui serait copié, ignoré ou supprimé, et la durée réelle est estimée par un test de vitesse.</td></tr>
     <tr><td>Archiver le rapport</td><td>Crée l'archive .zip scellée en fin de copie.</td></tr>
-    <tr><td>Exclure</td><td>Motifs séparés par « ; », par exemple <code>*.tmp; Thumbs.db; ~$*</code> (fichiers temporaires d'Office).</td></tr>
+    <tr><td>Listes d'exclusion</td><td>Listes cochées pour la tâche (voir chapitre 8).</td></tr>
+    <tr><td>Autres motifs</td><td>Exclusions propres à la tâche, séparées par « ; », par exemple <code>Brouillons; *.old</code>.</td></tr>
     <tr><td>Limite Mo/s</td><td>Plafonne le débit pour ne pas saturer le réseau pendant les heures de bureau. 0 = sans limite.</td></tr>
   </table>
   <p>La page <span class="ui">Paramètres</span> permet de choisir le dossier des archives et d'enregistrer les options actuelles comme valeurs par défaut.</p>
@@ -497,10 +502,49 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   <figure><img src="img/m_help.png" alt="Page Aide"><figcaption>La page Aide reprend les explications essentielles, sans quitter le logiciel.</figcaption></figure>
 </section>
 
-<!-- ───────── 8. Serveurs distants ───────── -->
+<!-- ───────── 8. Plusieurs destinations, file, exclusions ───────── -->
 <section class="chapter">
   <div class="kicker">Chapitre 8</div>
-  <h1><span class="num">8</span>Copier vers un NAS, un cloud ou un serveur</h1>
+  <h1><span class="num">8</span>Plusieurs destinations, file d'attente et listes d'exclusion</h1>
+  <p class="lead">Trois outils pour les sauvegardes sérieuses : copier vers plusieurs endroits en une seule fois, enchaîner des copies sans surveillance, et écarter une fois pour toutes les fichiers inutiles.</p>
+
+  <h2>Copier vers plusieurs destinations à la fois</h2>
+  <p>Sous la destination principale, <span class="ui">AUTRE DESTINATION + Dossier</span> ou <span class="ui">+ Serveur</span> ajoute une destination supplémentaire, jusqu'à quatre en plus. Les destinations sont numérotées, avec l'espace libre de chacune.</p>
+  <figure><img src="img/m_multi.png" alt="Trois destinations"><figcaption>Une même tâche vers le NAS du bureau (1), un disque USB (2) et le NAS Synology en SFTP (3).</figcaption></figure>
+  <ul>
+    <li><b>Chaque destination reçoit une copie complète, vérifiée par empreinte</b>, avec son propre journal, son rapport et son email. Le résultat liste chaque destination avec son nombre de fichiers vérifiés.</li>
+    <li><b>En parallèle quand c'est utile</b> : les copies tournent en même temps si les destinations sont sur des supports différents. Deux destinations sur le même disque sont copiées l'une après l'autre, car elles se ralentiraient mutuellement.</li>
+    <li><b>Déplacer n'accepte qu'une destination</b> : l'original étant supprimé après la copie, il ne peut partir qu'à un seul endroit.</li>
+  </ul>
+  <div class="tip"><b>Exemple 7 · La règle du 3-2-1 en un clic.</b> Une tâche « Sauvegarde Atelier » avec trois destinations : le NAS du bureau, un disque USB que vous emportez le soir, et un cloud. Enregistrez-la, planifiez-la chaque soir : vous avez trois copies vérifiées, sur trois supports, dont une hors du bureau.</div>
+
+  <h2>La file d'attente</h2>
+  <p>La file enchaîne plusieurs copies sans surveillance. Ajoutez la copie préparée avec le bouton <span class="ui">+ File</span> à côté de <span class="ui">Lancer la copie</span>, ou une tâche enregistrée avec son bouton <span class="ui">+ File</span>, même pendant qu'une copie tourne.</p>
+  <figure><img src="img/m_queue.png" alt="File d'attente"><figcaption>Trois copies en parallèle : la première tourne, les deux autres attendent que leur disque se libère.</figcaption></figure>
+  <ol class="steps">
+    <li>Réglez l'ordre avec ↑ et ↓, retirez une copie avec <span class="ui">Retirer</span>.</li>
+    <li>Choisissez l'exécution : <span class="ui">Une par une</span> (conseillé) ou <span class="ui">En parallèle</span>. En parallèle, deux copies qui lisent ou écrivent sur le même disque ne tournent jamais ensemble : la seconde affiche « Attente du disque ».</li>
+    <li>Choisissez quoi faire à la fin : ne rien faire, mettre le PC en veille, ou l'éteindre. L'extinction est annoncée 60 secondes à l'avance, avec un bouton pour l'annuler.</li>
+    <li>Cliquez sur <span class="ui">Démarrer la file</span>. <span class="ui">Arrêter après la copie en cours</span> laisse finir la copie en cours puis s'arrête.</li>
+  </ol>
+  <p>Chaque copie garde ses propres réglages, sa vérification et son rapport dans l'Historique. La file est conservée si vous fermez Fidelis Copy.</p>
+  <div class="tip"><b>Exemple 8 · Le vendredi soir.</b> Mettez dans la file la sauvegarde de la comptabilité, celle des photos de chantier et l'archive du mois, choisissez <span class="ui">Éteindre le PC</span>, démarrez la file et partez : lundi, l'Historique vous montre les trois rapports.</div>
+
+  <h2>Les listes d'exclusion</h2>
+  <p>Une liste d'exclusion regroupe des noms de fichiers ou de dossiers à ne pas copier. Quatre listes sont fournies : <b>Système Windows</b> (Thumbs.db, desktop.ini, fichiers ~$ d'Office, corbeille…), <b>Temporaires</b> (*.tmp, *.bak, téléchargements inachevés…), <b>Développement</b> (.git, node_modules…) et <b>Médias lourds</b> (images disque, vidéos).</p>
+  <figure><img src="img/m_excl_task.png" alt="Listes d'exclusion dans la tâche"><figcaption>Dans la carte MODE, un clic sur une liste l'applique à la tâche (coche orange). « Autres motifs » ajoute des exclusions propres à cette tâche.</figcaption></figure>
+  <figure><img src="img/m_excl_settings.png" alt="Listes d'exclusion dans les Paramètres"><figcaption>Paramètres › Listes d'exclusion : créez vos listes, un motif par ligne. Une liste modifiée vaut pour toutes les tâches qui l'utilisent.</figcaption></figure>
+  <p>Dans un motif, <code>*</code> remplace n'importe quels caractères et <code>?</code> un seul ; les majuscules ne comptent pas. Un nom de dossier exclut le dossier entier.</p>
+
+  <h2>Petits écrans</h2>
+  <p>La fenêtre s'adapte à la résolution. La colonne des réglages et la carte PROGRESSION défilent avec la molette ; les boutons <span class="ui">Lancer la copie</span>, <span class="ui">Pause</span> et <span class="ui">Arrêt d'urgence</span> restent toujours visibles. Sous 1200 points de large, le menu de gauche n'affiche que les icônes.</p>
+  <figure class="f78"><img src="img/m_small.png" alt="Écran 1024 x 600"><figcaption>Sur un écran de 1024 × 600, le bouton de lancement reste visible.</figcaption></figure>
+</section>
+
+<!-- ───────── 9. Serveurs distants ───────── -->
+<section class="chapter">
+  <div class="kicker">Chapitre 9</div>
+  <h1><span class="num">9</span>Copier vers un NAS, un cloud ou un serveur</h1>
   <p class="lead">Fidelis Copy peut envoyer une copie directement sur un NAS Synology, sur Infomaniak kDrive, sur un hébergement Nextcloud ou sur tout serveur SFTP, WebDAV ou FTP, sans lecteur réseau et sans logiciel supplémentaire. La vérification reste la même : chaque fichier est relu sur le serveur et son empreinte est comparée à l'original.</p>
 
   <h2>Quel protocole choisir ?</h2>
@@ -539,7 +583,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   <figure class="f78"><img src="img/m_pick.png" alt="Choix du dossier sur le serveur"><figcaption>Le sélecteur de dossier sur le serveur.</figcaption></figure>
   <figure class="f78"><img src="img/m_remote_done.png" alt="Copie vers le NAS terminée"><figcaption>Une copie de 1,7 Go vers le NAS, relue et vérifiée : « Copie fidèle ✓ ». Le journal indique, pour chaque fichier, l'empreinte et le chemin <code>distant://…</code> sur le serveur.</figcaption></figure>
 
-  <h2>Exemple 7 · Une sauvegarde chaque soir sur le NAS Synology</h2>
+  <h2>Exemple 9 · Une sauvegarde chaque soir sur le NAS Synology</h2>
   <ol class="steps">
     <li>Sur le NAS (DSM) : <span class="ui">Panneau de configuration › Terminal &amp; SNMP</span>, cochez <b>Activer le service SSH</b> ; puis <span class="ui">Services de fichiers › FTP</span>, cochez <b>Activer le service SFTP</b>. Créez un dossier partagé <i>Sauvegardes</i> et un compte qui y a accès en écriture.</li>
     <li>Dans Fidelis Copy : créez la connexion SFTP vers l'adresse du NAS (ex. <code>192.168.1.20</code>), dossier de base <code>/Sauvegardes</code>.</li>
@@ -561,8 +605,8 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
 <!-- ───────── 9. CLI ───────── -->
 <!-- ───────── 9. Email ───────── -->
 <section class="chapter">
-  <div class="kicker">Chapitre 9</div>
-  <h1><span class="num">9</span>Recevoir le rapport par email, en toute sécurité</h1>
+  <div class="kicker">Chapitre 10</div>
+  <h1><span class="num">10</span>Recevoir le rapport par email, en toute sécurité</h1>
   <p class="lead">À la fin d'une tâche, lancée à la main ou par la planification Windows, Fidelis Copy peut envoyer le rapport par email : un résumé dans le message, et en pièces jointes le rapport HTML et le ZIP scellé. Vous savez ainsi, sans ouvrir le PC, si la sauvegarde de la nuit s'est bien passée.</p>
 
   <h2>Étape 1 · Créer le compte d'envoi (une seule fois)</h2>
@@ -603,12 +647,12 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   </ul>
   <figure class="f78"><img src="img/m_mail_task.png" alt="Destinataire hors domaine"><figcaption>Le domaine autorisé est <code>atelier-martin.fr</code>. L'adresse du cabinet comptable est hors domaine : l'envoi ne sera permis qu'avec le mot de passe interne.</figcaption></figure>
   <figure class="f78"><img src="img/m_mail_security.png" alt="Paramètres : comptes d'envoi et sécurité"><figcaption>Paramètres : le compte d'envoi, et la sécurité des envois verrouillée. Le bandeau orange rappelle que le mot de passe interne est encore celui livré par défaut.</figcaption></figure>
-  <div class="note"><b>Mot de passe interne livré par défaut : <code>#fgjh#</code></b>. Changez-le dès l'installation (Paramètres › Sécurité des envois › Déverrouiller, puis Nouveau mot de passe interne et Changer). Fidelis Copy ne conserve que son empreinte SHA-256, jamais le mot de passe lui-même. Le code source de Fidelis Copy étant public, ce mot de passe par défaut n'est pas un secret : seul un mot de passe que vous avez choisi protège réellement les envois. En entreprise, l'administrateur peut aussi imposer les domaines autorisés et le mot de passe interne par stratégie de groupe (chapitre 11).</div>
+  <div class="note"><b>Mot de passe interne livré par défaut : <code>#fgjh#</code></b>. Changez-le dès l'installation (Paramètres › Sécurité des envois › Déverrouiller, puis Nouveau mot de passe interne et Changer). Fidelis Copy ne conserve que son empreinte SHA-256, jamais le mot de passe lui-même. Le code source de Fidelis Copy étant public, ce mot de passe par défaut n'est pas un secret : seul un mot de passe que vous avez choisi protège réellement les envois. En entreprise, l'administrateur peut aussi imposer les domaines autorisés et le mot de passe interne par stratégie de groupe (chapitre 12).</div>
 </section>
 
 <section class="chapter">
-  <div class="kicker">Chapitre 10</div>
-  <h1><span class="num">10</span>Ligne de commande et serveurs</h1>
+  <div class="kicker">Chapitre 11</div>
+  <h1><span class="num">11</span>Ligne de commande et serveurs</h1>
   <p><code>fidelisc.exe</code> offre le même moteur sans interface, pour Windows Server, les scripts et les outils de supervision.</p>
 <pre>fidelisc copy &lt;source&gt;... --to &lt;destination&gt; [options]
 fidelisc run "Nom de tâche enregistrée" [--dry-run]
@@ -618,6 +662,7 @@ fidelisc verify &lt;dossier d'exécution&gt;   revérifie une copie passée
 
 --name &lt;nom&gt;        --mode all|diff|sync|move     --hash sha256|sha512|blake3
 --cpu discret|equilibre|maximal     --threads &lt;n&gt;     --exclude &lt;motif&gt; (répétable)
+--to &lt;dossier&gt; (répétable : plusieurs destinations)    --exclude-list &lt;nom&gt; (répétable)
 --limit &lt;Mo/s&gt;      --no-verify   --acl   --dry-run   --no-archive   --save
 --oui-je-veux-deplacer   obligatoire avec --mode move (sauf --dry-run)</pre>
   <h2>Exemples</h2>
@@ -625,6 +670,7 @@ fidelisc verify &lt;dossier d'exécution&gt;   revérifie une copie passée
 fidelisc copy "E:\Export" --to "F:\" --hash blake3 --cpu maximal --name "Export client"
 fidelisc copy "D:\Data" --to "\\SRV2\Data" --mode sync --acl --dry-run
 fidelisc copy "G:\DCIM" --to "\\NAS\Photos" --mode move --oui-je-veux-deplacer
+fidelisc copy "D:\Atelier" --to "\\NAS\Sauvegardes" --to "G:\Sauvegarde" --exclude-list "Système Windows"
 fidelisc run "Sauvegarde Projets"</pre>
   <table>
     <tr><th style="width:22%">Code de retour</th><th>Signification</th></tr>
@@ -637,16 +683,16 @@ fidelisc run "Sauvegarde Projets"</pre>
 
 <!-- ───────── 11. GPO ───────── -->
 <section class="chapter">
-  <div class="kicker">Chapitre 11</div>
-  <h1><span class="num">11</span>Déploiement en entreprise par stratégie de groupe</h1>
+  <div class="kicker">Chapitre 12</div>
+  <h1><span class="num">12</span>Déploiement en entreprise par stratégie de groupe</h1>
   <p class="lead">Cette partie s'adresse à l'administrateur du domaine Active Directory.</p>
   <h2>Installation silencieuse</h2>
-<pre>FidelisCopy-1.6.1-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS /TASKS="explorer,addpath" /LOG="C:\Windows\Temp\FidelisCopy-install.log"</pre>
+<pre>FidelisCopy-1.7.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS /TASKS="explorer,addpath" /LOG="C:\Windows\Temp\FidelisCopy-install.log"</pre>
   <p><code>/TASKS</code> choisit les options : <code>explorer</code> (intégration à l'Explorateur), <code>addpath</code> (fidelisc dans le PATH), <code>desktopicon</code> (icône sur le Bureau). Désinstallation silencieuse : <code>"C:\Program Files\Fidelis Copy\unins000.exe" /VERYSILENT</code>.</p>
   <h2>Déployer sur les postes</h2>
   <p>L'installeur produit par Inno Setup est un .exe et non un .msi : on le déploie par <b>script de démarrage ordinateur</b>, ce qui fonctionne avec toutes les versions de Windows Server.</p>
   <ol class="steps">
-    <li>Copiez <code>FidelisCopy-1.6.1-setup.exe</code> et <code>Installer-FidelisCopy.cmd</code> (dossier <i>Deploiement</i> de l'installation) dans un partage accessible en lecture aux <i>Ordinateurs du domaine</i>, par exemple <code>\\domaine\NETLOGON\FidelisCopy\</code>.</li>
+    <li>Copiez <code>FidelisCopy-1.7.0-setup.exe</code> et <code>Installer-FidelisCopy.cmd</code> (dossier <i>Deploiement</i> de l'installation) dans un partage accessible en lecture aux <i>Ordinateurs du domaine</i>, par exemple <code>\\domaine\NETLOGON\FidelisCopy\</code>.</li>
     <li>Dans la console Gestion des stratégies de groupe, créez une GPO liée à l'unité d'organisation des postes.</li>
     <li>Configuration ordinateur › Stratégies › Paramètres Windows › Scripts › <span class="ui">Démarrage</span> › Ajouter › <code>\\domaine\NETLOGON\FidelisCopy\Installer-FidelisCopy.cmd</code>.</li>
     <li>Au démarrage suivant, le script installe Fidelis Copy s'il est absent ou dans une autre version, puis ne fait plus rien. Journal : <code>C:\Windows\Temp\FidelisCopy-install.log</code>.</li>
@@ -688,8 +734,8 @@ fidelisc run "Sauvegarde Projets"</pre>
 
 <!-- ───────── 11. FAQ ───────── -->
 <section class="chapter">
-  <div class="kicker">Chapitre 12</div>
-  <h1><span class="num">12</span>Questions fréquentes et dépannage</h1>
+  <div class="kicker">Chapitre 13</div>
+  <h1><span class="num">13</span>Questions fréquentes et dépannage</h1>
   <h3>Un fichier est « utilisé par un autre processus ».</h3>
   <p>Fidelis Copy réessaie 3 fois avec un délai croissant. S'il reste verrouillé, il est signalé en erreur et la copie continue. Fermez le programme qui l'utilise (Outlook pour un .pst, par exemple) et relancez la tâche en mode Différentielle : seuls les fichiers manquants seront copiés.</p>
   <h3>La copie a été interrompue (coupure, réseau, arrêt du PC).</h3>
@@ -720,8 +766,8 @@ fidelisc run "Sauvegarde Projets"</pre>
 
 <!-- ───────── 12. Technique ───────── -->
 <section class="chapter">
-  <div class="kicker">Chapitre 13</div>
-  <h1><span class="num">13</span>Caractéristiques techniques</h1>
+  <div class="kicker">Chapitre 14</div>
+  <h1><span class="num">14</span>Caractéristiques techniques</h1>
   <table>
     <tr><td style="width:38%"><b>Systèmes</b></td><td>Windows 10, Windows 11, Windows Server 2016 et suivants, 64 bits (x64).</td></tr>
     <tr><td><b>Destinations distantes</b></td><td>SFTP (SSH, libssh2), WebDAV sur HTTPS, FTPS (TLS explicite), FTP. TLS par rustls, autorités de Windows et de Mozilla, ou empreinte SHA-256 épinglée. Mots de passe dans le Gestionnaire d'identification de Windows.</td></tr>

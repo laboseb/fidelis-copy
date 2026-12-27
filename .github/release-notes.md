@@ -1,12 +1,8 @@
-**Fidelis Copy 1.6.1** : la copie en archive fonctionne aussi vers un NAS ou un cloud.
+**Fidelis Copy 1.7.0** : plusieurs destinations à la fois, file d'attente et listes d'exclusion.
 
-- **Correctif 1.6.1** : archive vers un serveur (SFTP, WebDAV, FTPS, FTP), créée et vérifiée sur le PC puis envoyée, empreinte de chaque morceau contrôlée sur le serveur. Simulation et revérification comprises.
+- **Plusieurs destinations** : une même tâche copie vers jusqu'à 5 destinations (dossier, clé USB, réseau, NAS ou cloud), en parallèle quand les supports sont différents. Chaque destination est vérifiée par empreinte et a son propre rapport.
+- **File d'attente** : ajoutez des copies avec « + File », même pendant qu'une copie tourne. Une par une ou en parallèle (jamais deux copies sur le même disque), puis ne rien faire, mettre en veille ou éteindre le PC.
+- **Listes d'exclusion** : listes fournies (Système Windows, Temporaires, Développement, Médias lourds) et listes personnelles, cochées par tâche.
+- **Fenêtre adaptative** : boutons toujours visibles, même sur un écran de 1024 × 600 ; menu réduit aux icônes sur les écrans étroits.
 
-Rappel des nouveautés 1.6 :
-
-- **Copie en archive** (.zip, .7z, et .rar si WinRAR est installé) : compression jusqu'au maximum, mot de passe AES-256 facultatif, découpage en morceaux (650 Mo, 4 Go, 25 Go). L'archive est relue et chaque fichier vérifié par empreinte. Photos et vidéos stockées telles quelles, sans recompression inutile.
-- **ⓘ Des informations sont présentes dans la destination** : la destination contient déjà des fichiers ? Une mention l'indique, avec le détail au survol, aussi pour un NAS ou un cloud.
-- **Copier Fidelis sur la clé USB** : l'application autonome est copiée et vérifiée sur la clé, puis fonctionne en mode portable sur n'importe quel PC.
-- **Mises à jour** : Fidelis Copy signale les nouvelles versions publiées ici et les installe en un clic, après contrôle de l'empreinte SHA-256 de l'installeur. Désactivable dans les Paramètres ou par stratégie de groupe.
-
-Fichiers joints : l'installeur (recommandé), l'application seule (`fidelis.exe`), la ligne de commande (`fidelisc.exe`) et le manuel PDF. L'installeur `FidelisCopy-1.6.1-setup.exe` est compilé automatiquement par GitHub Actions sous Windows. `SHA256SUMS.txt` donne l'empreinte de chaque fichier.
+Fichiers joints : l'installeur (recommandé), l'application seule (`fidelis.exe`), la ligne de commande (`fidelisc.exe`) et le manuel PDF. L'installeur `FidelisCopy-1.7.0-setup.exe` est compilé automatiquement par GitHub Actions sous Windows. `SHA256SUMS.txt` donne l'empreinte de chaque fichier.

@@ -5,15 +5,20 @@ mod conns;
 mod dialogs;
 mod help;
 mod mail_ui;
+mod multi_ui;
 mod space_ui;
 mod update_ui;
 
 use fidelis_copy::engine::pack::{PackFormat, PackOptions};
 use fidelis_copy::engine::{self, report, CpuLevel, HashAlgo, Mode, Progress, RunSummary, TaskSpec};
+
+/// Résultat d'une exécution : une entrée par tâche (0 = formulaire, sinon numéro dans la file), avec un résumé par destination.
+type JobResult = Vec<(u64, Result<Vec<RunSummary>, String>)>;
 use fidelis_copy::settings::{self, Policy, Settings};
 use fidelis_copy::{schedule, cli, shell};
 use slint::{Model, ModelRc, VecModel};
 use std::cell::RefCell;
+use std::io;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -23,7 +28,7 @@ use std::time::{Duration, Instant};
 
 slint::include_modules!();
 
-const MODES: [Mode; 4] = [Mode::All, Mode::Differential, Mode::Mirror, Mode::Move];
+pub(crate) const MODES: [Mode; 4] = [Mode::All, Mode::Differential, Mode::Mirror, Mode::Move];
 const ALGOS: [HashAlgo; 3] = [HashAlgo::Sha256, HashAlgo::Sha512, HashAlgo::Blake3];
 const CPUS: [CpuLevel; 3] = [CpuLevel::Discret, CpuLevel::Equilibre, CpuLevel::Maximal];
 
@@ -34,7 +39,7 @@ struct App {
     policy: Policy,
     sources: Vec<PathBuf>,
     progress: Option<Arc<Progress>>,
-    result: Shared<Result<RunSummary, String>>,
+    result: Shared<JobResult>,
     reverify_result: Shared<Result<(u64, u64, Vec<String>), String>>,
     last: Option<RunSummary>,
     samples: VecDeque<f64>,
@@ -51,6 +56,19 @@ struct App {
     internal_pw: String,
     /// Taille des sources, volume de destination, clé USB.
     space: space_ui::SpaceState,
+    /// Destinations supplémentaires de la tâche en cours (version 1.7).
+    more_dests: Vec<engine::DestTarget>,
+    /// Listes d'exclusion cochées pour la tâche en cours.
+    excl_on: Vec<String>,
+    /// File d'attente.
+    queue: Vec<multi_ui::QueueItem>,
+    queue_running: bool,
+    queue_stop_after: bool,
+    /// File en parallèle : pour chaque copie de la file, (parties démarrées, parties terminées, parties).
+    pub(crate) queue_live: Arc<Mutex<std::collections::HashMap<u64, (usize, usize, usize)>>>,
+    pub(crate) queue_live_seen: String,
+    /// La confirmation « Déplacer » en cours est demandée pour un ajout à la file.
+    confirm_for_queue: bool,
 }
 
 fn idx<T: PartialEq + Copy>(arr: &[T], v: T) -> i32 {
@@ -107,6 +125,14 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
         mail: Default::default(),
         internal_pw: String::new(),
         space: Default::default(),
+        more_dests: vec![],
+        excl_on: vec![],
+        queue: vec![],
+        queue_running: false,
+        queue_stop_after: false,
+        queue_live: Arc::new(Mutex::new(Default::default())),
+        queue_live_seen: String::new(),
+        confirm_for_queue: false,
     }));
 
     ui.set_version(env!("CARGO_PKG_VERSION").into());
@@ -124,6 +150,7 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
     mail_ui::install(&ui, &app);
     update_ui::install(&ui, &policy);
     space_ui::install(&ui, &app);
+    multi_ui::install(&ui, &app);
 
     // Arguments venant de l'Explorateur : « paste <dossier> », « sendto <fichiers…> », « open <chemin> ».
     let mut autostart = false;
@@ -311,6 +338,12 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
             }
             ui.set_confirm_open(false);
             ui.set_confirm_input("".into());
+            if std::mem::take(&mut a.borrow_mut().confirm_for_queue) {
+                if choice == 2 {
+                    multi_ui::add_current_to_queue(&ui, &a);
+                }
+                return;
+            }
             match choice {
                 1 => start_copy(&ui, &a, Some(true), None),
                 2 => space_ui::begin(&ui, &a, Some(false)),
@@ -392,6 +425,11 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
         ui.on_new_task(move || {
             let ui = w.unwrap();
             a.borrow_mut().sources.clear();
+            a.borrow_mut().more_dests.clear();
+            let dl = a.borrow().settings.default_excl_lists.clone();
+            a.borrow_mut().excl_on = dl;
+            multi_ui::refresh_dests(&ui, &a);
+            multi_ui::refresh_excl(&ui, &a);
             ui.set_src_filter("".into());
             ui.set_task_name("".into());
             ui.set_dest("".into());
@@ -731,7 +769,7 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
     ui.run()
 }
 
-fn toast(ui: &AppWindow, app: &Rc<RefCell<App>>, msg: &str) {
+pub(crate) fn toast(ui: &AppWindow, app: &Rc<RefCell<App>>, msg: &str) {
     ui.set_toast(msg.into());
     app.borrow_mut().toast_until = Some(Instant::now() + Duration::from_secs(7));
 }
@@ -746,7 +784,7 @@ fn add_sources(app: &Rc<RefCell<App>>, v: Vec<PathBuf>) {
 }
 
 /// Réécriture d'affichage pour les captures du manuel (variable FIDELIS_DEMO_PATHS="avant=>après;…").
-fn shown(s: &str) -> String {
+pub(crate) fn shown(s: &str) -> String {
     let mut out = s.to_string();
     if let Ok(map) = std::env::var("FIDELIS_DEMO_PATHS") {
         for pair in map.split(';') {
@@ -760,7 +798,7 @@ fn shown(s: &str) -> String {
     out
 }
 
-fn unshown(s: &str) -> String {
+pub(crate) fn unshown(s: &str) -> String {
     if let Ok(map) = std::env::var("FIDELIS_DEMO_PATHS") {
         for pair in map.split(';') {
             if let Some((a, b)) = pair.split_once("=>") {
@@ -1089,7 +1127,7 @@ fn apply_policy_ui(ui: &AppWindow, p: &Policy) {
     }
 }
 
-fn load_task_ui(ui: &AppWindow, app: &Rc<RefCell<App>>, t: &TaskSpec) {
+pub(crate) fn load_task_ui(ui: &AppWindow, app: &Rc<RefCell<App>>, t: &TaskSpec) {
     ui.set_task_name(t.name.clone().into());
     ui.set_dest(shown(&t.dest_display()).into());
     ui.set_mode(idx(&MODES, t.mode));
@@ -1104,12 +1142,16 @@ fn load_task_ui(ui: &AppWindow, app: &Rc<RefCell<App>>, t: &TaskSpec) {
     ui.set_excludes(t.excludes.join("; ").into());
     ui.set_limit_text(t.bandwidth_mbs.to_string().into());
     app.borrow_mut().sources = t.sources.clone();
+    app.borrow_mut().more_dests = t.more_dests.clone();
+    app.borrow_mut().excl_on = t.exclude_lists.clone();
     refresh_sources(ui, app);
+    multi_ui::refresh_dests(ui, app);
+    multi_ui::refresh_excl(ui, app);
     mail_ui::show_task(ui, app, &t.mail);
     pack_to_ui(ui, &t.pack);
 }
 
-fn task_from_ui(ui: &AppWindow, app: &Rc<RefCell<App>>) -> TaskSpec {
+pub(crate) fn task_from_ui(ui: &AppWindow, app: &Rc<RefCell<App>>) -> TaskSpec {
     let a = app.borrow();
     let dest_text = unshown(ui.get_dest().trim().trim_matches('"'));
     // « distant://NAS bureau/Sauvegardes » : destination sur un serveur distant.
@@ -1143,6 +1185,12 @@ fn task_from_ui(ui: &AppWindow, app: &Rc<RefCell<App>>) -> TaskSpec {
         },
         pre_note: String::new(),
         pack: pack_from_ui(ui),
+        more_dests: app.borrow().more_dests.clone(),
+        exclude_lists: {
+            // Dans l'ordre des listes enregistrées, sans doublon.
+            let a = app.borrow();
+            a.settings.excl_lists.iter().filter(|l| a.excl_on.iter().any(|x| x.eq_ignore_ascii_case(&l.name))).map(|l| l.name.clone()).collect()
+        },
     }
 }
 
@@ -1177,7 +1225,7 @@ fn pack_to_ui(ui: &AppWindow, p: &Option<PackOptions>) {
 }
 
 /// Refuse une destination située à l'intérieur d'une source (copie sans fin).
-fn check_task(t: &TaskSpec) -> Result<(), String> {
+pub(crate) fn check_task(t: &TaskSpec) -> Result<(), String> {
     if t.sources.is_empty() {
         return Err("Ajoutez au moins une source.".into());
     }
@@ -1189,19 +1237,30 @@ fn check_task(t: &TaskSpec) -> Result<(), String> {
     if t.dest.as_os_str().is_empty() {
         return Err("Choisissez un dossier de destination.".into());
     }
-    if !t.remote.is_empty() {
+    if !t.more_dests.is_empty() && t.mode == Mode::Move {
+        return Err("Le mode Déplacer n'accepte qu'une seule destination : retirez les autres, ou choisissez « Tout copier » ou « Différentielle ».".into());
+    }
+    let main = engine::DestTarget { dest: t.dest.clone(), remote: t.remote.clone() };
+    for (i, d) in std::iter::once(&main).chain(t.more_dests.iter()).enumerate() {
+        check_dest(t, d).map_err(|e| if t.more_dests.is_empty() { e } else { format!("Destination {} : {e}", i + 1) })?;
+    }
+    Ok(())
+}
+
+fn check_dest(t: &TaskSpec, d: &engine::DestTarget) -> Result<(), String> {
+    if !d.remote.is_empty() {
         // Destination sur un serveur : la connexion doit exister.
-        return match fidelis_copy::remote::find(&t.remote) {
+        return match fidelis_copy::remote::find(&d.remote) {
             Some(_) => Ok(()),
-            None => Err(format!("La connexion « {} » n'existe plus. Choisissez la destination avec « Serveur… ».", t.remote)),
+            None => Err(format!("la connexion « {} » n'existe plus. Choisissez la destination avec « Serveur… ».", d.remote)),
         };
     }
     let norm = |p: &Path| engine::fsutil::display(&engine::fsutil::long_path(p)).to_lowercase().trim_end_matches('\\').trim_end_matches('/').to_string();
-    let d = norm(&t.dest);
+    let dn = norm(&d.dest);
     for s in &t.sources {
         let sn = norm(s);
-        if s.is_dir() && (d == sn || d.starts_with(&format!("{sn}\\")) || d.starts_with(&format!("{sn}/"))) {
-            return Err(format!("La destination est à l'intérieur de la source {} : la copie ne finirait jamais.", engine::fsutil::display(s)));
+        if s.is_dir() && (dn == sn || dn.starts_with(&format!("{sn}\\")) || dn.starts_with(&format!("{sn}/"))) {
+            return Err(format!("la destination est à l'intérieur de la source {} : la copie ne finirait jamais.", engine::fsutil::display(s)));
         }
     }
     Ok(())
@@ -1222,7 +1281,7 @@ fn reset_progress(ui: &AppWindow) {
     ui.set_phase("Prêt".into());
 }
 
-/// Lance la tâche. `erase` : racine d'une clé USB à effacer entièrement juste avant (confirmation déjà donnée).
+/// Lance la tâche du formulaire. `erase` : racine d'une clé USB à effacer entièrement juste avant (confirmation déjà donnée).
 fn start_copy(ui: &AppWindow, app: &Rc<RefCell<App>>, force_dry: Option<bool>, erase: Option<PathBuf>) {
     if app.borrow().progress.is_some() {
         return;
@@ -1239,40 +1298,117 @@ fn start_copy(ui: &AppWindow, app: &Rc<RefCell<App>>, force_dry: Option<bool>, e
         toast(ui, app, &e);
         return;
     }
+    run_job(ui, app, vec![(0, t)], erase);
+}
+
+/// Lance des copies de la file d'attente (une, ou plusieurs en parallèle).
+pub(crate) fn start_job(ui: &AppWindow, app: &Rc<RefCell<App>>, batch: Vec<(u64, TaskSpec)>) {
+    run_job(ui, app, batch, None);
+}
+
+fn run_job(ui: &AppWindow, app: &Rc<RefCell<App>>, batch: Vec<(u64, TaskSpec)>, erase: Option<PathBuf>) {
+    if app.borrow().progress.is_some() || batch.is_empty() {
+        return;
+    }
     let policy = app.borrow().policy.clone();
-    if let Err(e) = policy.apply_task(&mut t) {
-        toast(ui, app, &e);
+    let mut jobs = vec![];
+    let mut refused: JobResult = vec![];
+    for (id, mut t) in batch {
+        match policy.apply_task(&mut t) {
+            Ok(()) => jobs.push((id, t)),
+            Err(e) => refused.push((id, Err(e))),
+        }
+    }
+    if jobs.is_empty() {
+        if refused.iter().all(|(id, _)| *id == 0) {
+            if let Some((_, Err(e))) = refused.first() {
+                toast(ui, app, e);
+            }
+        } else {
+            multi_ui::after_run(ui, app, &refused);
+        }
         return;
     }
     let p = Progress::new();
     let archive_dir = PathBuf::from(ui.get_archive_dir().to_string());
     let slot = app.borrow().result.clone();
     let p2 = p.clone();
-    ui.set_run_sim(t.dry_run);
-    ui.set_run_verify(t.verify && !t.dry_run);
+    let live = app.borrow().queue_live.clone();
+    live.lock().unwrap().clear();
+    let dry = jobs.iter().all(|(_, t)| t.dry_run);
+    ui.set_run_sim(dry);
+    ui.set_run_verify(jobs.iter().any(|(_, t)| t.verify) && !dry);
     let erasing = erase.is_some();
     std::thread::spawn(move || {
-        let mut t = t;
-        if let Some(root) = erase.filter(|_| !t.dry_run) {
+        let mut jobs = jobs;
+        if let Some(root) = erase.filter(|_| !jobs[0].1.dry_run) {
             let p3 = p2.clone();
-            match engine::space::erase_removable(&root, &t.sources, &move |n| p3.done_files.store(n, Ordering::Relaxed)) {
+            match engine::space::erase_removable(&root, &jobs[0].1.sources, &move |n| p3.done_files.store(n, Ordering::Relaxed)) {
                 Ok((n, b)) => {
                     p2.done_files.store(0, Ordering::Relaxed);
-                    t.pre_note = format!("EFFACEMENT de la clé USB {} avant la copie : {} fichier(s), {} libérés", engine::fsutil::display(&root), n, engine::space::human(b));
+                    jobs[0].1.pre_note = format!("EFFACEMENT de la clé USB {} avant la copie : {} fichier(s), {} libérés", engine::fsutil::display(&root), n, engine::space::human(b));
                 }
                 Err(e) => {
-                    *slot.lock().unwrap() = Some(Err(format!("Effacement de la clé USB impossible : {e}. La copie n'a pas été lancée.")));
+                    *slot.lock().unwrap() = Some(vec![(jobs[0].0, Err(format!("Effacement de la clé USB impossible : {e}. La copie n'a pas été lancée.")))]);
                     return;
                 }
             }
         }
-        let r = engine::run_task(&t, p2, &settings::data_dir(), &archive_dir)
-            .map(|mut sum| {
-                fidelis_copy::mail::after_run(&mut sum);
-                sum
+        let mail = |r: io::Result<Vec<RunSummary>>| -> Result<Vec<RunSummary>, String> {
+            r.map(|mut v| {
+                for s in v.iter_mut() {
+                    fidelis_copy::mail::after_run(s);
+                }
+                v
             })
-            .map_err(|e| e.to_string());
-        *slot.lock().unwrap() = Some(r);
+            .map_err(|e| e.to_string())
+        };
+        let mut out: JobResult = refused;
+        if jobs.len() == 1 {
+            let (id, t) = jobs.remove(0);
+            out.push((id, mail(engine::run_all(&t, p2, &settings::data_dir(), &archive_dir))));
+        } else {
+            // File en parallèle : chaque destination de chaque tâche est une copie ; une seule copie à la fois par disque.
+            let mut flat = vec![];
+            let mut owner = vec![];
+            for (k, (_, t)) in jobs.iter().enumerate() {
+                for part in engine::multi::split(&engine::multi::resolved(t)) {
+                    flat.push(part);
+                    owner.push(k);
+                }
+            }
+            let keys = flat.iter().map(engine::multi::all_keys).collect();
+            {
+                let mut l = live.lock().unwrap();
+                for (k, (id, _)) in jobs.iter().enumerate() {
+                    l.insert(*id, (0, 0, owner.iter().filter(|o| **o == k).count()));
+                }
+            }
+            let ids: Vec<u64> = owner.iter().map(|k| jobs[*k].0).collect();
+            let on_start = |i: usize| {
+                if let Some(e) = live.lock().unwrap().get_mut(&ids[i]) {
+                    e.0 += 1;
+                }
+            };
+            let on_done = |i: usize, _: &io::Result<RunSummary>| {
+                if let Some(e) = live.lock().unwrap().get_mut(&ids[i]) {
+                    e.1 += 1;
+                }
+            };
+            let res = engine::multi::run_parallel(flat, keys, p2, &settings::data_dir(), &archive_dir, &on_start, &on_done);
+            let mut per: Vec<io::Result<Vec<RunSummary>>> = jobs.iter().map(|_| Ok(vec![])).collect();
+            for (r, k) in res.into_iter().zip(owner) {
+                match (r, &mut per[k]) {
+                    (Ok(s), Ok(v)) => v.push(s),
+                    (Err(e), slot) => *slot = Err(e),
+                    _ => {}
+                }
+            }
+            for ((id, _), r) in jobs.iter().zip(per) {
+                out.push((*id, mail(r)));
+            }
+        }
+        *slot.lock().unwrap() = Some(out);
     });
     {
         let mut a = app.borrow_mut();
@@ -1325,6 +1461,16 @@ fn group(n: u64) -> String {
 
 fn tick(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     refresh_cpu_threads(ui, app);
+    // File en parallèle : état de chaque copie (en cours, ou en attente de son disque).
+    let seen = {
+        let a = app.borrow();
+        let l = a.queue_live.lock().unwrap();
+        if l.is_empty() { String::new() } else { format!("{:?}", l.iter().collect::<std::collections::BTreeMap<_, _>>()) }
+    };
+    if seen != app.borrow().queue_live_seen {
+        app.borrow_mut().queue_live_seen = seen;
+        multi_ui::refresh_queue(ui, app);
+    }
     space_ui::poll(ui, app);
     if let Some(t) = app.borrow().toast_until {
         if Instant::now() > t {
@@ -1438,7 +1584,20 @@ fn tick(ui: &AppWindow, app: &Rc<RefCell<App>>) {
 
     // Fin de tâche ?
     let res = app.borrow().result.lock().unwrap().take();
-    if let Some(r) = res {
+    if let Some(job) = res {
+        // Plusieurs copies (destinations, ou file en parallèle) : un résumé global et une ligne par copie.
+        let mut all: Vec<RunSummary> = vec![];
+        let mut errs: Vec<String> = vec![];
+        for (_, r) in &job {
+            match r {
+                Ok(v) => all.extend(v.iter().cloned()),
+                Err(e) => errs.push(e.clone()),
+            }
+        }
+        let by_task = job.len() > 1;
+        let multi_lines = if all.len() > 1 || (by_task && !all.is_empty()) { Some(multi_ui::detail_lines(&all, by_task)) } else { None };
+        let n_runs = all.len();
+        let r: Result<RunSummary, String> = if all.is_empty() { Err(errs.join("\n")) } else { Ok(multi_ui::combine(&all)) };
         app.borrow_mut().progress = None;
         ui.set_stop_open(false);
         ui.set_running(false);
@@ -1532,6 +1691,18 @@ fn tick(ui: &AppWindow, app: &Rc<RefCell<App>>) {
                 if !s.mail_status.is_empty() {
                     text.push_str(&format!("\n{}", s.mail_status));
                 }
+                if let Some(l) = &multi_lines {
+                    text.push_str(&format!("\n{}", l));
+                }
+                for e in &errs {
+                    text.push_str(&format!("\n✗ {e}"));
+                }
+                if n_runs > 1 {
+                    ui.set_result_title(format!("{} · {} {}", ui.get_result_title(), n_runs, if by_task { "copies" } else { "destinations" }).into());
+                    if !errs.is_empty() {
+                        ui.set_result_ok(false);
+                    }
+                }
                 ui.set_result_text(text.into());
                 ui.set_phase(if s.cancelled { "Arrêté".into() } else if s.success() { "Terminé".into() } else { "Terminé avec erreurs".into() });
                 ui.set_pct_text(if s.cancelled { ui.get_pct_text() } else { "100".into() });
@@ -1553,6 +1724,9 @@ fn tick(ui: &AppWindow, app: &Rc<RefCell<App>>) {
                 ui.set_result_text(e.into());
                 ui.set_phase("Échec".into());
             }
+        }
+        if job.iter().any(|(id, _)| *id != 0) {
+            multi_ui::after_run(ui, app, &job);
         }
     }
 }
@@ -1579,7 +1753,7 @@ fn running_phase(ui: &AppWindow) -> &'static str {
 const MOVE_PHRASE: &str = "OUI JE VEUX DEPLACER";
 
 /// Ouvre la fenêtre de confirmation pour les modes à risque. Renvoie true si elle a été ouverte.
-fn ask_confirmation(ui: &AppWindow) -> bool {
+pub(crate) fn ask_confirmation(ui: &AppWindow) -> bool {
     if ui.get_dry_run() {
         return false;
     }

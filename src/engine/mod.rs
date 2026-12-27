@@ -2,6 +2,7 @@
 pub mod copy;
 pub mod fsutil;
 pub mod hash;
+pub mod multi;
 pub mod pack;
 pub mod remote_copy;
 pub mod report;
@@ -124,6 +125,30 @@ pub struct TaskSpec {
     /// Copie dans une archive .zip / .7z / .rar (version 1.6). None = copie fichier par fichier.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pack: Option<pack::PackOptions>,
+    /// Destinations supplémentaires, copiées en même temps que `dest` (version 1.7).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more_dests: Vec<DestTarget>,
+    /// Listes d'exclusion enregistrées (Paramètres) appliquées à la tâche, en plus de `excludes` (version 1.7).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclude_lists: Vec<String>,
+}
+
+/// Une destination : dossier local / réseau, ou dossier sur un serveur (`remote` = nom de la connexion).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DestTarget {
+    pub dest: PathBuf,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub remote: String,
+}
+
+impl DestTarget {
+    pub fn display(&self) -> String {
+        if self.remote.is_empty() {
+            fsutil::display(&self.dest)
+        } else {
+            crate::remote::display(&self.remote, &self.dest.to_string_lossy())
+        }
+    }
 }
 
 impl TaskSpec {
@@ -162,6 +187,8 @@ impl Default for TaskSpec {
             mail: Default::default(),
             pre_note: String::new(),
             pack: None,
+            more_dests: vec![],
+            exclude_lists: vec![],
         }
     }
 }
@@ -326,7 +353,10 @@ impl RunSummary {
 }
 
 pub use copy::run_task;
+pub use multi::run_all;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_multi;
 #[cfg(test)]
 mod tests_remote;

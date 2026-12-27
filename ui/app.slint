@@ -1,5 +1,5 @@
 // Fidelis Copy – interface (Slint)
-import { LineEdit, ScrollView, ListView, Palette, AboutSlint } from "std-widgets.slint";
+import { LineEdit, TextEdit, ScrollView, ListView, Palette, AboutSlint } from "std-widgets.slint";
 import "fonts/Inter-Regular.otf";
 import "fonts/Inter-Medium.otf";
 import "fonts/Inter-SemiBold.otf";
@@ -8,6 +8,8 @@ import "fonts/JetBrainsMono-Regular.ttf";
 
 export global Theme {
     in-out property <bool> dark: true;
+    // Fenêtre étroite : barre latérale réduite aux pictogrammes.
+    in-out property <bool> narrow: false;
     out property <color> bg: dark ? #0A1128 : #F4F2EE;
     out property <color> pn: dark ? #111B3A : #FFFFFF;
     out property <color> hdbg: dark ? #101818 : #FFF6CC;
@@ -43,6 +45,11 @@ export struct HelpSection { title: string, body: string }
 export struct SourceRow { path: string, dir: bool, detail: string, idx: int }
 export struct PickRow { name: string, dir: bool, detail: string }
 export struct ConnRow { name: string, detail: string, warn: bool }
+// Destination supplémentaire : kind 0 = dossier, 1 = serveur, 2 = clé USB.
+export struct DestRow { text: string, kind: int, info: string, ok: bool }
+// File d'attente : state 0 = en attente, 1 = en cours, 2 = réussie, 3 = erreurs, 4 = arrêtée.
+export struct QueueRow { name: string, detail: string, state: int, state-text: string }
+export struct ExclRow { name: string, patterns: string, on: bool, builtin: bool }
 
 component Icon inherits Path {
     in property <color> c: Theme.tx;
@@ -150,6 +157,29 @@ component LinkBtn inherits Text {
     ta := TipArea { tip: root.tip; mouse-cursor: pointer; clicked => { Tip.visible = false; root.clicked(); } }
 }
 
+// Puce cochable (listes d'exclusion).
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    in property <string> tip;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 28px;
+    border-radius: 14px;
+    background: root.on ? Theme.acc.with-alpha(0.18) : (ta.has-hover && root.enabled ? Theme.pn2h : Theme.pn2);
+    border-width: 1px;
+    border-color: root.on ? Theme.acc : Theme.line;
+    opacity: root.enabled ? 1 : 0.5;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 5px;
+        Text { text: root.on ? "✓" : "+"; color: root.on ? Theme.acc : Theme.mu; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+        Text { text: root.text; color: root.on ? Theme.tx : Theme.mu; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+    }
+    ta := TipArea { tip: root.tip; mouse-cursor: pointer; clicked => { if (root.enabled) { Tip.visible = false; root.clicked(); } } }
+}
+
 // Pictogramme « information » : un i dans un cercle.
 component InfoIcon inherits Rectangle {
     in property <color> c: Theme.tq;
@@ -207,8 +237,8 @@ component Seg inherits Rectangle {
             property <bool> pict: root.icons.length > i;
             HorizontalLayout {
                 alignment: pict ? LayoutAlignment.center : LayoutAlignment.stretch;
-                padding-left: pict ? 16px : 14px;
-                padding-right: pict ? 16px : 14px;
+                padding-left: pict ? 16px : (Theme.narrow ? 9px : 14px);
+                padding-right: pict ? 16px : (Theme.narrow ? 9px : 14px);
                 if pict: Icon {
                     commands: root.icons[i];
                     width: 20px;
@@ -338,7 +368,7 @@ component NavItem inherits Rectangle {
         spacing: root.gap;
         alignment: LayoutAlignment.start;
         Icon { commands: root.icon; c: root.active ? #FFB27A : root.tint; y: (parent.height - self.height) / 2; }
-        Text {
+        if !Theme.narrow: Text {
             text: root.text;
             color: root.active ? #FFB27A : root.tint;
             font-size: root.fsize;
@@ -378,8 +408,9 @@ export component AppWindow inherits Window {
     icon: @image-url("../assets/icon-256.png");
     preferred-width: 1360px;
     preferred-height: 880px;
-    min-width: 1080px;
-    min-height: 720px;
+    // Fenêtre adaptative : utilisable dès 1024 × 600 (écran à 100 %).
+    min-width: 960px;
+    min-height: 560px;
     background: Theme.bg;
     default-font-family: "Inter";
 
@@ -399,6 +430,45 @@ export component AppWindow inherits Window {
     in-out property <bool> dry-run: false;
     in-out property <bool> archive: true;
     in-out property <string> excludes;
+    // Mise en page compacte sur les écrans peu hauts (1366 × 768, 1280 × 720, 1024 × 600…).
+    out property <bool> compact: root.height < 820px;
+    changed width => { Theme.narrow = root.width < 1200px; }
+    // Destinations supplémentaires (version 1.7)
+    in property <[DestRow]> more-dests;
+    in-out property <bool> pick-extra: false;
+    callback add-dest-folder();
+    callback add-dest-server();
+    callback remove-dest(int);
+    callback extra-dest-picked(string);
+    in property <bool> shutdown-pending;
+    callback cancel-shutdown();
+    // File d'attente
+    in property <[QueueRow]> queue;
+    in property <bool> queue-running;
+    in property <string> run-title: "";
+    in property <string> queue-status;
+    in-out property <int> queue-end: 0;
+    in-out property <int> queue-parallel: 0;
+    callback queue-add();
+    callback queue-add-task(string);
+    callback queue-start();
+    callback queue-stop();
+    callback queue-clear-done();
+    callback queue-move(int, int);
+    callback queue-remove(int);
+    callback queue-settings-changed();
+    // Listes d'exclusion
+    in property <[ExclRow]> excl-lists;
+    callback excl-toggle(int);
+    callback excl-new();
+    callback excl-edit(int);
+    callback excl-delete(int);
+    callback excl-save();
+    in-out property <bool> excl-open;
+    in-out property <int> excl-index: -1;
+    in-out property <string> excl-name;
+    in-out property <string> excl-patterns;
+    in-out property <string> excl-error;
     in-out property <string> limit-text: "0";
     in property <string> cpu-info;
     // Verrous de stratégie de groupe
@@ -703,7 +773,7 @@ export component AppWindow inherits Window {
     callback theme-changed();
 
     changed dark => { root.apply-palette(); }
-    init => { root.apply-palette(); esc.focus(); }
+    init => { root.apply-palette(); esc.focus(); Theme.narrow = root.width < 1200px; }
     // Touche Échap : ferme la fenêtre ouverte au premier plan (comme « Annuler »).
     public function close-top() -> bool {
         if root.confirm-open { root.confirm(0); return true; }
@@ -734,10 +804,10 @@ export component AppWindow inherits Window {
     HorizontalLayout {
         // ───────────── Barre latérale ─────────────
         Rectangle {
-            width: 240px;
+            width: Theme.narrow ? 76px : 240px;
             background: Theme.sb;
             VerticalLayout {
-                padding: 16px;
+                padding: Theme.narrow ? 12px : 16px;
                 padding-top: 24px;
                 spacing: 28px;
                 HorizontalLayout {
@@ -758,7 +828,7 @@ export component AppWindow inherits Window {
                             viewbox-height: 38;
                         }
                     }
-                    VerticalLayout {
+                    if !Theme.narrow: VerticalLayout {
                         alignment: center;
                         Text { text: "Fidelis Copy"; color: #E9EDF7; font-size: 19px; font-weight: 700; }
                         Text { text: "Copie rapide · vérifiée"; color: #A3AECB; font-size: 12px; }
@@ -768,13 +838,14 @@ export component AppWindow inherits Window {
                     spacing: 4px;
                     NavItem { tip: "Préparer et lancer une nouvelle copie."; text: "Nouvelle copie"; icon: "M 12 5 L 12 19 M 5 12 L 19 12"; active: root.page == 0; clicked => { root.page = 0; } }
                     NavItem { tip: "Vos copies enregistrées : les relancer en un clic ou les planifier."; text: "Tâches enregistrées"; icon: "M 4 6 L 20 6 M 4 12 L 20 12 M 4 18 L 14 18"; active: root.page == 1; clicked => { root.page = 1; root.refresh-tasks(); } }
+                    NavItem { tip: "Enchaîner plusieurs copies : les tâches de la file s'exécutent l'une après l'autre (ou en parallèle si vous le choisissez), sans surveillance."; text: root.queue.length > 0 ? "File d'attente (" + root.queue.length + ")" : "File d'attente"; icon: "M 4 6 L 15 6 M 4 12 L 15 12 M 4 18 L 11 18 M 18 14 L 18 21 M 15 18 L 18 21 L 21 18"; active: root.page == 6; clicked => { root.page = 6; } }
                     NavItem { tip: "Toutes les copies déjà faites, avec leur journal, leur rapport et leurs empreintes."; text: "Historique & rapports"; icon: "M 12 4 A 8 8 0 1 1 11.99 4 M 12 8 L 12 12 L 15 14"; active: root.page == 2; clicked => { root.page = 2; root.refresh-history(); } }
                     NavItem { tip: "Réglages par défaut : dossier des archives, thème, options."; text: "Paramètres"; icon: "M 12 9 A 3 3 0 1 1 11.99 9 M 12 2 L 12 5 M 12 19 L 12 22 M 2 12 L 5 12 M 19 12 L 22 12 M 5 5 L 7 7 M 17 17 L 19 19 M 5 19 L 7 17 M 17 7 L 19 5"; active: root.page == 3; clicked => { root.page = 3; } }
                     NavItem { tip: "Copie Fidelis Copy (programme, ligne de commande et manuel) sur une clé USB, puis vérifie la copie. Pratique pour transporter l'appli : elle est autonome depuis son .exe, sans installation, et garde ses réglages sur la clé."; text: "Copier Fidelis sur la clé USB"; tint: #F2924F; fsize: 12px; gap: 9px; icon: "M 9 2 L 15 2 L 15 7 L 9 7 Z M 7 7 L 17 7 L 17 20 A 2 2 0 0 1 15 22 L 9 22 A 2 2 0 0 1 7 20 Z M 10.5 4 L 10.5 5 M 13.5 4 L 13.5 5"; clicked => { root.copy-to-usb(); } }
                     NavItem { tip: "Mode d'emploi complet, pas à pas."; text: "Aide"; icon: "M 12 3 A 9 9 0 1 1 11.99 3 M 9.5 9.5 A 2.5 2.5 0 1 1 12 12 L 12 14 M 12 17 L 12 17.5"; active: root.page == 4; clicked => { root.page = 4; } }
                 }
                 Rectangle { }
-                Rectangle {
+                if !Theme.narrow: Rectangle {
                     background: #111B3A;
                     border-radius: 12px;
                     VerticalLayout {
@@ -795,16 +866,16 @@ export component AppWindow inherits Window {
             horizontal-stretch: 1;
             // Page 0 : nouvelle copie
             if root.page == 0: VerticalLayout {
-                padding: 24px;
-                padding-left: 32px;
-                padding-right: 32px;
-                spacing: 14px;
+                padding: root.compact ? 12px : 24px;
+                padding-left: root.compact || Theme.narrow ? 18px : 32px;
+                padding-right: root.compact || Theme.narrow ? 18px : 32px;
+                spacing: root.compact ? 8px : 14px;
                 HorizontalLayout {
                     spacing: 10px;
                     VerticalLayout {
                         alignment: center;
-                        Lbl { text: "TÂCHE DE COPIE"; }
-                        Text { text: root.task-name == "" ? "Nouvelle copie" : root.task-name; font-size: 26px; font-weight: 600; color: Theme.tx; overflow: elide; }
+                        Lbl { text: root.run-title != "" ? "FILE D'ATTENTE" : "TÂCHE DE COPIE"; }
+                        Text { text: root.run-title != "" ? root.run-title : root.task-name == "" ? "Nouvelle copie" : root.task-name; font-size: root.compact ? 20px : 26px; font-weight: 600; color: Theme.tx; overflow: elide; }
                     }
                     Rectangle { horizontal-stretch: 1; }
                     Btn { tip: root.dark ? "Thème clair : passer au thème clair." : "Thème sombre : revenir au thème bleu nuit."; text: root.dark ? "Thème clair" : "Thème sombre"; icon: root.dark ? "M 12 8 A 4 4 0 1 1 11.99 8 M 12 2 L 12 4 M 12 20 L 12 22 M 2 12 L 4 12 M 20 12 L 22 12 M 4.9 4.9 L 6.3 6.3 M 17.7 17.7 L 19.1 19.1 M 4.9 19.1 L 6.3 17.7 M 17.7 6.3 L 19.1 4.9" : "M 20 14.5 A 8.5 8.5 0 1 1 9.5 4 A 6.5 6.5 0 0 0 20 14.5 Z"; width: 42px; height: 42px; y: (parent.height - self.height) / 2; clicked => { root.dark = !root.dark; root.theme-changed(); } }
@@ -830,6 +901,19 @@ export component AppWindow inherits Window {
                         Btn { text: root.upd-busy ? "Téléchargement…" : "Télécharger et installer"; primary: true; height: 34px; y: (parent.height - self.height) / 2; enabled: !root.upd-busy && !root.running; tip: "Télécharger l'installeur depuis GitHub, contrôler son empreinte SHA-256, puis le lancer. Fidelis Copy se ferme pendant l'installation."; clicked => { root.upd-install(); } }
                     }
                 }
+                if root.shutdown-pending: Rectangle {
+                    background: #E5484D22;
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: #E5484D;
+                    HorizontalLayout {
+                        padding: 10px;
+                        padding-left: 14px;
+                        spacing: 12px;
+                        Text { text: "La file d'attente est terminée : le PC va s'éteindre dans moins d'une minute."; color: Theme.tx; font-size: 13.5px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+                        Btn { text: "Annuler l'arrêt du PC"; danger: true; height: 34px; y: (parent.height - self.height) / 2; clicked => { root.cancel-shutdown(); } }
+                    }
+                }
                 if root.policy-note != "": Rectangle {
                     background: Theme.chip;
                     border-radius: 10px;
@@ -841,284 +925,367 @@ export component AppWindow inherits Window {
                 HorizontalLayout {
                     spacing: 20px;
                     vertical-stretch: 1;
-                    // Colonne configuration
-                    VerticalLayout {
+                    // Colonne configuration : défile si l'écran est peu haut, s'étire sinon.
+                    cfg-fl := Flickable {
                         horizontal-stretch: 55;
-                        spacing: 14px;
-                        Card {
-                            vertical-stretch: 1;
-                            head: hd1.height + 20px;
-                            VerticalLayout {
-                                padding: 18px;
-                                padding-top: 10px;
-                                spacing: 10px;
-                                hd1 := HorizontalLayout {
-                                    spacing: 12px;
-                                    CardTitle { text: "NOM DE LA TÂCHE"; vertical-alignment: center; }
-                                    LineEdit { horizontal-stretch: 1; text <=> root.task-name; placeholder-text: "Ex. : Sauvegarde Projets – Décembre"; enabled: !root.running; }
-                                }
-                                Rectangle { height: 8px; }  // écart sous le bandeau de titre
-                                HorizontalLayout {
-                                    Lbl { text: "SOURCES"; color: Theme.tq; vertical-alignment: center; }
-                                    if root.sources-total > 0: Text { text: root.src-filter == "" ? "  (" + root.sources-total + ")" : "  (" + root.sources.length + " sur " + root.sources-total + ")"; color: Theme.mu; font-size: 12px; vertical-alignment: center; }
-                                    Rectangle { width: 10px; }
-                                    LineEdit {
-                                        horizontal-stretch: 1;
-                                        min-width: 120px;
-                                        height: 30px;
-                                        font-size: 12px;
-                                        placeholder-text: "Rechercher un fichier ou un dossier…";
-                                        text <=> root.src-filter;
-                                        edited => { root.src-filter-changed(); }
+                        min-width: 420px;
+                        content-width: self.width;
+                        content-height: max(self.height, cfg.min-height);
+                        cfg := VerticalLayout {
+                            x: 0px;
+                            y: 0px;
+                            width: cfg-fl.width - 12px;
+                            height: cfg-fl.content-height;
+                            spacing: root.compact ? 10px : 14px;
+                            Card {
+                                vertical-stretch: 1;
+                                head: hd1.height + 20px;
+                                VerticalLayout {
+                                    padding: 18px;
+                                    padding-top: 10px;
+                                    spacing: 10px;
+                                    hd1 := HorizontalLayout {
+                                        spacing: 12px;
+                                        CardTitle { text: "NOM DE LA TÂCHE"; vertical-alignment: center; }
+                                        LineEdit { horizontal-stretch: 1; text <=> root.task-name; placeholder-text: "Ex. : Sauvegarde Projets – Décembre"; enabled: !root.running; }
                                     }
-                                    Rectangle { width: 12px; }
-                                    LinkBtn {
-                                        vertical-alignment: center;
-                                        tip: "Classer la liste des sources. Chaque clic passe au tri suivant : ordre d'ajout, nom de A à Z, nom de Z à A, taille décroissante, taille croissante. La taille d'un dossier compte tout son contenu.";
-                                        text: root.src-sort == 1 ? "↕ A→Z" : root.src-sort == 2 ? "↕ Z→A" : root.src-sort == 3 ? "↕ Taille ↓" : root.src-sort == 4 ? "↕ Taille ↑" : "↕ Trier";
-                                        clicked => { root.src-sort = Math.mod(root.src-sort + 1, 5); root.src-sort-changed(); }
-                                    }
-                                    Rectangle { width: 14px; }
+                                    Rectangle { height: 8px; }  // écart sous le bandeau de titre
                                     HorizontalLayout {
-                                        spacing: 16px;
-                                        LinkBtn { tip: "Choisir un ou plusieurs fichiers à copier."; text: "+ Fichiers"; clicked => { root.add-files(); } }
-                                        LinkBtn { tip: "Choisir un dossier entier à copier, avec tout son contenu."; text: "+ Dossier"; clicked => { root.add-folder(); } }
-                                        LinkBtn { tip: "Coller les fichiers et dossiers copiés (Ctrl+C) dans l'Explorateur Windows."; text: "Coller"; clicked => { root.paste-clipboard(); } }
+                                        Lbl { text: "SOURCES"; color: Theme.tq; vertical-alignment: center; }
+                                        if root.sources-total > 0: Text { text: root.src-filter == "" ? "  (" + root.sources-total + ")" : "  (" + root.sources.length + " sur " + root.sources-total + ")"; color: Theme.mu; font-size: 12px; vertical-alignment: center; }
+                                        Rectangle { width: 10px; }
+                                        LineEdit {
+                                            horizontal-stretch: 1;
+                                            min-width: 120px;
+                                            height: 30px;
+                                            font-size: 12px;
+                                            placeholder-text: "Rechercher un fichier ou un dossier…";
+                                            text <=> root.src-filter;
+                                            edited => { root.src-filter-changed(); }
+                                        }
+                                        Rectangle { width: 12px; }
+                                        LinkBtn {
+                                            vertical-alignment: center;
+                                            tip: "Classer la liste des sources. Chaque clic passe au tri suivant : ordre d'ajout, nom de A à Z, nom de Z à A, taille décroissante, taille croissante. La taille d'un dossier compte tout son contenu.";
+                                            text: root.src-sort == 1 ? "↕ A→Z" : root.src-sort == 2 ? "↕ Z→A" : root.src-sort == 3 ? "↕ Taille ↓" : root.src-sort == 4 ? "↕ Taille ↑" : "↕ Trier";
+                                            clicked => { root.src-sort = Math.mod(root.src-sort + 1, 5); root.src-sort-changed(); }
+                                        }
+                                        Rectangle { width: 14px; }
+                                        HorizontalLayout {
+                                            spacing: 16px;
+                                            LinkBtn { tip: "Choisir un ou plusieurs fichiers à copier."; text: "+ Fichiers"; clicked => { root.add-files(); } }
+                                            LinkBtn { tip: "Choisir un dossier entier à copier, avec tout son contenu."; text: "+ Dossier"; clicked => { root.add-folder(); } }
+                                            LinkBtn { tip: "Coller les fichiers et dossiers copiés (Ctrl+C) dans l'Explorateur Windows."; text: "Coller"; clicked => { root.paste-clipboard(); } }
+                                        }
                                     }
-                                }
-                                srclist := Rectangle {
-                                    min-height: 84px;
-                                    vertical-stretch: 1;
-                                    background: Theme.pn2;
-                                    border-radius: 10px;
-                                    init => { root.src-ax = self.absolute-position.x; root.src-ay = self.absolute-position.y; root.src-aw = self.width; }
-                                    changed absolute-position => { root.src-ax = self.absolute-position.x; root.src-ay = self.absolute-position.y; }
-                                    changed width => { root.src-aw = self.width; }
-                                    if root.sources.length == 0: Text {
-                                        text: root.sources-total == 0 ? "Ajoutez des fichiers ou des dossiers à copier" : "Aucune source ne contient « " + root.src-filter + " »";
-                                        color: Theme.mu;
-                                        font-size: 13px;
+                                    srclist := Rectangle {
+                                        min-height: 84px;
+                                        vertical-stretch: 1;
+                                        background: Theme.pn2;
+                                        border-radius: 10px;
+                                        init => { root.src-ax = self.absolute-position.x; root.src-ay = self.absolute-position.y; root.src-aw = self.width; }
+                                        changed absolute-position => { root.src-ax = self.absolute-position.x; root.src-ay = self.absolute-position.y; }
+                                        changed width => { root.src-aw = self.width; }
+                                        if root.sources.length == 0: Text {
+                                            text: root.sources-total == 0 ? "Ajoutez des fichiers ou des dossiers à copier" : "Aucune source ne contient « " + root.src-filter + " »";
+                                            color: Theme.mu;
+                                            font-size: 13px;
+                                        }
+                                        ListView {
+                                            for s[i] in root.sources: HorizontalLayout {
+                                                padding-left: 10px;
+                                                padding-right: 8px;
+                                                height: 34px;
+                                                spacing: 10px;
+                                                // Repère visuel : dossier (turquoise) ou fichier (orange)
+                                                Rectangle {
+                                                    width: 26px;
+                                                    height: 26px;
+                                                    y: 4px;
+                                                    border-radius: 7px;
+                                                    background: s.dir ? Theme.tq.with-alpha(0.18) : Theme.acc.with-alpha(0.16);
+                                                    Icon {
+                                                        width: 18px; height: 18px;
+                                                        c: s.dir ? Theme.tq : Theme.acc;
+                                                        commands: s.dir ? "M 3 7 L 3 19 L 21 19 L 21 9 L 11.5 9 L 9.5 6 L 3 6 Z" : "M 6 3 L 14 3 L 19 8 L 19 21 L 6 21 Z M 14 3 L 14 8 L 19 8";
+                                                    }
+                                                }
+                                                Text { text: s.path; font-family: Theme.mono; font-size: 12px; color: Theme.tx; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                                                Text { text: s.detail; font-size: 10.5px; color: s.dir ? Theme.tq : Theme.acc; font-weight: 600; vertical-alignment: center; }
+                                                if s.path.character-count > 260: Rectangle {
+                                                    width: 70px;
+                                                    height: 22px;
+                                                    y: 6px;
+                                                    border-radius: 6px;
+                                                    background: Theme.chip;
+                                                    Text { text: s.path.character-count + " car."; color: Theme.acc; font-size: 11px; font-weight: 600; }
+                                                }
+                                                LinkBtn { tip: "Enlever cette source de la liste (rien n'est supprimé sur le disque)."; text: "Retirer"; vertical-alignment: center; clicked => { root.remove-source(s.idx); } }
+                                            }
+                                        }
+                                        // Survol de la liste : elle s'agrandit en superposition jusqu'au bas de la carte Mode.
+                                        if root.sources-total > 0 && !root.src-expanded: src-hover := TouchArea {
+                                            Timer {
+                                                interval: 250ms;
+                                                running: src-hover.has-hover;
+                                                triggered => { root.src-expanded = true; }
+                                            }
+                                        }
                                     }
-                                    ListView {
-                                        for s[i] in root.sources: HorizontalLayout {
-                                            padding-left: 10px;
-                                            padding-right: 8px;
-                                            height: 34px;
+                                    // Total des sources et flèche vers la destination
+                                    if root.sources-total > 0: HorizontalLayout {
+                                        height: 22px;
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: root.src-size-text;
+                                            color: Theme.tx;
+                                            font-size: 12px;
+                                            font-weight: 700;
+                                            vertical-alignment: center;
+                                        }
+                                        Icon { commands: "M 12 3 L 12 20 M 6 14 L 12 20 L 18 14"; c: Theme.tq; width: 22px; height: 22px; stroke-width: 2.4px; }
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: root.src-size-detail;
+                                            color: Theme.mu;
+                                            font-size: 11px;
+                                            horizontal-alignment: right;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        spacing: 8px;
+                                        HorizontalLayout {
                                             spacing: 10px;
-                                            // Repère visuel : dossier (turquoise) ou fichier (orange)
-                                            Rectangle {
-                                                width: 26px;
-                                                height: 26px;
-                                                y: 4px;
-                                                border-radius: 7px;
-                                                background: s.dir ? Theme.tq.with-alpha(0.18) : Theme.acc.with-alpha(0.16);
-                                                Icon {
-                                                    width: 18px; height: 18px;
-                                                    c: s.dir ? Theme.tq : Theme.acc;
-                                                    commands: s.dir ? "M 3 7 L 3 19 L 21 19 L 21 9 L 11.5 9 L 9.5 6 L 3 6 Z" : "M 6 3 L 14 3 L 19 8 L 19 21 L 6 21 Z M 14 3 L 14 8 L 19 8";
+                                            Lbl { text: root.more-dests.length > 0 ? "DESTINATIONS (" + (root.more-dests.length + 1) + ")" : "DESTINATION"; color: Theme.tq; vertical-alignment: center; horizontal-stretch: 0; }
+                                            if root.arc-on: Rectangle {
+                                                horizontal-stretch: 0;
+                                                height: 20px;
+                                                border-radius: 10px;
+                                                background: Theme.acc.with-alpha(0.16);
+                                                border-width: 1px;
+                                                border-color: Theme.acc.with-alpha(0.6);
+                                                HorizontalLayout {
+                                                    padding-left: 9px;
+                                                    padding-right: 9px;
+                                                    Text { text: "ARCHIVE " + root.arc-summary; color: Theme.acc; font-size: 11px; font-weight: 700; vertical-alignment: center; }
+                                                }
+                                                TipArea { tip: "La copie sera regroupée dans une archive. Cliquez sur « Archive ✓ » pour changer les options ou revenir à une copie normale."; }
+                                            }
+                                            if root.dest-info != "": InfoNote { height: 20px; horizontal-stretch: 0; tip: root.dest-info; text: "DES INFORMATIONS SONT PRÉSENTES"; }
+                                            if root.dest-usb != "": Rectangle {
+                                                horizontal-stretch: 0;
+                                                height: 20px;
+                                                border-radius: 10px;
+                                                background: Theme.acc.with-alpha(0.16);
+                                                border-width: 1px;
+                                                border-color: Theme.acc.with-alpha(0.55);
+                                                HorizontalLayout {
+                                                    padding-left: 8px;
+                                                    padding-right: 10px;
+                                                    spacing: 6px;
+                                                    Icon { commands: "M 9 2 L 15 2 L 15 7 L 9 7 Z M 7 7 L 17 7 L 17 20 A 2 2 0 0 1 15 22 L 9 22 A 2 2 0 0 1 7 20 Z M 10.5 4 L 10.5 5 M 13.5 4 L 13.5 5"; c: Theme.acc; width: 14px; height: 14px; stroke-width: 1.8px; y: 3px; }
+                                                    Text { text: "CLÉ USB · " + root.dest-usb; color: Theme.acc; font-size: 11px; font-weight: 700; vertical-alignment: center; }
                                                 }
                                             }
-                                            Text { text: s.path; font-family: Theme.mono; font-size: 12px; color: Theme.tx; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
-                                            Text { text: s.detail; font-size: 10.5px; color: s.dir ? Theme.tq : Theme.acc; font-weight: 600; vertical-alignment: center; }
-                                            if s.path.character-count > 260: Rectangle {
-                                                width: 70px;
-                                                height: 22px;
-                                                y: 6px;
-                                                border-radius: 6px;
-                                                background: Theme.chip;
-                                                Text { text: s.path.character-count + " car."; color: Theme.acc; font-size: 11px; font-weight: 600; }
-                                            }
-                                            LinkBtn { tip: "Enlever cette source de la liste (rien n'est supprimé sur le disque)."; text: "Retirer"; vertical-alignment: center; clicked => { root.remove-source(s.idx); } }
-                                        }
-                                    }
-                                    // Survol de la liste : elle s'agrandit en superposition jusqu'au bas de la carte Mode.
-                                    if root.sources-total > 0 && !root.src-expanded: src-hover := TouchArea {
-                                        Timer {
-                                            interval: 250ms;
-                                            running: src-hover.has-hover;
-                                            triggered => { root.src-expanded = true; }
-                                        }
-                                    }
-                                }
-                                // Total des sources et flèche vers la destination
-                                if root.sources-total > 0: HorizontalLayout {
-                                    height: 22px;
-                                    Text {
-                                        horizontal-stretch: 1;
-                                        text: root.src-size-text;
-                                        color: Theme.tx;
-                                        font-size: 12px;
-                                        font-weight: 700;
-                                        vertical-alignment: center;
-                                    }
-                                    Icon { commands: "M 12 3 L 12 20 M 6 14 L 12 20 L 18 14"; c: Theme.tq; width: 22px; height: 22px; stroke-width: 2.4px; }
-                                    Text {
-                                        horizontal-stretch: 1;
-                                        text: root.src-size-detail;
-                                        color: Theme.mu;
-                                        font-size: 11px;
-                                        horizontal-alignment: right;
-                                        vertical-alignment: center;
-                                    }
-                                }
-                                VerticalLayout {
-                                    spacing: 8px;
-                                    HorizontalLayout {
-                                        spacing: 10px;
-                                        Lbl { text: "DESTINATION"; color: Theme.tq; vertical-alignment: center; horizontal-stretch: 0; }
-                                        if root.arc-on: Rectangle {
-                                            horizontal-stretch: 0;
-                                            height: 20px;
-                                            border-radius: 10px;
-                                            background: Theme.acc.with-alpha(0.16);
-                                            border-width: 1px;
-                                            border-color: Theme.acc.with-alpha(0.6);
-                                            HorizontalLayout {
-                                                padding-left: 9px;
-                                                padding-right: 9px;
-                                                Text { text: "ARCHIVE " + root.arc-summary; color: Theme.acc; font-size: 11px; font-weight: 700; vertical-alignment: center; }
-                                            }
-                                            TipArea { tip: "La copie sera regroupée dans une archive. Cliquez sur « Archive ✓ » pour changer les options ou revenir à une copie normale."; }
-                                        }
-                                        if root.dest-info != "": InfoNote { height: 20px; horizontal-stretch: 0; tip: root.dest-info; text: "DES INFORMATIONS SONT PRÉSENTES"; }
-                                        if root.dest-usb != "": Rectangle {
-                                            horizontal-stretch: 0;
-                                            height: 20px;
-                                            border-radius: 10px;
-                                            background: Theme.acc.with-alpha(0.16);
-                                            border-width: 1px;
-                                            border-color: Theme.acc.with-alpha(0.55);
-                                            HorizontalLayout {
-                                                padding-left: 8px;
-                                                padding-right: 10px;
-                                                spacing: 6px;
-                                                Icon { commands: "M 9 2 L 15 2 L 15 7 L 9 7 Z M 7 7 L 17 7 L 17 20 A 2 2 0 0 1 15 22 L 9 22 A 2 2 0 0 1 7 20 Z M 10.5 4 L 10.5 5 M 13.5 4 L 13.5 5"; c: Theme.acc; width: 14px; height: 14px; stroke-width: 1.8px; y: 3px; }
-                                                Text { text: "CLÉ USB · " + root.dest-usb; color: Theme.acc; font-size: 11px; font-weight: 700; vertical-alignment: center; }
+                                            Rectangle { horizontal-stretch: 1; }
+                                            if root.dest-free-text != "": Rectangle {
+                                                horizontal-stretch: 0;
+                                                HorizontalLayout {
+                                                spacing: 8px;
+                                                Text { overflow: elide; text: root.dest-free-text; font-size: 11px; font-weight: 700; color: root.dest-free-ok ? Theme.ok : #E5484D; vertical-alignment: center; }
+                                                Rectangle {
+                                                    width: 90px;
+                                                    height: 8px;
+                                                    y: (parent.height - self.height) / 2;
+                                                    border-radius: 4px;
+                                                    background: Theme.pn2;
+                                                    // Occupé actuellement, puis besoin de la copie
+                                                    Rectangle { x: 0; width: parent.width * root.dest-used-pct; height: parent.height; border-radius: 4px; background: Theme.mu.with-alpha(0.55); }
+                                                    Rectangle { x: parent.width * root.dest-used-pct; width: parent.width * min(root.dest-need-pct, 1 - root.dest-used-pct); height: parent.height; border-radius: 4px; background: root.dest-free-ok ? Theme.ok : #E5484D; }
+                                                }
+                                                }
+                                                TipArea { tip: root.dest-free-tip; }
                                             }
                                         }
-                                        Rectangle { horizontal-stretch: 1; }
-                                        if root.dest-free-text != "": Rectangle {
-                                            horizontal-stretch: 0;
-                                            HorizontalLayout {
+                                        LineEdit { text <=> root.dest; placeholder-text: "Dossier de destination (local, réseau \\\\serveur\\partage, ou serveur distant)"; enabled: !root.running; }
+                                        HorizontalLayout {
+                                            spacing: 10px;
+                                            Btn { tip: "Choisir le dossier où les fichiers seront copiés : disque, clé USB ou partage réseau."; text: "Parcourir"; enabled: !root.running; clicked => { root.browse-dest(); } }
+                                            Btn { tip: "Envoyer la copie vers un serveur : NAS Synology, Infomaniak kDrive, serveur SFTP, WebDAV ou FTP. Les connexions se créent dans Paramètres."; text: "Serveur…"; enabled: !root.running; clicked => { root.pick-extra = false; root.browse-remote(); } }
+                                            Btn { tip: "Regrouper la copie dans une seule archive compressée (.zip, .7z, ou .rar si WinRAR est installé), avec mot de passe et découpage en option. Chaque fichier est vérifié dans l'archive après sa création."; text: root.arc-on ? "Archive ✓" : "Archive…"; enabled: !root.running; clicked => { root.arc-open = true; } }
+                                            Rectangle { horizontal-stretch: 1; }
+                                            VerticalLayout {
+                                                alignment: LayoutAlignment.center;
+                                                spacing: 2px;
+                                                Text { text: "AUTRE DESTINATION"; color: Theme.mu; font-size: 10px; font-weight: 700; horizontal-alignment: right; }
+                                                HorizontalLayout {
+                                                    spacing: 14px;
+                                                    alignment: LayoutAlignment.end;
+                                                    LinkBtn { tip: "Copier aussi vers un autre dossier, une autre clé USB ou un autre partage réseau, en même temps. Chaque destination est vérifiée et a son propre rapport."; text: "+ Dossier"; clicked => { if (!root.running && root.more-dests.length < 4) { root.add-dest-folder(); } } }
+                                                    LinkBtn { tip: "Copier aussi vers un serveur (NAS, cloud, SFTP, WebDAV, FTP), en même temps."; text: "+ Serveur"; clicked => { if (!root.running && root.more-dests.length < 4) { root.add-dest-server(); } } }
+                                                }
+                                            }
+                                        }
+                                        for d[n] in root.more-dests: HorizontalLayout {
+                                            height: 32px;
                                             spacing: 8px;
-                                            Text { overflow: elide; text: root.dest-free-text; font-size: 11px; font-weight: 700; color: root.dest-free-ok ? Theme.ok : #E5484D; vertical-alignment: center; }
                                             Rectangle {
-                                                width: 90px;
-                                                height: 8px;
-                                                y: (parent.height - self.height) / 2;
-                                                border-radius: 4px;
+                                                width: 22px;
+                                                height: 22px;
+                                                y: 5px;
+                                                border-radius: 11px;
+                                                background: Theme.tq.with-alpha(0.18);
+                                                Text { text: n + 2; color: Theme.tq; font-size: 11px; font-weight: 700; }
+                                            }
+                                            Rectangle {
+                                                horizontal-stretch: 1;
+                                                border-radius: 8px;
                                                 background: Theme.pn2;
-                                                // Occupé actuellement, puis besoin de la copie
-                                                Rectangle { x: 0; width: parent.width * root.dest-used-pct; height: parent.height; border-radius: 4px; background: Theme.mu.with-alpha(0.55); }
-                                                Rectangle { x: parent.width * root.dest-used-pct; width: parent.width * min(root.dest-need-pct, 1 - root.dest-used-pct); height: parent.height; border-radius: 4px; background: root.dest-free-ok ? Theme.ok : #E5484D; }
+                                                HorizontalLayout {
+                                                    padding-left: 10px;
+                                                    padding-right: 10px;
+                                                    spacing: 8px;
+                                                    Icon {
+                                                        width: 15px; height: 15px; y: (parent.height - self.height) / 2;
+                                                        c: Theme.tq;
+                                                        commands: d.kind == 1 ? "M 4 5 L 20 5 L 20 11 L 4 11 Z M 4 13 L 20 13 L 20 19 L 4 19 Z M 7 8 L 8 8 M 7 16 L 8 16" : d.kind == 2 ? "M 9 2 L 15 2 L 15 7 L 9 7 Z M 7 7 L 17 7 L 17 20 A 2 2 0 0 1 15 22 L 9 22 A 2 2 0 0 1 7 20 Z" : "M 3 7 L 3 19 L 21 19 L 21 9 L 11.5 9 L 9.5 6 L 3 6 Z";
+                                                    }
+                                                    Text { text: d.text; font-family: Theme.mono; font-size: 12px; color: Theme.tx; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                                                    if d.info != "": Text { text: d.info; font-size: 11px; font-weight: 700; color: d.ok ? Theme.ok : #E5484D; vertical-alignment: center; }
+                                                }
                                             }
-                                            }
-                                            TipArea { tip: root.dest-free-tip; }
+                                            LinkBtn { tip: "Enlever cette destination (rien n'est supprimé sur le disque)."; text: "Retirer"; vertical-alignment: center; clicked => { if (!root.running) { root.remove-dest(n); } } }
                                         }
                                     }
-                                    LineEdit { text <=> root.dest; placeholder-text: "Dossier de destination (local, réseau \\\\serveur\\partage, ou serveur distant)"; enabled: !root.running; }
+                                }
+                            }
+                            Card {
+                                vertical-stretch: 0;
+                                head: hd2.height + 20px;
+                                init => { root.src-bottom = self.absolute-position.y + self.height; }
+                                changed absolute-position => { root.src-bottom = self.absolute-position.y + self.height; }
+                                changed height => { root.src-bottom = self.absolute-position.y + self.height; }
+                                VerticalLayout {
+                                    padding: 16px;
+                                    padding-top: 10px;
+                                    padding-left: 18px;
+                                    padding-right: 18px;
+                                    spacing: 10px;
+                                    hd2 := CardTitle { text: "MODE"; }
+                                    Rectangle { height: 8px; }  // écart sous le bandeau de titre
+                                    HorizontalLayout { Seg { horizontal-stretch: 1; tips: ["Copie tous les fichiers, même ceux déjà présents.", "Ne copie que les fichiers nouveaux ou modifiés. Idéal pour les sauvegardes régulières.", "Rend la destination identique à la source : supprime aussi de la destination ce qui n'existe plus dans la source.", "Copie, vérifie, puis supprime les fichiers de la source. Une confirmation écrite est demandée."]; items: ["Tout copier", "Différentielle", "Synchroniser", "Déplacer"]; icons: ["M 9 8 L 20 8 L 20 21 L 9 21 Z M 6 17 L 4 17 L 4 3 L 15 3 L 15 6", "M 12 3 L 21 20 L 3 20 Z M 12 10 L 12 16 M 9 13 L 15 13", "M 4 11 A 8 8 0 0 1 18.5 6.5 M 19 2.5 L 19 7 L 14.5 7 M 20 13 A 8 8 0 0 1 5.5 17.5 M 5 21.5 L 5 17 L 9.5 17", "M 3 12 L 16 12 M 11 7 L 16 12 L 11 17 M 20 4 L 20 20"]; selected <=> root.mode; enabled: !root.running; disabled-items: [false, false, root.no-mirror, root.no-move || root.more-dests.length > 0]; } }
                                     HorizontalLayout {
-                                        spacing: 10px;
+                                        spacing: Theme.narrow ? 10px : 24px;
                                         alignment: LayoutAlignment.start;
-                                        Btn { tip: "Choisir le dossier où les fichiers seront copiés : disque, clé USB ou partage réseau."; text: "Parcourir"; enabled: !root.running; clicked => { root.browse-dest(); } }
-                                        Btn { tip: "Envoyer la copie vers un serveur : NAS Synology, Infomaniak kDrive, serveur SFTP, WebDAV ou FTP. Les connexions se créent dans Paramètres."; text: "Serveur…"; enabled: !root.running; clicked => { root.browse-remote(); } }
-                                        Btn { tip: "Regrouper la copie dans une seule archive compressée (.zip, .7z, ou .rar si WinRAR est installé), avec mot de passe et découpage en option. Chaque fichier est vérifié dans l'archive après sa création."; text: root.arc-on ? "Archive ✓" : "Archive…"; enabled: !root.running; clicked => { root.arc-open = true; } }
-
+                                        Field {
+                                            label: "VÉRIFICATION (EMPREINTE)";
+                                            Seg { tips: ["Empreinte standard, reconnue partout. Recommandée.", "Empreinte plus longue, pour les exigences de sécurité renforcées.", "Empreinte très rapide, idéale pour de gros volumes."]; items: ["SHA-256", "SHA-512", "BLAKE3"]; selected <=> root.algo; enabled: !root.running && !root.lock-algo; }
+                                        }
+                                        Field {
+                                            label: "UTILISATION DU PROCESSEUR";
+                                            Seg { tips: ["Le PC reste fluide : la copie passe après vos autres programmes.", "Bon compromis entre vitesse de copie et confort d'utilisation.", "La copie passe avant tout : la plus rapide, mais le PC peut ralentir."]; items: ["Discret", "Équilibré", "Maximal"]; sel-colors: [Theme.cpu-low, Theme.cpu-mid, Theme.cpu-high]; selected <=> root.cpu; enabled: !root.running && !root.lock-cpu; }
+                                        }
+                                    }
+                                    Text {
+                                        text: (root.cpu == 0 ? "Discret : priorité basse, le poste reste fluide"
+                                            : root.cpu == 1 ? "Équilibré : moitié des cœurs, priorité normale"
+                                            : "Maximal : priorité haute, la copie passe avant tout")
+                                            + (root.threads-text == "0" || root.threads-text == ""
+                                                ? " · ici " + root.cpu-threads[root.cpu] + " fichier(s) copié(s) en même temps."
+                                                : " · threads forcés à " + root.threads-text + ".");
+                                        color: Theme.mu;
+                                        font-size: 12px;
+                                        wrap: word-wrap;
+                                    }
+                                    GridLayout {
+                                        spacing: 6px;
+                                        Row {
+                                            CheckBox { tip: "Relit chaque fichier copié et compare son empreinte avec l'original. À laisser coché : c'est la garantie d'une copie fidèle."; text: "Relire et vérifier la destination"; checked <=> root.verify; enabled: !root.running && !root.lock-verify; }
+                                            CheckBox { tip: "Reproduit les autorisations d'accès des fichiers. Utile surtout entre serveurs."; text: "Copier les droits NTFS (ACL)"; checked <=> root.acl; enabled: !root.running; }
+                                        }
+                                        Row {
+                                            CheckBox { tip: "Oblige Windows à écrire réellement chaque fichier avant de passer au suivant. Plus sûr si une clé USB est retirée ou en cas de coupure de courant."; text: "Écriture garantie sur disque"; checked <=> root.flush; enabled: !root.running; }
+                                            CheckBox { tip: "Montre ce qui serait copié, ignoré ou supprimé, sans rien copier, et estime la durée réelle grâce à un court test de vitesse (fichier test supprimé aussitôt). Le bouton de lancement devient bleu clair."; text: "Simulation (rien n'est copié)"; checked <=> root.dry-run; enabled: !root.running; }
+                                        }
+                                        Row {
+                                            CheckBox { tip: "Range le journal et les rapports dans un fichier .zip scellé, preuve de la copie."; text: "Archiver le rapport (.zip scellé)"; checked <=> root.archive; enabled: !root.running && !root.lock-archive; }
+                                            HorizontalLayout {
+                                                alignment: LayoutAlignment.start;
+                                                Btn {
+                                                    tip: "Envoyer le rapport par email à la fin de la copie. Actuellement : " + root.mail-summary;
+                                                    text: "✉  Email : " + (root.mail-when == 0 ? "jamais" : (root.mail-when == 1 ? "toujours" : "si erreur"));
+                                                    fsize: 13px;
+                                                    enabled: !root.running;
+                                                    clicked => { root.mail-edit(); }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        spacing: 8px;
+                                        HorizontalLayout {
+                                            Lbl { text: "LISTES D'EXCLUSION"; horizontal-stretch: 1; }
+                                            LinkBtn { tip: "Créer ou modifier les listes d'exclusion, dans Paramètres."; text: "Gérer les listes…"; font-size: 12px; clicked => { root.page = 3; } }
+                                        }
+                                        // Les puces défilent latéralement si la fenêtre est étroite.
+                                        chips-fl := Flickable {
+                                            height: 28px;
+                                            content-width: max(self.width, chips.min-width);
+                                            chips := HorizontalLayout {
+                                                x: 0px;
+                                                y: 0px;
+                                                height: 28px;
+                                                spacing: 8px;
+                                                alignment: LayoutAlignment.start;
+                                                for x[n] in root.excl-lists: Chip { text: x.name; on: x.on; enabled: !root.running; tip: (x.on ? "Exclue de cette copie : " : "Cliquer pour exclure : ") + x.patterns; clicked => { root.excl-toggle(n); } }
+                                            }
+                                        }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 14px;
+                                        Field {
+                                            horizontal-stretch: 3;
+                                            label: "AUTRES MOTIFS";
+                                            LineEdit { text <=> root.excludes; placeholder-text: "Séparés par ; ex. : Brouillons; *.old"; enabled: !root.running; min-width: 60px; }
+                                        }
+                                        Field {
+                                            horizontal-stretch: 1;
+                                            label: Theme.narrow ? "THREADS" : "THREADS (0 = AUTO)";
+                                            LineEdit { text <=> root.threads-text; input-type: number; enabled: !root.running && !root.lock-cpu; min-width: 50px; }
+                                        }
+                                        Field {
+                                            horizontal-stretch: 1;
+                                            label: Theme.narrow ? "MO/S MAX" : "LIMITE MO/S (0 = AUCUNE)";
+                                            LineEdit { text <=> root.limit-text; input-type: number; enabled: !root.running; min-width: 50px; }
+                                        }
                                     }
                                 }
                             }
                         }
-                        Card {
-                            vertical-stretch: 0;
-                            head: hd2.height + 20px;
-                            init => { root.src-bottom = self.absolute-position.y + self.height; }
-                            changed absolute-position => { root.src-bottom = self.absolute-position.y + self.height; }
-                            changed height => { root.src-bottom = self.absolute-position.y + self.height; }
-                            VerticalLayout {
-                                padding: 16px;
-                                padding-top: 10px;
-                                padding-left: 18px;
-                                padding-right: 18px;
-                                spacing: 10px;
-                                hd2 := CardTitle { text: "MODE"; }
-                                Rectangle { height: 8px; }  // écart sous le bandeau de titre
-                                HorizontalLayout { Seg { horizontal-stretch: 1; tips: ["Copie tous les fichiers, même ceux déjà présents.", "Ne copie que les fichiers nouveaux ou modifiés. Idéal pour les sauvegardes régulières.", "Rend la destination identique à la source : supprime aussi de la destination ce qui n'existe plus dans la source.", "Copie, vérifie, puis supprime les fichiers de la source. Une confirmation écrite est demandée."]; items: ["Tout copier", "Différentielle", "Synchroniser", "Déplacer"]; icons: ["M 9 8 L 20 8 L 20 21 L 9 21 Z M 6 17 L 4 17 L 4 3 L 15 3 L 15 6", "M 12 3 L 21 20 L 3 20 Z M 12 10 L 12 16 M 9 13 L 15 13", "M 4 11 A 8 8 0 0 1 18.5 6.5 M 19 2.5 L 19 7 L 14.5 7 M 20 13 A 8 8 0 0 1 5.5 17.5 M 5 21.5 L 5 17 L 9.5 17", "M 3 12 L 16 12 M 11 7 L 16 12 L 11 17 M 20 4 L 20 20"]; selected <=> root.mode; enabled: !root.running; disabled-items: [false, false, root.no-mirror, root.no-move]; } }
-                                HorizontalLayout {
-                                    spacing: 24px;
-                                    alignment: LayoutAlignment.start;
-                                    Field {
-                                        label: "VÉRIFICATION (EMPREINTE)";
-                                        Seg { tips: ["Empreinte standard, reconnue partout. Recommandée.", "Empreinte plus longue, pour les exigences de sécurité renforcées.", "Empreinte très rapide, idéale pour de gros volumes."]; items: ["SHA-256", "SHA-512", "BLAKE3"]; selected <=> root.algo; enabled: !root.running && !root.lock-algo; }
-                                    }
-                                    Field {
-                                        label: "UTILISATION DU PROCESSEUR";
-                                        Seg { tips: ["Le PC reste fluide : la copie passe après vos autres programmes.", "Bon compromis entre vitesse de copie et confort d'utilisation.", "La copie passe avant tout : la plus rapide, mais le PC peut ralentir."]; items: ["Discret", "Équilibré", "Maximal"]; sel-colors: [Theme.cpu-low, Theme.cpu-mid, Theme.cpu-high]; selected <=> root.cpu; enabled: !root.running && !root.lock-cpu; }
-                                    }
-                                }
-                                Text {
-                                    text: (root.cpu == 0 ? "Discret : priorité basse, le poste reste fluide"
-                                        : root.cpu == 1 ? "Équilibré : moitié des cœurs, priorité normale"
-                                        : "Maximal : priorité haute, la copie passe avant tout")
-                                        + (root.threads-text == "0" || root.threads-text == ""
-                                            ? " · ici " + root.cpu-threads[root.cpu] + " fichier(s) copié(s) en même temps."
-                                            : " · threads forcés à " + root.threads-text + ".");
-                                    color: Theme.mu;
-                                    font-size: 12px;
-                                    wrap: word-wrap;
-                                }
-                                GridLayout {
-                                    spacing: 6px;
-                                    Row {
-                                        CheckBox { tip: "Relit chaque fichier copié et compare son empreinte avec l'original. À laisser coché : c'est la garantie d'une copie fidèle."; text: "Relire et vérifier la destination"; checked <=> root.verify; enabled: !root.running && !root.lock-verify; }
-                                        CheckBox { tip: "Reproduit les autorisations d'accès des fichiers. Utile surtout entre serveurs."; text: "Copier les droits NTFS (ACL)"; checked <=> root.acl; enabled: !root.running; }
-                                    }
-                                    Row {
-                                        CheckBox { tip: "Oblige Windows à écrire réellement chaque fichier avant de passer au suivant. Plus sûr si une clé USB est retirée ou en cas de coupure de courant."; text: "Écriture garantie sur disque"; checked <=> root.flush; enabled: !root.running; }
-                                        CheckBox { tip: "Montre ce qui serait copié, ignoré ou supprimé, sans rien copier, et estime la durée réelle grâce à un court test de vitesse (fichier test supprimé aussitôt). Le bouton de lancement devient bleu clair."; text: "Simulation (rien n'est copié)"; checked <=> root.dry-run; enabled: !root.running; }
-                                    }
-                                    Row {
-                                        CheckBox { tip: "Range le journal et les rapports dans un fichier .zip scellé, preuve de la copie."; text: "Archiver le rapport (.zip scellé)"; checked <=> root.archive; enabled: !root.running && !root.lock-archive; }
-                                        HorizontalLayout {
-                                            alignment: LayoutAlignment.start;
-                                            Btn {
-                                                tip: "Envoyer le rapport par email à la fin de la copie. Actuellement : " + root.mail-summary;
-                                                text: "✉  Email : " + (root.mail-when == 0 ? "jamais" : (root.mail-when == 1 ? "toujours" : "si erreur"));
-                                                fsize: 13px;
-                                                enabled: !root.running;
-                                                clicked => { root.mail-edit(); }
-                                            }
-                                        }
-                                    }
-                                }
-                                HorizontalLayout {
-                                    spacing: 14px;
-                                    Field {
-                                        horizontal-stretch: 3;
-                                        label: "EXCLURE (SÉPARÉS PAR ;)";
-                                        LineEdit { text <=> root.excludes; placeholder-text: "*.tmp; Thumbs.db"; enabled: !root.running; }
-                                    }
-                                    Field {
-                                        horizontal-stretch: 1;
-                                        label: "THREADS (0 = AUTO)";
-                                        LineEdit { text <=> root.threads-text; input-type: number; enabled: !root.running && !root.lock-cpu; }
-                                    }
-                                    Field {
-                                        horizontal-stretch: 1;
-                                        label: "LIMITE MO/S (0 = AUCUNE)";
-                                        LineEdit { text <=> root.limit-text; input-type: number; enabled: !root.running; }
-                                    }
-                                }
+                        // Barre de défilement discrète
+                        if cfg-fl.content-height > cfg-fl.height: Rectangle {
+                            x: cfg-fl.width - 6px;
+                            y: -cfg-fl.content-y;
+                            width: 6px;
+                            height: cfg-fl.height;
+                            Rectangle {
+                                width: 6px;
+                                border-radius: 3px;
+                                background: Theme.mu.with-alpha(0.45);
+                                height: max(30px, cfg-fl.height * cfg-fl.height / cfg-fl.content-height);
+                                y: (-cfg-fl.content-y) / (cfg-fl.content-height - cfg-fl.height) * (cfg-fl.height - self.height);
                             }
                         }
                     }
                     // Colonne progression
                     Card {
                         head: hd3.height + 28px;
-                        width: max(420px, (parent.width - 20px) * 0.42);
+                        width: Theme.narrow ? max(330px, (parent.width - 20px) * 0.40) : max(420px, (parent.width - 20px) * 0.42);
                         VerticalLayout {
-                            padding: 22px;
-                            padding-top: 14px;
-                            spacing: 14px;
+                            padding: root.compact ? 14px : 22px;
+                            padding-top: root.compact ? 12px : 14px;
+                            spacing: root.compact ? 8px : 14px;
                             hd3 := HorizontalLayout {
                                 CardTitle { text: "PROGRESSION"; vertical-alignment: center; }
                                 Rectangle { horizontal-stretch: 1; }
@@ -1130,107 +1297,137 @@ export component AppWindow inherits Window {
                                 }
                             }
                             Rectangle { height: 8px; }  // écart sous le bandeau de titre
-                            HorizontalLayout {
-                                spacing: 4px;
-                                alignment: LayoutAlignment.start;
-                                Text { text: root.pct-text; font-size: 60px; font-weight: 700; color: Theme.tx; }
-                                Text { text: "%"; font-size: 30px; color: Theme.mu; vertical-alignment: bottom; }
-                                Text { text: "  " + root.volume-text; font-size: 14px; color: Theme.mu; vertical-alignment: bottom; }
-                            }
-                            // Deux lignes parallèles : copie (verte) et vérification (orange).
-                            // À la fin d'une copie fidèle, elles sont toutes deux pleines et superposables.
-                            GridLayout {
-                                spacing-horizontal: 10px;
-                                spacing-vertical: 8px;
-                                Row {
-                                    Text { text: root.run-sim ? "Analyse" : "Copie"; font-size: 12px; color: Theme.mu; width: 76px; vertical-alignment: center; }
-                                    Rectangle {
-                                        height: 10px;
-                                        border-radius: 5px;
-                                        background: Theme.pn2;
-                                        clip: true;
-                                        Rectangle { x: 0; width: parent.width * clamp(root.pct-copied, 0, 1); background: Theme.ok; }
-                                    }
-                                    Text { text: Math.floor(clamp(root.pct-copied, 0, 1) * 100) + " %"; font-size: 12px; color: Theme.ok; font-weight: 600; width: 44px; horizontal-alignment: right; vertical-alignment: center; }
-                                }
-                                Row {
-                                    Text { text: "Vérification"; font-size: 12px; color: Theme.mu; width: 76px; vertical-alignment: center; }
-                                    Rectangle {
-                                        height: 10px;
-                                        border-radius: 5px;
-                                        background: Theme.pn2;
-                                        clip: true;
-                                        Rectangle { x: 0; width: (root.run-sim || !root.run-verify) ? 0px : parent.width * clamp(root.pct-verified, 0, 1); background: Theme.btn; }
-                                    }
-                                    Text { text: (root.run-sim || !root.run-verify) ? "—" : Math.floor(clamp(root.pct-verified, 0, 1) * 100) + " %"; font-size: 12px; color: Theme.acc; font-weight: 600; width: 44px; horizontal-alignment: right; vertical-alignment: center; }
-                                }
-                            }
-                            stats := VerticalLayout {
-                                // Quatre cartes de largeur identique, quel que soit leur contenu.
-                                property <length> cw: (self.width - 10px) / 2;
-                                spacing: 10px;
-                                HorizontalLayout {
-                                    spacing: 10px;
-                                    Stat { label: "DÉBIT"; value: root.speed-text; sub: root.running ? (root.dry-run ? "vitesse d'analyse (simulation)" : " ") : (root.has-result && root.speed-sub != "" ? root.speed-sub : " "); width: stats.cw; }
-                                    Stat { label: "DURÉE"; value: root.elapsed-text; sub: root.running ? "reste " + root.eta-text : (root.has-result ? (root.dur-sub != "" ? root.dur-sub : "temps total de la tâche") : " "); width: stats.cw; }
-                                }
-                                HorizontalLayout {
-                                    spacing: 10px;
-                                    Stat { label: "FICHIERS"; value: root.files-text; sub: root.files-sub; width: stats.cw; }
-                                    Stat { label: "ERREURS"; value: root.errors; sub: " "; vcolor: root.errors > 0 ? Theme.err : Theme.ok; width: stats.cw; }
-                                }
-                            }
-                            Path {
-                                height: 64px;
-                                commands: root.speed-path;
-                                stroke: #E0702A;
-                                stroke-width: 2.5px;
-                                fill: transparent;
-                                viewbox-width: 400;
-                                viewbox-height: 70;
-                                accessible-role: image;
-                                accessible-label: "Courbe de débit";
-                                visible: root.running || root.has-result;
-                            }
-                            if root.has-result && !root.running: Rectangle {
-                                background: Theme.pn2;
-                                border-radius: 12px;
-                                VerticalLayout {
-                                    padding: 14px;
-                                    spacing: 6px;
-                                    Text { text: root.result-title; font-size: 18px; font-weight: 700; color: root.result-ok ? Theme.ok : Theme.err; }
-                                    Text { text: root.result-text; font-size: 12px; color: Theme.tx; wrap: word-wrap; }
+                            // Le contenu défile si l'écran est peu haut ; les boutons restent toujours visibles.
+                            pg-fl := Flickable {
+                                vertical-stretch: 1;
+                                min-width: 0px;
+                                max-width: 100000px;
+                                content-width: self.width;
+                                content-height: max(self.height, pg.min-height);
+                                pg := VerticalLayout {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: pg-fl.width - 10px;
+                                    spacing: root.compact ? 8px : 14px;
+                                    alignment: LayoutAlignment.start;
                                     HorizontalLayout {
-                                        spacing: 16px;
+                                        spacing: 4px;
                                         alignment: LayoutAlignment.start;
-                                        LinkBtn { tip: "Ouvrir le journal détaillé : chaque fichier, sa destination et son empreinte."; text: "Ouvrir le journal"; clicked => { root.open-log(); } }
-                                        LinkBtn { tip: "Ouvrir le rapport de la copie dans votre navigateur."; text: "Ouvrir le rapport"; clicked => { root.open-report(); } }
-                                        LinkBtn { tip: "Ouvrir le dossier où sont rangées les archives .zip."; text: "Dossier des archives"; clicked => { root.open-archives(); } }
+                                        Text { text: root.pct-text; font-size: root.compact ? 40px : 60px; font-weight: 700; color: Theme.tx; }
+                                        Text { text: "%"; font-size: root.compact ? 20px : 30px; color: Theme.mu; vertical-alignment: bottom; }
+                                        Text { text: "  " + root.volume-text; font-size: 14px; color: Theme.mu; vertical-alignment: bottom; }
                                     }
-                                }
-                            }
-                            if root.running: VerticalLayout {
-                                spacing: 6px;
-                                Lbl { text: "THREADS ACTIFS"; }
-                                for t in root.thread-rows: HorizontalLayout {
-                                    spacing: 10px;
-                                    height: 20px;
-                                    Text { text: "#" + t.id; width: 30px; font-family: Theme.mono; font-size: 11px; color: Theme.mu; vertical-alignment: center; }
-                                    Text { text: t.file; font-family: Theme.mono; font-size: 11px; color: Theme.tx; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
-                                    Rectangle {
-                                        width: 70px;
-                                        height: 5px;
-                                        y: 8px;
-                                        border-radius: 3px;
+                                    // Deux lignes parallèles : copie (verte) et vérification (orange).
+                                    // À la fin d'une copie fidèle, elles sont toutes deux pleines et superposables.
+                                    GridLayout {
+                                        spacing-horizontal: 10px;
+                                        spacing-vertical: 8px;
+                                        Row {
+                                            Text { text: root.run-sim ? "Analyse" : "Copie"; font-size: 12px; color: Theme.mu; width: 76px; vertical-alignment: center; }
+                                            Rectangle {
+                                                height: 10px;
+                                                border-radius: 5px;
+                                                background: Theme.pn2;
+                                                clip: true;
+                                                Rectangle { x: 0; width: parent.width * clamp(root.pct-copied, 0, 1); background: Theme.ok; }
+                                            }
+                                            Text { text: Math.floor(clamp(root.pct-copied, 0, 1) * 100) + " %"; font-size: 12px; color: Theme.ok; font-weight: 600; width: 44px; horizontal-alignment: right; vertical-alignment: center; }
+                                        }
+                                        Row {
+                                            Text { text: "Vérification"; font-size: 12px; color: Theme.mu; width: 76px; vertical-alignment: center; }
+                                            Rectangle {
+                                                height: 10px;
+                                                border-radius: 5px;
+                                                background: Theme.pn2;
+                                                clip: true;
+                                                Rectangle { x: 0; width: (root.run-sim || !root.run-verify) ? 0px : parent.width * clamp(root.pct-verified, 0, 1); background: Theme.btn; }
+                                            }
+                                            Text { text: (root.run-sim || !root.run-verify) ? "—" : Math.floor(clamp(root.pct-verified, 0, 1) * 100) + " %"; font-size: 12px; color: Theme.acc; font-weight: 600; width: 44px; horizontal-alignment: right; vertical-alignment: center; }
+                                        }
+                                    }
+                                    stats := VerticalLayout {
+                                        // Quatre cartes de largeur identique, quel que soit leur contenu.
+                                        property <length> cw: (self.width - 10px) / 2;
+                                        spacing: 10px;
+                                        HorizontalLayout {
+                                            spacing: 10px;
+                                            Stat { label: "DÉBIT"; value: root.speed-text; sub: root.running ? (root.dry-run ? "vitesse d'analyse (simulation)" : " ") : (root.has-result && root.speed-sub != "" ? root.speed-sub : " "); width: stats.cw; }
+                                            Stat { label: "DURÉE"; value: root.elapsed-text; sub: root.running ? "reste " + root.eta-text : (root.has-result ? (root.dur-sub != "" ? root.dur-sub : "temps total de la tâche") : " "); width: stats.cw; }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 10px;
+                                            Stat { label: "FICHIERS"; value: root.files-text; sub: root.files-sub; width: stats.cw; }
+                                            Stat { label: "ERREURS"; value: root.errors; sub: " "; vcolor: root.errors > 0 ? Theme.err : Theme.ok; width: stats.cw; }
+                                        }
+                                    }
+                                    Path {
+                                        height: root.compact ? 34px : 64px;
+                                        commands: root.speed-path;
+                                        stroke: #E0702A;
+                                        stroke-width: 2.5px;
+                                        fill: transparent;
+                                        viewbox-width: 400;
+                                        viewbox-height: 70;
+                                        accessible-role: image;
+                                        accessible-label: "Courbe de débit";
+                                        visible: root.running || root.has-result;
+                                    }
+                                    if root.has-result && !root.running: Rectangle {
                                         background: Theme.pn2;
-                                        clip: true;
-                                        Rectangle { x: 0; width: parent.width * clamp(t.pct, 0, 1); background: t.step == "vérification" ? Theme.btn : Theme.ok; }
+                                        border-radius: 12px;
+                                        VerticalLayout {
+                                            padding: 14px;
+                                            spacing: 6px;
+                                            Text { text: root.result-title; font-size: 18px; font-weight: 700; color: root.result-ok ? Theme.ok : Theme.err; }
+                                            Text { text: root.result-text; font-size: 12px; color: Theme.tx; wrap: word-wrap; }
+                                            HorizontalLayout {
+                                                spacing: 16px;
+                                                alignment: LayoutAlignment.start;
+                                                LinkBtn { tip: "Ouvrir le journal détaillé : chaque fichier, sa destination et son empreinte."; text: "Ouvrir le journal"; clicked => { root.open-log(); } }
+                                                LinkBtn { tip: "Ouvrir le rapport de la copie dans votre navigateur."; text: "Ouvrir le rapport"; clicked => { root.open-report(); } }
+                                                LinkBtn { tip: "Ouvrir le dossier où sont rangées les archives .zip."; text: "Dossier des archives"; clicked => { root.open-archives(); } }
+                                            }
+                                        }
                                     }
-                                    Text { text: t.step; width: 80px; font-size: 11px; color: Theme.mu; horizontal-alignment: right; vertical-alignment: center; }
+                                    if root.running: VerticalLayout {
+                                        spacing: 6px;
+                                        Lbl { text: "THREADS ACTIFS"; }
+                                        for t in root.thread-rows: HorizontalLayout {
+                                            spacing: 10px;
+                                            height: 20px;
+                                            Text { text: "#" + t.id; width: 30px; font-family: Theme.mono; font-size: 11px; color: Theme.mu; vertical-alignment: center; }
+                                            Text { text: t.file; font-family: Theme.mono; font-size: 11px; color: Theme.tx; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                                            Rectangle {
+                                                width: 70px;
+                                                height: 5px;
+                                                y: 8px;
+                                                border-radius: 3px;
+                                                background: Theme.pn2;
+                                                clip: true;
+                                                Rectangle { x: 0; width: parent.width * clamp(t.pct, 0, 1); background: t.step == "vérification" ? Theme.btn : Theme.ok; }
+                                            }
+                                            Text { text: t.step; width: 80px; font-size: 11px; color: Theme.mu; horizontal-alignment: right; vertical-alignment: center; }
+                                        }
+                                    }
+                                }
+                                if pg-fl.content-height > pg-fl.height: Rectangle {
+                                    x: pg-fl.width - 5px;
+                                    y: -pg-fl.content-y;
+                                    width: 5px;
+                                    height: pg-fl.height;
+                                    Rectangle {
+                                        width: 5px;
+                                        border-radius: 3px;
+                                        background: Theme.mu.with-alpha(0.45);
+                                        height: max(24px, pg-fl.height * pg-fl.height / pg-fl.content-height);
+                                        y: (-pg-fl.content-y) / (pg-fl.content-height - pg-fl.height) * (pg-fl.height - self.height);
+                                    }
                                 }
                             }
-                            Rectangle { vertical-stretch: 1; }
-                            if !root.running: Btn {
+                            if !root.running: HorizontalLayout {
+                              spacing: 10px;
+                              Btn {
+                                horizontal-stretch: 1;
                                 text: root.dry-run ? "Lancer la simulation (rien n'est copié)" : root.mode == 3 ? "Lancer le déplacement" : "Lancer la copie";
                                 tip: root.dry-run ? "Simulation : montre ce qui serait fait, sans rien écrire. Décochez « Simulation » pour faire la vraie copie." : "Lancer la vraie copie, avec vérification de chaque fichier.";
                                 primary: !root.dry-run;
@@ -1238,6 +1435,14 @@ export component AppWindow inherits Window {
                                 fsize: 16px;
                                 min-height: 52px;
                                 clicked => { root.start(); }
+                              }
+                              Btn {
+                                tip: "Ne pas lancer tout de suite : ajouter cette copie à la file d'attente, qui enchaîne les copies sans surveillance.";
+                                text: "+ File";
+                                fsize: 14px;
+                                min-height: 52px;
+                                clicked => { root.queue-add(); }
+                              }
                             }
                             if root.running: HorizontalLayout {
                                 spacing: 10px;
@@ -1299,6 +1504,7 @@ export component AppWindow inherits Window {
                                         spacing: 12px;
                                         Btn { tip: "Lancer cette tâche tout de suite."; text: "Exécuter"; primary: true; enabled: !root.running; clicked => { root.run-task(t.name); } }
                                         Btn { tip: "Charger cette tâche dans le formulaire pour la modifier."; text: "Ouvrir"; enabled: !root.running; clicked => { root.load-task(t.name); } }
+                                        Btn { tip: "Ajouter cette tâche à la file d'attente."; text: "+ File"; clicked => { root.queue-add-task(t.name); } }
                                         Btn { tip: "Créer, modifier, activer, tester ou supprimer la planification de cette tâche."; text: t.sched-state == 0 ? "Planifier…" : t.sched-state == 2 ? "Réparer…" : "Planification…"; danger: t.sched-state == 2; clicked => { root.sched-edit(t.name); } }
                                         Btn { tip: "Supprimer cette tâche enregistrée et sa planification Windows. Les fichiers déjà copiés ne sont pas touchés."; text: "Supprimer"; clicked => { root.delete-task(t.name); } }
                                     }
@@ -1459,6 +1665,42 @@ export component AppWindow inherits Window {
                         }
                     }
                     Card {
+                        head: hdx.height + 20px;
+                        VerticalLayout {
+                            padding: 20px;
+                            padding-top: 10px;
+                            spacing: 10px;
+                            hdx := HorizontalLayout {
+                                spacing: 10px;
+                                CardTitle { text: "LISTES D'EXCLUSION"; vertical-alignment: center; horizontal-stretch: 1; }
+                                Btn { tip: "Créer une liste de fichiers et de dossiers à ne jamais copier."; text: "Nouvelle liste"; primary: true; clicked => { root.excl-new(); } }
+                            }
+                            Rectangle { height: 8px; }  // écart sous le bandeau de titre
+                            Text {
+                                text: "Une liste regroupe des noms de fichiers ou de dossiers à ne pas copier. Cochez-la sur l'écran Nouvelle copie : elle s'applique à cette tâche, et toute modification ici vaut pour toutes les tâches qui l'utilisent.";
+                                color: Theme.mu; font-size: 12px; wrap: word-wrap;
+                            }
+                            for x[n] in root.excl-lists: Rectangle {
+                                height: 52px;
+                                border-radius: 10px;
+                                background: Theme.pn2;
+                                HorizontalLayout {
+                                    padding-left: 14px;
+                                    padding-right: 8px;
+                                    spacing: 8px;
+                                    VerticalLayout {
+                                        alignment: LayoutAlignment.center;
+                                        horizontal-stretch: 1;
+                                        Text { text: x.name + (x.builtin ? "  ·  fournie avec Fidelis" : ""); font-size: 14px; font-weight: 600; color: Theme.tx; overflow: elide; }
+                                        Text { text: x.patterns; font-size: 11.5px; color: Theme.mu; overflow: elide; font-family: Theme.mono; }
+                                    }
+                                    VerticalLayout { alignment: LayoutAlignment.center; Btn { tip: "Modifier le nom ou les motifs de cette liste."; text: "Modifier"; clicked => { root.excl-edit(n); } } }
+                                    VerticalLayout { alignment: LayoutAlignment.center; Btn { tip: x.builtin ? "Les listes fournies avec Fidelis peuvent être modifiées mais pas supprimées." : "Supprimer cette liste. Les tâches qui l'utilisaient ne l'appliquent plus."; text: "Supprimer"; enabled: !x.builtin; clicked => { root.excl-delete(n); } } }
+                                }
+                            }
+                        }
+                    }
+                    Card {
                         head: hdmaj.height + 28px;
                         VerticalLayout {
                             padding: 20px;
@@ -1610,6 +1852,107 @@ export component AppWindow inherits Window {
             }
 
             // Page 4 : aide intégrée
+            // Page 6 : file d'attente
+            if root.page == 6: VerticalLayout {
+                padding: root.compact ? 16px : 28px;
+                padding-left: 32px;
+                padding-right: 32px;
+                spacing: root.compact ? 10px : 16px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text { text: "File d'attente"; font-size: root.compact ? 20px : 26px; font-weight: 600; color: Theme.tx; vertical-alignment: center; horizontal-stretch: 1; }
+                    Btn { tip: "Enlever de la liste les copies déjà terminées (leurs rapports restent dans l'Historique)."; text: "Retirer les terminées"; height: 42px; y: (parent.height - self.height) / 2; clicked => { root.queue-clear-done(); } }
+                    if !root.queue-running: Btn { tip: "Lancer les copies de la file, de haut en bas."; text: "▶  Démarrer la file"; primary: true; height: 42px; y: (parent.height - self.height) / 2; enabled: !root.running && root.queue.length > 0; clicked => { root.queue-start(); } }
+                    if root.queue-running: Btn { tip: "Laisser finir la copie en cours, puis arrêter la file. Les copies suivantes restent en attente."; text: "Arrêter après la copie en cours"; danger: true; height: 42px; y: (parent.height - self.height) / 2; clicked => { root.queue-stop(); } }
+                }
+                Text {
+                    text: "Ajoutez des copies avec le bouton « + File » de l'écran Nouvelle copie ou d'une tâche enregistrée, même pendant qu'une copie tourne. Chaque copie garde ses propres réglages, sa vérification et son rapport dans l'Historique.";
+                    color: Theme.mu; font-size: 13px; wrap: word-wrap;
+                }
+                if root.shutdown-pending: Rectangle {
+                    background: #E5484D22;
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: #E5484D;
+                    HorizontalLayout {
+                        padding: 10px;
+                        padding-left: 14px;
+                        spacing: 12px;
+                        Text { text: "La file d'attente est terminée : le PC va s'éteindre dans moins d'une minute."; color: Theme.tx; font-size: 13.5px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+                        Btn { text: "Annuler l'arrêt du PC"; danger: true; height: 34px; y: (parent.height - self.height) / 2; clicked => { root.cancel-shutdown(); } }
+                    }
+                }
+                if root.queue-status != "": Text { text: root.queue-status; color: Theme.acc; font-size: 13px; font-weight: 700; wrap: word-wrap; }
+                if root.queue.length == 0: Card {
+                    height: 110px;
+                    Text { text: "La file est vide."; color: Theme.mu; font-size: 14px; }
+                }
+                ListView {
+                    vertical-stretch: 1;
+                    for q[n] in root.queue: VerticalLayout {
+                        padding-bottom: 8px;
+                        Card {
+                            HorizontalLayout {
+                                padding: 12px;
+                                padding-left: 14px;
+                                spacing: 12px;
+                                Rectangle {
+                                    width: 28px;
+                                    height: 28px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 14px;
+                                    background: q.state == 1 ? Theme.acc.with-alpha(0.25) : Theme.chip;
+                                    Text { text: n + 1; color: q.state == 1 ? Theme.acc : Theme.mu; font-size: 13px; font-weight: 700; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: LayoutAlignment.center;
+                                    spacing: 3px;
+                                    Text { text: q.name; font-size: 15px; font-weight: 600; color: Theme.tx; overflow: elide; }
+                                    Text { text: q.detail; font-size: 11.5px; color: Theme.mu; overflow: elide; font-family: Theme.mono; }
+                                }
+                                Rectangle {
+                                    height: 24px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 12px;
+                                    background: (q.state == 2 ? Theme.ok : q.state == 3 ? #E5484D : q.state == 1 ? Theme.acc : Theme.mu).with-alpha(0.16);
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        Text { text: q.state-text; font-size: 11.5px; font-weight: 700; color: q.state == 2 ? Theme.ok : q.state == 3 ? #E5484D : q.state == 1 ? Theme.acc : Theme.mu; vertical-alignment: center; }
+                                    }
+                                }
+                                Btn { tip: "Monter dans la file."; text: "↑"; width: 38px; height: 34px; y: (parent.height - self.height) / 2; enabled: q.state == 0 && n > 0; clicked => { root.queue-move(n, -1); } }
+                                Btn { tip: "Descendre dans la file."; text: "↓"; width: 38px; height: 34px; y: (parent.height - self.height) / 2; enabled: q.state == 0 && n < root.queue.length - 1; clicked => { root.queue-move(n, 1); } }
+                                Btn { tip: "Enlever cette copie de la file."; text: "Retirer"; height: 34px; y: (parent.height - self.height) / 2; enabled: q.state != 1; clicked => { root.queue-remove(n); } }
+                            }
+                        }
+                    }
+                }
+                Card {
+                    vertical-stretch: 0;
+                    head: hdq.height + 22px;
+                    VerticalLayout {
+                        padding: 16px;
+                        padding-top: 11px;
+                        spacing: 10px;
+                        hdq := CardTitle { text: "RÉGLAGES DE LA FILE"; }
+                        Rectangle { height: 4px; }
+                        HorizontalLayout {
+                            spacing: 24px;
+                            Field {
+                                label: "EXÉCUTION";
+                                Seg { items: ["Une par une", "En parallèle"]; tips: ["Les copies s'enchaînent l'une après l'autre : le plus sûr et, sur un même disque, le plus rapide.", "Les copies dont les disques sont différents tournent en même temps. Celles qui partagent un disque attendent leur tour pour ne pas se ralentir."]; selected <=> root.queue-parallel; changed selected => { root.queue-settings-changed(); } }
+                            }
+                            Field {
+                                label: "À LA FIN DE LA FILE";
+                                Seg { items: ["Ne rien faire", "Mettre en veille", "Éteindre le PC"]; tips: ["Le PC reste allumé.", "Le PC se met en veille quand toutes les copies sont terminées.", "Le PC s'éteint quand toutes les copies sont terminées, après un compte à rebours d'une minute que vous pouvez annuler."]; selected <=> root.queue-end; changed selected => { root.queue-settings-changed(); } }
+                            }
+                        }
+                    }
+                }
+            }
+
             if root.page == 4: VerticalLayout {
                 padding: 28px;
                 padding-left: 32px;
@@ -2156,6 +2499,37 @@ export component AppWindow inherits Window {
             }
 
             // Choix d'un dossier sur un serveur
+            if root.excl-open: Rectangle {
+                background: #000000A8;
+                TouchArea { }
+                Card {
+                    CloseX { x: parent.width - 42px; y: 12px; clicked => { root.excl-open = false; } }
+                    width: 560px;
+                    height: min(520px, root.height - 40px);
+                    VerticalLayout {
+                        padding: 24px;
+                        spacing: 12px;
+                        Text { text: root.excl-index < 0 ? "Nouvelle liste d'exclusion" : "Modifier la liste"; font-size: 20px; font-weight: 700; color: Theme.tx; }
+                        Field { label: "NOM DE LA LISTE"; LineEdit { text <=> root.excl-name; placeholder-text: "Ex. : Projets vidéo"; } }
+                        Field {
+                            label: "MOTIFS EXCLUS (UN PAR LIGNE)";
+                            vertical-stretch: 1;
+                            TextEdit { text <=> root.excl-patterns; vertical-stretch: 1; font-size: 13px; }
+                        }
+                        Text {
+                            text: "Un motif vaut pour un nom de fichier ou de dossier, partout dans la copie. * remplace n'importe quels caractères et ? un seul. Exemples : *.tmp (fichiers temporaires), node_modules (dossier entier), ~$* (fichiers ouverts dans Office). Les majuscules ne comptent pas.";
+                            color: Theme.mu; font-size: 12px; wrap: word-wrap;
+                        }
+                        if root.excl-error != "": Text { text: root.excl-error; color: Theme.err; font-size: 12px; font-weight: 700; wrap: word-wrap; }
+                        HorizontalLayout {
+                            alignment: LayoutAlignment.end;
+                            spacing: 10px;
+                            Btn { text: "Annuler"; clicked => { root.excl-open = false; } }
+                            Btn { text: "Enregistrer"; primary: true; clicked => { root.excl-save(); } }
+                        }
+                    }
+                }
+            }
             if root.arc-open: Rectangle {
                 background: #000000A8;
                 TouchArea { }

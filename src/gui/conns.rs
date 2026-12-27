@@ -345,6 +345,13 @@ pub fn install(ui: &AppWindow, app: &Rc<RefCell<crate::App>>) {
             let ui = w.unwrap();
             let list = remote::load_all();
             let Some(c) = list.get(ui.get_pick_conn().max(0) as usize) else { return };
+            if ui.get_pick_extra() {
+                // Destination supplémentaire (version 1.7)
+                ui.set_pick_extra(false);
+                ui.set_pick_open(false);
+                ui.invoke_extra_dest_picked(remote::display(&c.name, &ui.get_pick_path()).into());
+                return;
+            }
             ui.set_dest(remote::display(&c.name, &ui.get_pick_path()).into());
             ui.set_dest_info(ui.get_pick_info());
             ui.set_dest_info_for(ui.get_dest());
