@@ -648,6 +648,7 @@ export component AppWindow inherits Window {
     in property <string> upd-status;
     in property <int> upd-status-kind;
     in property <bool> upd-available;
+    in property <bool> upd-found;
     in property <string> upd-version;
     in property <bool> upd-busy;
     in property <float> upd-progress;
@@ -900,7 +901,7 @@ export component AppWindow inherits Window {
                         }
                         Btn { text: "Nouveautés"; height: 34px; y: (parent.height - self.height) / 2; tip: "Ouvrir la page de la nouvelle version sur GitHub."; clicked => { root.upd-notes(); } }
                         Btn { text: "Plus tard"; height: 34px; y: (parent.height - self.height) / 2; enabled: !root.upd-busy; tip: "Masquer ce bandeau jusqu'au prochain démarrage."; clicked => { root.upd-later(); } }
-                        Btn { text: root.upd-busy ? "Téléchargement…" : "Télécharger et installer"; primary: true; height: 34px; y: (parent.height - self.height) / 2; enabled: !root.upd-busy && !root.running; tip: "Télécharger l'installeur depuis GitHub, contrôler son empreinte SHA-256, puis le lancer. Fidelis Copy se ferme pendant l'installation."; clicked => { root.upd-install(); } }
+                        Btn { text: root.upd-busy ? "Téléchargement…" : "Oui, installer la mise à jour"; primary: true; height: 34px; y: (parent.height - self.height) / 2; enabled: !root.upd-busy && !root.running; tip: "Télécharger l'installeur depuis GitHub, contrôler son empreinte SHA-256, puis le lancer. Fidelis Copy se ferme pendant l'installation."; clicked => { root.upd-install(); } }
                     }
                 }
                 if root.shutdown-pending: Rectangle {
@@ -1752,6 +1753,14 @@ export component AppWindow inherits Window {
                                 spacing: 12px;
                                 alignment: LayoutAlignment.start;
                                 Btn { text: "Vérifier maintenant"; enabled: !root.upd-lock && !root.upd-busy; tip: "Interroger GitHub tout de suite."; clicked => { root.upd-check-now(); } }
+                                if root.upd-found: Btn {
+                                    text: root.upd-busy ? "Téléchargement " + Math.round(root.upd-progress * 100) + " %" : "Oui, installer la version " + root.upd-version;
+                                    primary: true;
+                                    enabled: !root.upd-busy && !root.running;
+                                    tip: "Télécharger l'installeur depuis GitHub, contrôler son empreinte SHA-256, puis le lancer. Fidelis Copy se ferme pendant l'installation ; vos tâches, paramètres et journaux sont conservés.";
+                                    clicked => { root.upd-install(); }
+                                }
+                                if root.upd-found: Btn { text: "Nouveautés"; tip: "Ouvrir la page de la nouvelle version sur GitHub."; clicked => { root.upd-notes(); } }
                                 Text { text: root.upd-status; vertical-alignment: center; font-size: 12.5px; wrap: word-wrap; color: root.upd-status-kind == 1 ? Theme.ok : (root.upd-status-kind == 2 ? Theme.err : (root.upd-status-kind == 3 ? Theme.tq : Theme.mu)); }
                             }
                         }

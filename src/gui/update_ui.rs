@@ -6,7 +6,10 @@ use fidelis_copy::update::{self, Release};
 use slint::ComponentHandle;
 use std::sync::{Arc, Mutex};
 
-const CURRENT: &str = env!("CARGO_PKG_VERSION");
+/// Version installée (FIDELIS_DEMO_CURRENT sert seulement aux captures du manuel).
+fn current() -> String {
+    std::env::var("FIDELIS_DEMO_CURRENT").unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_string())
+}
 
 fn status(ui: &AppWindow, kind: i32, text: impl Into<slint::SharedString>) {
     ui.set_upd_status_kind(kind);
@@ -20,7 +23,8 @@ fn check(ui: &AppWindow, found: &Arc<Mutex<Option<Release>>>, manual: bool) {
     }
     let (w, found) = (ui.as_weak(), found.clone());
     std::thread::spawn(move || {
-        let res = update::check(CURRENT);
+        let cur = current();
+        let res = update::check(&cur);
         if res.is_ok() {
             let mut s = settings::load_user_settings();
             s.last_update_check = update::now();
@@ -28,12 +32,13 @@ fn check(ui: &AppWindow, found: &Arc<Mutex<Option<Release>>>, manual: bool) {
         }
         let _ = w.upgrade_in_event_loop(move |ui| match res {
             Ok(Some(r)) => {
-                status(&ui, 3, format!("Version {} disponible (vous avez la {CURRENT}).", r.version));
+                status(&ui, 3, format!("Version {} disponible (vous avez la {cur}).", r.version));
                 ui.set_upd_version(r.version.clone().into());
+                ui.set_upd_found(true);
                 ui.set_upd_available(true);
                 *found.lock().unwrap() = Some(r);
             }
-            Ok(None) => status(&ui, 1, format!("✓ Vous avez la dernière version ({CURRENT}).")),
+            Ok(None) => status(&ui, 1, format!("✓ Vous avez la dernière version ({cur}).")),
             Err(e) => {
                 if manual {
                     status(&ui, 2, e);
