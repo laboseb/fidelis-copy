@@ -429,6 +429,7 @@ export component AppWindow inherits Window {
     in-out property <bool> flush: true;
     in-out property <bool> dry-run: false;
     in-out property <bool> archive: true;
+    in-out property <bool> locked-copy: true;
     in-out property <string> excludes;
     // Mise en page compacte sur les écrans peu hauts (1366 × 768, 1280 × 720, 1024 × 600…).
     out property <bool> compact: root.height < 820px;
@@ -1223,6 +1224,9 @@ export component AppWindow inherits Window {
                                                     clicked => { root.mail-edit(); }
                                                 }
                                             }
+                                        }
+                                        Row {
+                                            CheckBox { colspan: 2; tip: "Copie aussi les fichiers ouverts ou verrouillés par un autre programme (Outlook .pst, base de données, Excel ouvert…). Fidelis Copy prend un cliché instantané Windows (VSS) du disque source et copie le fichier tel qu'il était à cet instant. Demande les droits administrateur (une fenêtre Windows le confirme) ; disques locaux NTFS uniquement."; text: "Copier les fichiers ouverts (cliché instantané Windows, administrateur)"; checked <=> root.locked-copy; enabled: !root.running; }
                                         }
                                     }
                                     VerticalLayout {
