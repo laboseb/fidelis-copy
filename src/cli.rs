@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-pub const USAGE: &str = "Fidelis Copy 1.7.1 - copie de fichiers rapide et vérifiée
+pub const USAGE: &str = "Fidelis Copy 1.7.2 - copie de fichiers rapide et vérifiée
 
 UTILISATION
   fidelisc copy <source>... --to <destination> [options]

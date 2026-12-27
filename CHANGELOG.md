@@ -1,5 +1,10 @@
 # Historique des versions
 
+## 1.7.2 (27/12/2026), installer la mise à jour depuis les Paramètres
+
+- Paramètres, carte MISES À JOUR : quand « Vérifier maintenant » trouve une version plus récente, les boutons « Oui, installer la version X » (téléchargement avec progression, empreinte SHA-256 contrôlée, puis installation) et « Nouveautés » apparaissent à côté. Jusqu'ici, la carte annonçait seulement la version ; l'installation n'était possible que depuis le bandeau de l'écran principal.
+- Le bouton du bandeau s'appelle désormais « Oui, installer la mise à jour ».
+
 ## 1.7.1 (27/12/2026), retrouver les copies dans l'Historique
 
 - Historique : destination affichée sous le nom de chaque copie, étiquette d'origine (FILE D'ATTENTE, PLANIFIÉE, COMMANDE ; rien pour une copie lancée à la main) et filtre Toutes / Manuelles / File d'attente / Planifiées.

@@ -12,7 +12,7 @@
 @page {
   size: A4;
   margin: 20mm 18mm 20mm 18mm;
-  @bottom-left { content: "© S.BAILLEUL - ver 1.7.1 - Dec. 2026"; font-family: Inter; font-size: 8pt; color: #4C5875; }
+  @bottom-left { content: "© S.BAILLEUL - ver 1.7.2 - Dec. 2026"; font-family: Inter; font-size: 8pt; color: #4C5875; }
   @bottom-right { content: "Fidelis Copy · page " counter(page); font-family: Inter; font-size: 8pt; color: #4C5875; }
 }
 @page cover { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
@@ -92,7 +92,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <div class="desc">La copie de fichiers rapide, multi-thread et vérifiée octet par octet. Chaque fichier est relu sur la destination et son empreinte SHA est comparée à l'original, avec un journal complet et une archive scellée comme preuve.</div>
   </div>
   <div class="shot"><img src="img/m_done.png" alt="Fenêtre principale de Fidelis Copy après une copie fidèle"></div>
-  <div class="foot"><span>© S.BAILLEUL - ver 1.7.1 - Dec. 2026</span><span>Windows 10 · Windows 11 · Windows Server</span></div>
+  <div class="foot"><span>© S.BAILLEUL - ver 1.7.2 - Dec. 2026</span><span>Windows 10 · Windows 11 · Windows Server</span></div>
 </section>
 
 <!-- ───────── Sommaire ───────── -->
@@ -175,7 +175,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   <div class="kicker">Chapitre 2</div>
   <h1><span class="num">2</span>Installer Fidelis Copy</h1>
   <ol class="steps">
-    <li>Double-cliquez sur <b>FidelisCopy-1.7.1-setup.exe</b>.</li>
+    <li>Double-cliquez sur <b>FidelisCopy-1.7.2-setup.exe</b>.</li>
     <li>Choisissez <span class="ui">Installer pour tous les utilisateurs</span> (droits administrateur) ou <span class="ui">pour moi uniquement</span> (aucun droit particulier).</li>
     <li>Acceptez la licence (GNU GPL v3), puis gardez les options proposées :
       <br>• <b>Intégrer à l'Explorateur Windows</b> : ajoute « Coller avec Fidelis Copy » au clic droit et Fidelis Copy au menu <i>Envoyer vers</i>.
@@ -205,11 +205,11 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   <figure class="f78" style="width:62%"><img src="img/m_appusb.png" alt="Copier Fidelis sur la clé USB"><figcaption>Les fichiers sont copiés puis vérifiés un par un ; leurs empreintes sont aussi notées dans <code>FidelisCopy-portable.txt</code> sur la clé.</figcaption></figure>
   <div class="tip"><b>Mode portable :</b> lancé depuis la clé, Fidelis Copy range ses paramètres, tâches, journaux et rapports dans <code>FidelisCopy\Donnees</code>, sur la clé, et n'écrit rien dans le PC. Le cadre en bas à gauche affiche « Mode portable ». Les mots de passe des connexions restent dans le Gestionnaire d'identification de chaque PC : ressaisissez-les sur un nouveau poste. Supprimez <code>FidelisCopy-portable.txt</code> pour revenir aux paramètres du poste.</div>
   <h2>Mises à jour</h2>
-  <p>Dans <span class="ui">Paramètres</span>, carte <span class="ui">MISES À JOUR</span>, l'option <span class="ui">Rechercher les mises à jour sur GitHub</span> (cochée par défaut) fait vérifier par Fidelis Copy, au démarrage et une fois par jour au plus, si une version plus récente est publiée sur <code>github.com/laboseb/fidelis-copy</code>. <span class="ui">Vérifier maintenant</span> interroge GitHub tout de suite.</p>
+  <p>Dans <span class="ui">Paramètres</span>, carte <span class="ui">MISES À JOUR</span>, l'option <span class="ui">Rechercher les mises à jour sur GitHub</span> (cochée par défaut) fait vérifier par Fidelis Copy, au démarrage et une fois par jour au plus, si une version plus récente est publiée sur <code>github.com/laboseb/fidelis-copy</code>. <span class="ui">Vérifier maintenant</span> interroge GitHub tout de suite. Si une version plus récente existe, le bouton <span class="ui">Oui, installer la version X</span> apparaît à côté, avec <span class="ui">Nouveautés</span> ; pendant le téléchargement, il affiche la progression en %.</p>
   <figure class="f78"><img src="img/m_update_settings.png" alt="Carte Mises à jour"><figcaption>La carte « Mises à jour » des Paramètres après « Vérifier maintenant ».</figcaption></figure>
-  <p>Si une nouvelle version existe, un bandeau turquoise apparaît en haut de l'écran principal :</p>
+  <p>Au démarrage, une nouvelle version est aussi signalée par un bandeau turquoise en haut de l'écran principal :</p>
   <figure class="f78"><img src="img/m_update_banner.png" alt="Bandeau de mise à jour"><figcaption><span class="ui">Nouveautés</span> ouvre la page de la version, <span class="ui">Plus tard</span> masque le bandeau jusqu'au prochain démarrage.</figcaption></figure>
-  <p><span class="ui">Télécharger et installer</span> télécharge l'installeur depuis la page officielle des versions, compare son empreinte SHA-256 à celle publiée avec la version (fichier <code>SHA256SUMS.txt</code>), puis le lance ; Fidelis Copy se ferme pendant l'installation et vos tâches, paramètres et journaux sont conservés. <b>Si l'empreinte est différente</b> (fichier abîmé ou modifié en route), le fichier est supprimé et rien n'est installé. Rien n'est jamais installé sans votre clic. En entreprise, l'administrateur peut désactiver cette recherche par stratégie de groupe (chapitre 12).</p>
+  <p><span class="ui">Oui, installer la mise à jour</span> (bandeau) ou <span class="ui">Oui, installer la version X</span> (Paramètres) télécharge l'installeur depuis la page officielle des versions, compare son empreinte SHA-256 à celle publiée avec la version (fichier <code>SHA256SUMS.txt</code>), puis le lance ; Fidelis Copy se ferme pendant l'installation et vos tâches, paramètres et journaux sont conservés. <b>Si l'empreinte est différente</b> (fichier abîmé ou modifié en route), le fichier est supprimé et rien n'est installé. Rien n'est jamais installé sans votre clic. En entreprise, l'administrateur peut désactiver cette recherche par stratégie de groupe (chapitre 12).</p>
 </section>
 
 <!-- ───────── 3. Écran principal ───────── -->
@@ -689,12 +689,12 @@ fidelisc run "Sauvegarde Projets"</pre>
   <h1><span class="num">12</span>Déploiement en entreprise par stratégie de groupe</h1>
   <p class="lead">Cette partie s'adresse à l'administrateur du domaine Active Directory.</p>
   <h2>Installation silencieuse</h2>
-<pre>FidelisCopy-1.7.1-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS /TASKS="explorer,addpath" /LOG="C:\Windows\Temp\FidelisCopy-install.log"</pre>
+<pre>FidelisCopy-1.7.2-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS /TASKS="explorer,addpath" /LOG="C:\Windows\Temp\FidelisCopy-install.log"</pre>
   <p><code>/TASKS</code> choisit les options : <code>explorer</code> (intégration à l'Explorateur), <code>addpath</code> (fidelisc dans le PATH), <code>desktopicon</code> (icône sur le Bureau). Désinstallation silencieuse : <code>"C:\Program Files\Fidelis Copy\unins000.exe" /VERYSILENT</code>.</p>
   <h2>Déployer sur les postes</h2>
   <p>L'installeur produit par Inno Setup est un .exe et non un .msi : on le déploie par <b>script de démarrage ordinateur</b>, ce qui fonctionne avec toutes les versions de Windows Server.</p>
   <ol class="steps">
-    <li>Copiez <code>FidelisCopy-1.7.1-setup.exe</code> et <code>Installer-FidelisCopy.cmd</code> (dossier <i>Deploiement</i> de l'installation) dans un partage accessible en lecture aux <i>Ordinateurs du domaine</i>, par exemple <code>\\domaine\NETLOGON\FidelisCopy\</code>.</li>
+    <li>Copiez <code>FidelisCopy-1.7.2-setup.exe</code> et <code>Installer-FidelisCopy.cmd</code> (dossier <i>Deploiement</i> de l'installation) dans un partage accessible en lecture aux <i>Ordinateurs du domaine</i>, par exemple <code>\\domaine\NETLOGON\FidelisCopy\</code>.</li>
     <li>Dans la console Gestion des stratégies de groupe, créez une GPO liée à l'unité d'organisation des postes.</li>
     <li>Configuration ordinateur › Stratégies › Paramètres Windows › Scripts › <span class="ui">Démarrage</span> › Ajouter › <code>\\domaine\NETLOGON\FidelisCopy\Installer-FidelisCopy.cmd</code>.</li>
     <li>Au démarrage suivant, le script installe Fidelis Copy s'il est absent ou dans une autre version, puis ne fait plus rien. Journal : <code>C:\Windows\Temp\FidelisCopy-install.log</code>.</li>
