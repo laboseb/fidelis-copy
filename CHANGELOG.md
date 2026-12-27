@@ -1,5 +1,11 @@
 # Historique des versions
 
+## 1.7.1 (27/12/2026), retrouver les copies dans l'Historique
+
+- Historique : destination affichée sous le nom de chaque copie, étiquette d'origine (FILE D'ATTENTE, PLANIFIÉE, COMMANDE ; rien pour une copie lancée à la main) et filtre Toutes / Manuelles / File d'attente / Planifiées.
+- File d'attente : résultat explicite pour chaque copie (« 67 fichier(s) copié(s) », « 12 copié(s) · 40 déjà à jour », « déjà à jour », « simulation : rien n'est copié ») et bouton « Rapport » qui ouvre directement son journal dans l'Historique.
+- Les nouvelles planifications sont marquées comme telles (option --planifiee de fidelisc run) ; une planification existante est marquée dès qu'elle est réenregistrée.
+
 ## 1.7.0 (27/12/2026), plusieurs destinations, file d'attente et listes d'exclusion
 
 - Plusieurs destinations à la fois : « AUTRE DESTINATION + Dossier / + Serveur » ajoute jusqu'à 4 destinations (dossiers, clés USB, partages réseau, NAS ou cloud). Les copies tournent en parallèle quand les destinations sont sur des supports différents ; chacune est vérifiée et a son propre journal, rapport et email. Le mode Déplacer reste limité à une destination.
