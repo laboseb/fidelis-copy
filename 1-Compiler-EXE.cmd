@@ -17,6 +17,8 @@ if errorlevel 1 (
 
 echo.
 echo [1/3] Tests du moteur...
+echo Les lignes "warning" sont de simples avertissements : seul le mot "error" ou
+echo le message ECHEC signale un vrai problème.
 cargo test --release --lib
 if errorlevel 1 goto :erreur
 

@@ -128,6 +128,36 @@ jobs:
           netsh advfirewall firewall delete rule name=Fidelis-bascule
           exit $LASTEXITCODE
 
+  ordinaire:
+    # La compilation doit réussir dans une fenêtre ordinaire : mêmes tests que 1-Compiler-EXE.cmd,
+    # lancés en parallèle par un utilisateur sans droits administrateur. Aucune demande de Windows ne doit bloquer.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust stable
+        uses: dtolnay/rust-toolchain@stable
+      - name: Tests lancés par un utilisateur ordinaire
+        shell: pwsh
+        run: |
+          $msg = cargo test --lib --no-run --message-format=json | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.executable -and $_.profile.test }
+          if ($LASTEXITCODE) { throw 'compilation' }
+          $d = 'C:\Users\Public\essai'
+          New-Item -ItemType Directory "$d\tmp" | Out-Null
+          Copy-Item @($msg)[-1].executable "$d\essai.exe"
+          $mdp = 'Aa1!' + [guid]::NewGuid().ToString('N')
+          net user ordinaire $mdp /add | Out-Null
+          icacls $d /grant 'ordinaire:(OI)(CI)F' | Out-Null
+          @('@echo off', "set TEMP=$d\tmp", "set TMP=$d\tmp", "cd /d $d", 'whoami /groups > groupes.txt', 'essai.exe > sortie.txt 2>&1', 'echo %errorlevel%> code.txt') | Set-Content "$d\essai.cmd"
+          $cred = [pscredential]::new('ordinaire', (ConvertTo-SecureString $mdp -AsPlainText -Force))
+          $p = Start-Process cmd.exe -ArgumentList '/c', "$d\essai.cmd" -Credential $cred -LoadUserProfile -WorkingDirectory $d -PassThru
+          $fini = $p.WaitForExit(300000)
+          Get-Content "$d\sortie.txt"
+          if (-not $fini) { throw 'les tests restent bloqués' }
+          if (Select-String -Quiet 'S-1-5-32-544' "$d\groupes.txt") { throw "l'essai devait se faire sans droits administrateur" }
+          if ((Get-Content "$d\code.txt").Trim() -ne '0') { throw 'des tests échouent sans droits administrateur' }
+          exit 0
+
   windows:
     runs-on: windows-latest
     steps:

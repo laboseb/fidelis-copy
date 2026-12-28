@@ -25,6 +25,16 @@ fn lock(p: &Path) -> Lock {
     }
 }
 
+/// Sous Windows, créer un cliché exige un administrateur. Sans ce droit, le test est passé : sinon Windows
+/// afficherait une demande d'autorisation et la compilation resterait en attente de la réponse.
+fn no_snapshot() -> bool {
+    let skip = cfg!(windows) && !crate::elevate::is_elevated();
+    if skip {
+        println!("essai du cliché passé : terminal sans droits administrateur");
+    }
+    skip
+}
+
 struct Case {
     root: PathBuf,
     src: PathBuf,
@@ -69,6 +79,9 @@ impl Drop for Case {
 
 #[test]
 fn open_file_is_copied_from_snapshot_to_all_destinations() {
+    if no_snapshot() {
+        return;
+    }
     let c = case("multi");
     let _l = lock(&c.locked);
     let mut t = c.spec();
@@ -105,6 +118,9 @@ fn option_off_reports_a_clear_error() {
 
 #[test]
 fn move_keeps_an_open_source() {
+    if no_snapshot() {
+        return;
+    }
     let c = case("deplacer");
     let l = lock(&c.locked);
     let t = TaskSpec { mode: Mode::Move, ..c.spec() };
@@ -131,6 +147,9 @@ fn simulation_announces_open_files() {
 
 #[test]
 fn archive_contains_open_files() {
+    if no_snapshot() {
+        return;
+    }
     let c = case("archive");
     let _l = lock(&c.locked);
     for format in [pack::PackFormat::Zip, pack::PackFormat::SevenZ] {
@@ -150,6 +169,9 @@ fn archive_contains_open_files() {
 #[cfg(windows)]
 #[test]
 fn snapshot_is_readable_without_admin_rights() {
+    if no_snapshot() {
+        return;
+    }
     let c = case("droits");
     let _l = lock(&c.locked);
     let session = vss::Session::new(true, true);

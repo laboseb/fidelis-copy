@@ -658,7 +658,7 @@ component MigPage inherits VerticalLayout {
     }
     if !(Mig.need-admin || Mig.on-c || Mig.fatal != ""): sv := ScrollView {
         vertical-stretch: 1;
-        viewport-width: self.visible-width;
+        content-width: self.visible-width;
         VerticalLayout {
             width: sv.visible-width;
             padding-right: 12px;
@@ -949,7 +949,7 @@ component MigOverlay inherits Rectangle {
             HorizontalLayout { spacing: 12px; Text { text: Mig.list-title; font-size: 17px; font-weight: 700; color: Theme.tx; wrap: word-wrap; horizontal-stretch: 1; } VerticalLayout { alignment: start; CloseX { clicked => { Mig.list-open = false; } } } }
             ls := ScrollView {
                 vertical-stretch: 1;
-                viewport-width: self.visible-width;
+                content-width: self.visible-width;
                 VerticalLayout {
                     width: ls.visible-width;
                     padding-right: 12px;
