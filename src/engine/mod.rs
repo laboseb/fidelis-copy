@@ -1,4 +1,5 @@
 //! Moteur de copie Fidelis : analyse, copie multi-thread, vérification, journal.
+pub mod acl;
 pub mod copy;
 pub mod fsutil;
 pub mod hash;

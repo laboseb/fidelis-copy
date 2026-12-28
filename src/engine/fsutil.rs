@@ -58,40 +58,6 @@ pub fn copy_attributes(_src_attrs: u32, _dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Copie les droits NTFS (propriétaire, groupe, ACL) de src vers dst.
-#[cfg(windows)]
-pub fn copy_acl(src: &Path, dst: &Path) -> std::io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Foundation::LocalFree;
-    use windows_sys::Win32::Security::Authorization::*;
-    use windows_sys::Win32::Security::*;
-    let ws: Vec<u16> = src.as_os_str().encode_wide().chain(Some(0)).collect();
-    let wd: Vec<u16> = dst.as_os_str().encode_wide().chain(Some(0)).collect();
-    // Le DACL suffit pour un utilisateur standard ; propriétaire et groupe exigent des privilèges.
-    let info = DACL_SECURITY_INFORMATION;
-    let mut dacl: *mut ACL = std::ptr::null_mut();
-    let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
-    let r = unsafe {
-        GetNamedSecurityInfoW(ws.as_ptr(), SE_FILE_OBJECT, info, std::ptr::null_mut(), std::ptr::null_mut(), &mut dacl, std::ptr::null_mut(), &mut sd)
-    };
-    if r != 0 {
-        return Err(std::io::Error::from_raw_os_error(r as i32));
-    }
-    let r2 = unsafe {
-        SetNamedSecurityInfoW(wd.as_ptr() as *mut u16, SE_FILE_OBJECT, info | UNPROTECTED_DACL_SECURITY_INFORMATION, std::ptr::null_mut(), std::ptr::null_mut(), dacl, std::ptr::null_mut())
-    };
-    unsafe { LocalFree(sd as _) };
-    if r2 != 0 {
-        return Err(std::io::Error::from_raw_os_error(r2 as i32));
-    }
-    Ok(())
-}
-
-#[cfg(not(windows))]
-pub fn copy_acl(_src: &Path, _dst: &Path) -> std::io::Result<()> {
-    Ok(())
-}
-
 #[cfg(windows)]
 pub fn file_attributes(md: &std::fs::Metadata) -> u32 {
     use std::os::windows::fs::MetadataExt;

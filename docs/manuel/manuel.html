@@ -429,7 +429,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <tr><th style="width:34%">Option</th><th>Rôle</th></tr>
     <tr><td>Relire et vérifier la destination</td><td>Le cœur de la fidélité. À laisser coché.</td></tr>
     <tr><td>Écriture garantie sur disque</td><td>Oblige Windows à écrire physiquement chaque fichier avant de continuer. Protège d'une coupure de courant ou d'un retrait de clé USB.</td></tr>
-    <tr><td>Copier les droits NTFS (ACL)</td><td>Reproduit les autorisations d'accès des fichiers. Utile entre serveurs d'un même domaine.</td></tr>
+    <tr><td>Copier les droits NTFS (ACL)</td><td>Reproduit les autorisations d'accès des fichiers et des dossiers, y compris l'héritage bloqué. Utile entre serveurs d'un même domaine. Voir ci-dessous.</td></tr>
     <tr><td>Copier les fichiers ouverts</td><td>Copie aussi les fichiers verrouillés par un autre programme, grâce à un cliché instantané de Windows (voir ci-dessous).</td></tr>
     <tr><td>Simulation</td><td>Ne copie rien : le journal indique ce qui serait copié, ignoré ou supprimé, et la durée réelle est estimée par un test de vitesse.</td></tr>
     <tr><td>Archiver le rapport</td><td>Crée l'archive .zip scellée en fin de copie.</td></tr>
@@ -438,6 +438,13 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <tr><td>Limite Mo/s</td><td>Plafonne le débit pour ne pas saturer le réseau pendant les heures de bureau. 0 = sans limite.</td></tr>
   </table>
   <p>La page <span class="ui">Paramètres</span> permet de choisir le dossier des archives et d'enregistrer les options actuelles comme valeurs par défaut.</p>
+  <h2>Copier les droits NTFS</h2>
+  <ul>
+    <li>Un fichier ou un dossier restreint le reste, même si le dossier de destination est ouvert à tous. Le dossier de destination que vous choisissez garde ses propres droits.</li>
+    <li>Si des droits ne peuvent pas être reproduits, c'est une <b>erreur</b> dans le journal et le rapport, et un fichier restreint reste réservé à votre compte.</li>
+    <li>Une copie faite avant la version 1.8.1 a pu perdre des restrictions : relancez la tâche avec l'option cochée, les droits sont corrigés même pour les fichiers identiques.</li>
+    <li>Le propriétaire et l'audit ne sont pas copiés. Une destination en FAT32 ou exFAT ne gère pas les droits : le journal l'indique.</li>
+  </ul>
   <h2>Copier les fichiers ouverts</h2>
   <p>Outlook (.pst, .ost), une base de données ou certains classeurs <b>verrouillent</b> leur fichier : l'Explorateur refuse alors de le copier. Fidelis Copy demande à Windows un <b>cliché instantané</b>, une photo du disque à cet instant, et copie le fichier depuis cette photo. La copie est vérifiée par empreinte, comme les autres.</p>
   <figure class="f78"><img src="img/m_open_files.png" alt="Carte MODE, option Copier les fichiers ouverts"><figcaption>L'option <span class="ui">Copier les fichiers ouverts</span> dans la carte MODE. Elle est cochée par défaut.</figcaption></figure>
@@ -792,7 +799,7 @@ fidelisc run "Sauvegarde Projets"</pre>
     <tr><td><b>Entrées-sorties</b></td><td>Tampons alignés de 4 Mo ; lecture et écriture simultanées au-delà de 8 Mo ; pré-allocation de la destination ; relecture de vérification sans cache (FILE_FLAG_NO_BUFFERING) ; FlushFileBuffers optionnel.</td></tr>
     <tr><td><b>Empreintes</b></td><td>SHA-256, SHA-512 (RustCrypto), BLAKE3. Empreinte de la source calculée pendant la lecture (lecture unique).</td></tr>
     <tr><td><b>Chemins</b></td><td>Chemins étendus <code>\\?\</code> et <code>\\?\UNC\</code>, manifeste longPathAware : longueur jusqu'à 32 767 caractères.</td></tr>
-    <tr><td><b>Métadonnées</b></td><td>Dates de création, de modification et d'accès, attributs (lecture seule, caché, système, archive), dates des dossiers, droits NTFS (DACL) en option.</td></tr>
+    <tr><td><b>Métadonnées</b></td><td>Dates de création, de modification et d'accès, attributs (lecture seule, caché, système, archive), dates des dossiers, droits NTFS des fichiers et des dossiers (DACL, héritage bloqué compris) en option.</td></tr>
     <tr><td><b>Atomicité</b></td><td>Écriture sous nom temporaire puis renommage ; aucune suppression de source avant vérification (mode Déplacer) ; synchronisation annulée si la source n'a pas pu être lue entièrement.</td></tr>
     <tr><td><b>Priorité</b></td><td>Discret : PROCESS_MODE_BACKGROUND (processeur et disque) ; Équilibré : normale ; Maximal : HIGH_PRIORITY_CLASS.</td></tr>
     <tr><td><b>Données</b></td><td>Paramètres et tâches : <code>%APPDATA%\FidelisCopy</code> ; exécutions : <code>%LOCALAPPDATA%\FidelisCopy\runs</code>.</td></tr>

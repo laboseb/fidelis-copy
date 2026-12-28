@@ -27,7 +27,7 @@ OPTIONS DE COPIE
   --exclude-list <nom>  Applique une liste d'exclusion enregistrée (répétable)
   --limit <Mo/s>        Limite de débit
   --no-verify           Ne relit pas la destination
-  --acl                 Copie les droits NTFS
+  --acl                 Copie les droits NTFS des fichiers et des dossiers
   --open-files          Copie aussi les fichiers ouverts dans un autre programme, depuis un
                         cliché instantané du disque (droits administrateur)
   --no-open-files       Ne copie pas les fichiers verrouillés : ils sont notés en erreur

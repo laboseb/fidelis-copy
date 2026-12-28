@@ -136,6 +136,9 @@ jobs:
       - name: Rust stable
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Droits NTFS réels (restrictions, héritage, dossiers)
+        run: cargo test --release --lib engine::acl -- --test-threads=1 --nocapture
+
       - name: Tests du moteur sous Windows (dont planification réelle)
         run: cargo test --release --lib -- --test-threads=1
 

@@ -1,4 +1,5 @@
 //! Copie multi-thread avec empreinte à la volée et vérification sans cache.
+use super::acl;
 use super::fsutil::{self, display, AlignedBuf};
 use super::hash::Hasher;
 use super::report::{self, RunLog};
@@ -188,6 +189,7 @@ struct Ctx<'a> {
     progress: &'a Progress,
     limiter: Option<&'a Limiter>,
     vss: &'a vss::Session,
+    acls: &'a acl::Acls,
 }
 
 /// Copie src → tmp en calculant l'empreinte de ce qui est lu. Renvoie (empreinte, octets).
@@ -376,6 +378,7 @@ fn copy_one(ctx: &Ctx, item: &Item, slot: usize, buf: &mut AlignedBuf) -> Result
     let tmp = tmp_path(&item.dst);
     let mut copied = 0u64;
     let res = (|| {
+        ctx.acls.before_file(&item.src, &tmp).map_err(|e| CopyErr::Io(io::Error::new(e.kind(), format!("droits NTFS : {e}"))))?;
         let (hash, written) = copy_data(ctx, item, &tmp, slot, buf)?;
         copied = written;
         // Vérification sur le fichier temporaire : la destination finale ne reçoit
@@ -392,11 +395,6 @@ fn copy_one(ctx: &Ctx, item: &Item, slot: usize, buf: &mut AlignedBuf) -> Result
         std::fs::rename(&tmp, &item.dst)?;
         if ctx.spec.preserve_attrs {
             let _ = fsutil::copy_attributes(fsutil::file_attributes(&item.md), &item.dst);
-        }
-        if ctx.spec.copy_acl {
-            if let Err(e) = fsutil::copy_acl(&item.src, &item.dst) {
-                ctx.progress.log(format!("Droits NTFS non copiés pour {} : {}", display(&item.dst), e));
-            }
         }
         Ok(hash)
     })();
@@ -420,7 +418,10 @@ fn process(ctx: &Ctx, item: &Item, slot: usize, buf: &mut AlignedBuf) -> Option<
             snapshot: String::new(),
     };
     if matches!(spec.mode, Mode::Differential | Mode::Mirror) && same_file(item) {
-        rec.status = Status::Same;
+        rec.status = match if spec.dry_run { Ok(()) } else { ctx.acls.after_file(&item.src, &item.dst) } {
+            Ok(()) => Status::Same,
+            Err(e) => Status::Error(format!("contenu identique, mais droits NTFS non reproduits : {e}")),
+        };
         return Some(rec);
     }
     if spec.dry_run {
@@ -432,6 +433,10 @@ fn process(ctx: &Ctx, item: &Item, slot: usize, buf: &mut AlignedBuf) -> Option<
         rec.status = Status::Planned(if spec.mode == Mode::Move { format!("{what} puis supprimer la source") } else { what.into() });
         return Some(rec);
     }
+    if ctx.acls.is_blocked(&item.dst) {
+        rec.status = Status::Error("non copié : les droits NTFS de son dossier n'ont pas pu être reproduits".into());
+        return Some(rec);
+    }
     let existed = item.dst.exists();
     let mut attempt = 0;
     let mut shadow: Option<Item> = None;
@@ -441,6 +446,11 @@ fn process(ctx: &Ctx, item: &Item, slot: usize, buf: &mut AlignedBuf) -> Option<
                 rec.hash = h;
                 rec.created = !existed;
                 rec.status = if spec.verify { Status::Ok } else { Status::Copied };
+                if let Err(e) = ctx.acls.after_file(&item.src, &item.dst) {
+                    // Jamais plus ouvert que la source : un fichier restreint reste réservé à l'utilisateur.
+                    rec.status = Status::Error(format!("copié, mais droits NTFS non reproduits : {e}"));
+                    return Some(rec);
+                }
                 break;
             }
             Err(CopyErr::Cancelled) => return None,
@@ -743,10 +753,22 @@ fn run_one(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path, archive_di
         }
     }
 
+    let copy_acl = spec.copy_acl && !spec.dry_run && !skip_all;
+    let (acls, failed) = acl::Acls::start(copy_acl, &spec.sources, &fsutil::long_path(&spec.dest), &scan.dirs, &log);
+    let acl_error = |src: String, dst: String, why: String| {
+        let rec = FileRecord { src, dst, size: 0, hash: String::new(), status: Status::Error(why), retries: 0, created: false, snapshot: String::new() };
+        progress.errors.fetch_add(1, Ordering::Relaxed);
+        log.record(&rec);
+        records.lock().unwrap().push(rec);
+    };
+    for (s, d, why) in failed {
+        acl_error(display(&s), display(&d), why);
+    }
+
     let restore_priority = fsutil::apply_priority(spec.cpu);
     let limiter = Limiter::new(spec.bandwidth_mbs);
     let session = vss::Session::of(spec);
-    let ctx = Ctx { spec, progress: &progress, limiter: limiter.as_ref(), vss: &session };
+    let ctx = Ctx { spec, progress: &progress, limiter: limiter.as_ref(), vss: &session, acls: &acls };
     // Les gros fichiers partent en premier : ils ne finissent pas seuls à la fin pendant que les autres threads attendent.
     let mut order: Vec<&Item> = scan.items.iter().collect();
     order.sort_by(|a, b| b.size.cmp(&a.size));
@@ -825,6 +847,11 @@ fn run_one(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path, archive_di
         for d in dirs {
             let _ = std::fs::remove_dir(d);
         }
+    }
+
+    // Après les suppressions et les déplacements : les accès provisoires ne servent plus.
+    for (d, why) in acls.finish(&log) {
+        acl_error(String::new(), display(&d), why);
     }
 
     let mut records = records.into_inner().unwrap();

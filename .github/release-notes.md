@@ -1,4 +1,8 @@
-**Fidelis Copy 1.9.0** : copie aussi les fichiers ouverts dans un autre programme.
+**Fidelis Copy 1.9.0** : l'option « Copier les droits NTFS » est maintenant fidèle.
+
+- **Correctif 1.8.1** : un fichier restreint garde sa restriction et les droits des dossiers sont copiés. Si vous avez utilisé « Copier les droits NTFS » avec une version précédente, relancez la tâche avec cette option : les droits de la copie sont corrigés, même pour les fichiers identiques.
+
+Rappel des nouveautés 1.8 :
 
 - **Fichiers ouverts** : un fichier verrouillé (Outlook, base de données…) est copié depuis un cliché instantané Windows du disque, puis vérifié par empreinte. L'heure du cliché figure dans le journal et le rapport.
 - **Droits administrateur** demandés une seule fois par copie, et seulement si un fichier verrouillé est rencontré.
