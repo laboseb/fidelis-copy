@@ -155,7 +155,7 @@ fn read_full(f: &mut File, buf: &mut [u8]) -> io::Result<usize> {
 /// chaque appel doit partir d'une adresse et d'une longueur multiples du secteur.
 /// Une lecture qui ne remplit pas un multiple de 4 Kio signifie la fin du fichier :
 /// on ne relance jamais une lecture à une position non alignée (erreur 87 sous Windows).
-pub(super) fn read_full_aligned(f: &mut File, buf: &mut [u8]) -> io::Result<usize> {
+pub(crate) fn read_full_aligned(f: &mut File, buf: &mut [u8]) -> io::Result<usize> {
     let mut n = 0;
     while n < buf.len() {
         match f.read(&mut buf[n..]) {

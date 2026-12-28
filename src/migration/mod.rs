@@ -1,0 +1,466 @@
+//! Migration d'un serveur de fichiers vers un autre : partages, fichiers, dossiers et droits à l'identique.
+//!
+//! Règles de sécurité, appliquées ici et non dans l'interface :
+//! - la source n'est jamais modifiée : elle n'est ouverte qu'en lecture ;
+//! - rien n'est repris du disque C: de la source, et rien n'est écrit sur le disque C: de la cible ;
+//! - un dossier déjà présent sur la cible et non créé par cette migration n'est jamais touché ;
+//! - une étape ne s'ouvre que si la précédente a été validée.
+pub mod compare;
+pub mod inventory;
+pub mod pass;
+pub mod report;
+pub mod sd;
+pub mod sys;
+#[cfg(test)]
+mod tests;
+
+use crate::settings::config_dir;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering::Relaxed};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+pub use sys::Share;
+
+/// Nom de la planification nocturne ; `fidelisc run` le reconnaît.
+pub const TASK: &str = "Migration de serveur";
+
+/// Le volet est masqué. Ce code évite un lancement par erreur ; ce n'est pas une protection contre un attaquant.
+const CODE_SHA256: &str = "71642b4c0106a52eb151f689d256d51582995025d71b98f9ee54e50b1e1e374d";
+pub fn check_code(code: &str) -> bool {
+    let mut h = crate::engine::HashAlgo::Sha256.hasher();
+    h.update(code.trim().as_bytes());
+    h.finish_hex() == CODE_SHA256
+}
+
+/// Correspondance d'un disque : « E » de la source vers un dossier ou un disque de la cible.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VolMap {
+    pub letter: String,
+    /// Chemin local sur la cible, ex. « E:\ » ou « E:\Disque-F ».
+    pub dest: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub source: String,
+    pub target: String,
+    /// Noms après la bascule.
+    pub source_after: String,
+    pub target_after: String,
+    pub volumes: Vec<VolMap>,
+    /// Partages choisis pour le test.
+    pub test: Vec<String>,
+    /// Débit en Mo/s le jour (7 h à 20 h) et la nuit : 0 = sans limite, -1 = pause.
+    pub day_mbs: i64,
+    pub night_mbs: i64,
+    /// Heure de la passe de nuit.
+    pub nightly: String,
+    /// Tests seulement : dossiers qui remplacent les accès réseau, et suffixe des partages créés.
+    #[serde(skip)]
+    pub test_roots: Option<(PathBuf, PathBuf)>,
+    #[serde(skip)]
+    pub share_suffix: String,
+}
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            source: String::new(),
+            target: sys::computer_name(),
+            source_after: String::new(),
+            target_after: String::new(),
+            volumes: vec![],
+            test: vec![],
+            day_mbs: 40,
+            night_mbs: 0,
+            nightly: "22:00".into(),
+            test_roots: None,
+            share_suffix: String::new(),
+        }
+    }
+}
+
+/// Étapes du volet, dans l'ordre.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Stage {
+    #[default]
+    Inventaire,
+    Test,
+    Copie,
+    Bascule,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Trial {
+    pub user: String,
+    pub share: String,
+    pub result: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct State {
+    /// Étape ouverte ; les précédentes ont été validées.
+    pub stage: Stage,
+    pub inventory: Option<inventory::Inventory>,
+    pub last_test: Option<compare::Comparison>,
+    pub last_full: Option<compare::Comparison>,
+    pub passes: Vec<pass::PassResult>,
+    pub trials: Vec<Trial>,
+    /// Dossiers de la cible créés par cette migration (chemins en minuscules).
+    pub owned: Vec<String>,
+    /// Étapes de la bascule validées.
+    pub cutover: u8,
+    pub cutover_start: String,
+    /// lis3 a été renommé : la source répond désormais sous son nouveau nom.
+    pub source_renamed: bool,
+    pub target_renamed: bool,
+}
+
+pub fn dir() -> PathBuf {
+    config_dir().join("migration")
+}
+fn save<T: Serialize>(name: &str, v: &T) -> Result<(), String> {
+    let d = dir();
+    std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    let tmp = d.join(format!("{name}.tmp"));
+    std::fs::write(&tmp, serde_json::to_vec_pretty(v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    std::fs::rename(tmp, d.join(name)).map_err(|e| e.to_string())
+}
+/// Lit un fichier ; s'il existe mais est illisible, renvoie une erreur plutôt que de repartir de zéro.
+fn load<T: Default + for<'a> Deserialize<'a>>(name: &str) -> Result<T, String> {
+    match std::fs::read(dir().join(name)) {
+        Ok(b) => serde_json::from_slice(&b).map_err(|e| format!("{} est illisible ({e}).", dir().join(name).display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(T::default()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+pub fn load_config() -> Result<Config, String> {
+    load("config.json")
+}
+pub fn save_config(c: &Config) -> Result<(), String> {
+    save("config.json", c)
+}
+pub fn load_state() -> Result<State, String> {
+    load("etat.json")
+}
+pub fn save_state(s: &State) -> Result<(), String> {
+    save("etat.json", s)
+}
+
+fn same_host(a: &str, b: &str) -> bool {
+    let short = |s: &str| s.trim().trim_start_matches('\\').split('.').next().unwrap_or("").to_lowercase();
+    // Une adresse IP se compare en entier.
+    if a.parse::<std::net::IpAddr>().is_ok() || b.parse::<std::net::IpAddr>().is_ok() {
+        return a.trim().eq_ignore_ascii_case(b.trim());
+    }
+    short(a) == short(b)
+}
+
+/// Lettre du disque d'un chemin local (« E:\Compta » → « E »).
+pub fn letter(path: &str) -> Option<String> {
+    let mut c = path.chars();
+    let l = c.next().filter(|c| c.is_ascii_alphabetic())?;
+    (c.next() == Some(':')).then(|| l.to_ascii_uppercase().to_string())
+}
+/// Disque du système, exclu des deux côtés.
+pub fn is_system(path: &str) -> bool {
+    letter(path).as_deref() == Some("C")
+}
+
+impl Config {
+    pub fn validate(&self) -> Result<(), String> {
+        let bad = |s: &str| s.trim().is_empty() || s.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|', ' ']);
+        if bad(&self.source) {
+            return Err("Indiquez le nom du serveur source (par exemple SRV-ANCIEN).".into());
+        }
+        if bad(&self.target) {
+            return Err("Indiquez le nom du serveur cible.".into());
+        }
+        if self.share_suffix.is_empty() && same_host(&self.source, &self.target) {
+            return Err("La source et la cible sont le même serveur.".into());
+        }
+        for v in &self.volumes {
+            if is_system(&v.letter) || is_system(&v.dest) || (v.letter.len() == 1 && v.letter.eq_ignore_ascii_case("C")) {
+                return Err("Le disque C: est exclu : rien n'est repris du C: de la source, rien n'est écrit sur le C: de la cible.".into());
+            }
+            if !v.dest.is_empty() && (letter(&v.dest).is_none() || v.dest.get(2..3) != Some("\\") || v.dest.contains("..")) {
+                return Err(format!("Destination du disque {}: : écrivez un disque ou un dossier de la cible, par exemple E:\\ ou E:\\Disque-{}.", v.letter, v.letter));
+            }
+        }
+        for (i, a) in self.volumes.iter().enumerate() {
+            for b in &self.volumes[i + 1..] {
+                if !a.dest.is_empty() && !b.dest.is_empty() && (under(&a.dest, &b.dest) || under(&b.dest, &a.dest)) {
+                    return Err(format!("Les disques {}: et {}: iraient au même endroit de la cible. Donnez à chacun son disque ou son dossier.", a.letter, b.letter));
+                }
+            }
+        }
+        Ok(())
+    }
+    /// Nom de serveur à passer aux fonctions réseau (vide = ce PC).
+    pub fn source_host(&self, s: &State) -> String {
+        let h = if s.source_renamed { &self.source_after } else { &self.source };
+        if same_host(h, &sys::computer_name()) { String::new() } else { h.trim().to_string() }
+    }
+    pub fn target_host(&self, s: &State) -> String {
+        let h = if s.target_renamed { &self.target_after } else { &self.target };
+        if same_host(h, &sys::computer_name()) { String::new() } else { h.trim().to_string() }
+    }
+    fn full(&self, host: &str, local: &str, target: bool) -> PathBuf {
+        if let Some((a, b)) = &self.test_roots {
+            let rel = local.replace(':', "").replace('\\', "/");
+            return if target { b } else { a }.join(rel.trim_end_matches('/'));
+        }
+        unc(host, local)
+    }
+    pub fn source_path(&self, s: &State, local: &str) -> PathBuf {
+        self.full(&self.source_host(s), local, false)
+    }
+    pub fn target_path(&self, s: &State, local: &str) -> PathBuf {
+        self.full(&self.target_host(s), local, true)
+    }
+    /// Emplacement sur la cible d'un chemin local de la source. None si son disque n'a pas de destination.
+    pub fn map(&self, local: &str) -> Option<String> {
+        let l = letter(local)?;
+        if l == "C" {
+            return None;
+        }
+        let v = self.volumes.iter().find(|v| v.letter.eq_ignore_ascii_case(&l) && !v.dest.trim().is_empty())?;
+        let base = v.dest.trim_end_matches('\\');
+        let rest = local[2..].trim_matches('\\');
+        let r = if rest.is_empty() { v.dest.clone() } else { format!("{base}\\{rest}") };
+        let r = if r.len() == 2 { format!("{r}\\") } else { r };
+        (!is_system(&r)).then_some(r)
+    }
+    pub fn rate_now(&self) -> i64 {
+        use chrono::Timelike;
+        if (7..20).contains(&chrono::Local::now().hour()) { self.day_mbs } else { self.night_mbs }
+    }
+}
+
+/// Chemin complet, sans limite de longueur : par le partage d'administration « E$ » pour un autre serveur.
+fn unc(host: &str, local: &str) -> PathBuf {
+    let local = local.trim_end_matches('\\');
+    if host.is_empty() {
+        return PathBuf::from(if local.len() == 2 { format!(r"\\?\{local}\") } else { format!(r"\\?\{local}") });
+    }
+    let l = local.chars().next().unwrap_or('X');
+    let rest = local.get(2..).unwrap_or("").trim_start_matches('\\');
+    PathBuf::from(if rest.is_empty() { format!(r"\\?\UNC\{host}\{l}$\") } else { format!(r"\\?\UNC\{host}\{l}$\{rest}") })
+}
+
+/// `path` est-il `base` ou l'un de ses sous-dossiers ? (sans tenir compte des majuscules)
+pub fn under(path: &str, base: &str) -> bool {
+    let n = |s: &str| s.trim_end_matches('\\').to_lowercase();
+    let (p, b) = (n(path), n(base));
+    p == b || p.strip_prefix(&b).is_some_and(|r| r.starts_with('\\'))
+}
+
+/// Dossiers de Windows à la racine d'un disque, jamais copiés ni supprimés.
+pub fn system_entry(name: &str) -> bool {
+    ["$recycle.bin", "system volume information", "recycler", "recycled", "pagefile.sys", "hiberfil.sys", "swapfile.sys", "$windows.~bt", "$windows.~ws", "dfsrprivate"].contains(&name.to_lowercase().as_str())
+}
+
+/// Dossier de Fidelis lui-même quand il est installé sur un disque de la cible : jamais touché.
+fn own_dirs() -> Vec<String> {
+    let mut v = vec![];
+    if let Some(d) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
+        v.push(crate::engine::fsutil::display(&d));
+    }
+    v.push(crate::engine::fsutil::display(&config_dir()));
+    v.push(crate::engine::fsutil::display(&crate::settings::data_dir()));
+    v
+}
+pub(crate) fn protected(p: &Path) -> bool {
+    let d = crate::engine::fsutil::display(p);
+    own_dirs().iter().any(|o| under(o, &d) || under(&d, o))
+}
+
+/// Fidelis écrit-il ses réglages et rapports sur C: ? (à éviter : on ne touche pas au C: de la cible)
+pub fn runs_on_system_disk() -> bool {
+    cfg!(windows) && is_system(&config_dir().to_string_lossy())
+}
+
+/// Un dossier à copier : le plus haut dossier partagé d'une branche.
+#[derive(Clone, Debug)]
+pub struct Root {
+    pub src_local: String,
+    pub dst_local: String,
+    /// Partages contenus : (index dans la liste, chemin local sur la source).
+    pub shares: Vec<(usize, String)>,
+}
+
+impl Root {
+    /// Le partage est la racine d'un disque.
+    pub fn on_disk(&self) -> bool {
+        self.src_local.trim_end_matches('\\').len() <= 2
+    }
+}
+
+/// Regroupe les partages : un dossier partagé situé dans un autre n'est copié qu'une fois.
+pub fn plan(cfg: &Config, shares: &[Share]) -> Vec<Root> {
+    let mut idx: Vec<usize> = (0..shares.len()).filter(|i| cfg.map(&shares[*i].path).is_some()).collect();
+    idx.sort_by_key(|i| shares[*i].path.trim_end_matches('\\').to_lowercase());
+    // Tri du plus court au plus long, pour qu'un parent précède toujours ses sous-dossiers.
+    idx.sort_by_key(|i| shares[*i].path.trim_end_matches('\\').len());
+    let mut roots: Vec<Root> = vec![];
+    for i in idx {
+        let p = &shares[i].path;
+        if let Some(r) = roots.iter_mut().find(|r| under(p, &r.src_local)) {
+            r.shares.push((i, p.clone()));
+        } else {
+            roots.push(Root { src_local: p.clone(), dst_local: cfg.map(p).unwrap(), shares: vec![(i, p.clone())] });
+        }
+    }
+    roots
+}
+
+/// Partages repris : ceux qui ne sont pas sur C: et dont le dossier existe.
+pub fn migrated_shares(cfg: &Config, st: &State) -> Vec<Share> {
+    let missing: Vec<String> = st.inventory.as_ref().map(|i| i.missing.clone()).unwrap_or_default();
+    st.inventory.as_ref().map(|i| i.shares.iter().filter(|s| cfg.map(&s.path).is_some() && !missing.contains(&s.name)).cloned().collect()).unwrap_or_default()
+}
+
+/// Avancement partagé avec l'interface.
+#[derive(Default)]
+pub struct Prog {
+    pub total_bytes: AtomicU64,
+    pub done_bytes: AtomicU64,
+    pub files: AtomicU64,
+    pub errors: AtomicU64,
+    pub paused: AtomicBool,
+    pub cancelled: AtomicBool,
+    /// Débit autorisé en Mo/s (0 = sans limite, -1 = pause).
+    pub rate: AtomicI64,
+    pub current: Mutex<String>,
+    pub phase: Mutex<String>,
+    /// Octets traités par disque de la source.
+    pub by_volume: Mutex<BTreeMap<String, u64>>,
+    next: Mutex<Option<Instant>>,
+}
+impl Prog {
+    pub fn set_phase(&self, s: &str) {
+        *self.phase.lock().unwrap() = s.to_string();
+    }
+    pub fn set_current(&self, s: String) {
+        *self.current.lock().unwrap() = s;
+    }
+    pub fn stopped(&self) -> bool {
+        self.cancelled.load(Relaxed)
+    }
+    /// Attend la fin d'une pause (bouton ou plage horaire). Faux si la passe est arrêtée.
+    pub fn go(&self) -> bool {
+        while (self.paused.load(Relaxed) || self.rate.load(Relaxed) < 0) && !self.stopped() {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        !self.stopped()
+    }
+    /// Débit limité, commun à tous les fils de copie.
+    pub fn throttle(&self, n: usize) {
+        let r = self.rate.load(Relaxed);
+        if r <= 0 {
+            return;
+        }
+        let cost = Duration::from_secs_f64(n as f64 / (r as f64 * 1_048_576.0));
+        let at = {
+            let mut g = self.next.lock().unwrap();
+            let now = Instant::now();
+            let start = g.map_or(now, |t| t.max(now));
+            *g = Some(start + cost);
+            start + cost
+        };
+        while !self.stopped() {
+            let left = at.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            std::thread::sleep(left.min(Duration::from_millis(100)));
+        }
+    }
+    fn add_volume(&self, letter: &str, n: u64) {
+        *self.by_volume.lock().unwrap().entry(letter.to_string()).or_default() += n;
+    }
+}
+
+/// Une seule opération de migration à la fois, application et passe de nuit comprises.
+pub struct Lock(PathBuf);
+pub fn lock() -> Result<Lock, String> {
+    let d = dir();
+    std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    let p = d.join("en-cours.lock");
+    if let Ok(t) = std::fs::read_to_string(&p) {
+        if t.trim().parse::<u32>().is_ok_and(process_alive) {
+            return Err("Une autre opération de migration est déjà en cours.".into());
+        }
+        let _ = std::fs::remove_file(&p);
+    }
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&p).map_err(|_| "Une autre opération de migration est déjà en cours.".to_string())?;
+    let _ = write!(f, "{}", std::process::id());
+    Ok(Lock(p))
+}
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+#[cfg(windows)]
+fn process_alive(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::*;
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return false;
+        }
+        let mut c = 0;
+        GetExitCodeProcess(h, &mut c);
+        CloseHandle(h);
+        c == 259 // STILL_ACTIVE
+    }
+}
+#[cfg(not(windows))]
+fn process_alive(pid: u32) -> bool {
+    Path::new(&format!("/proc/{pid}")).exists()
+}
+
+/// Passe de nuit lancée par le Planificateur de tâches. Code de retour de fidelisc.
+pub fn nightly() -> i32 {
+    let run = || -> Result<bool, String> {
+        let _l = lock()?;
+        let (cfg, mut st) = (load_config()?, load_state()?);
+        if st.stage != Stage::Copie {
+            return Err("La copie complète n'est pas ouverte : la passe de nuit ne fait rien.".into());
+        }
+        if !st.passes.iter().any(|p| p.kind == pass::Kind::Complete && !p.cancelled) {
+            return Err("La copie complète n'a pas encore été faite : lancez-la d'abord depuis Fidelis.".into());
+        }
+        let prog = Prog::default();
+        let end = AtomicBool::new(false);
+        let r = std::thread::scope(|s| {
+            s.spawn(|| {
+                while !end.load(Relaxed) {
+                    prog.rate.store(cfg.rate_now(), Relaxed);
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+            });
+            prog.rate.store(cfg.rate_now(), Relaxed);
+            let shares = migrated_shares(&cfg, &st);
+            let r = pass::run(&cfg, &mut st, &shares, pass::Kind::Nuit, &prog);
+            end.store(true, Relaxed);
+            r
+        })?;
+        println!("{}", r.summary());
+        Ok(r.clean())
+    };
+    match run() {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(e) => {
+            eprintln!("{e}");
+            2
+        }
+    }
+}

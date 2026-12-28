@@ -1,0 +1,234 @@
+use super::*;
+use pass::Kind;
+
+fn vm(l: &str, d: &str) -> VolMap {
+    VolMap { letter: l.into(), dest: d.into() }
+}
+fn share(n: &str, p: &str) -> Share {
+    Share { name: n.into(), path: p.into(), max_uses: u32::MAX, ..Default::default() }
+}
+fn cfg(v: Vec<VolMap>) -> Config {
+    Config { source: "SRV-A".into(), target: "SRV-B".into(), volumes: v, ..Default::default() }
+}
+
+#[test]
+fn code() {
+    assert!(!check_code("") && !check_code("fgjh") && !check_code("71642b4c"));
+    assert_eq!(CODE_SHA256.len(), 64);
+}
+
+#[test]
+fn system_disk_is_never_used() {
+    let c = cfg(vec![vm("E", "E:\\"), vm("F", "E:\\Disque-F")]);
+    // Les deux destinations se recouvrent : refusé.
+    assert!(c.validate().unwrap_err().contains("même endroit"));
+    assert!(cfg(vec![vm("E", "C:\\Data")]).validate().unwrap_err().contains("C:"));
+    assert!(cfg(vec![vm("E", "c:\\")]).validate().is_err());
+    assert!(cfg(vec![vm("C", "E:\\")]).validate().is_err());
+    assert!(cfg(vec![vm("E", "E:\\x\\..\\..")]).validate().is_err());
+    assert!(cfg(vec![vm("E", "E:")]).validate().is_err());
+    let c = cfg(vec![vm("E", "E:\\Disque-E"), vm("F", "E:\\Disque-F")]);
+    c.validate().unwrap();
+    assert_eq!(c.map("C:\\Partage"), None);
+    assert_eq!(c.map("c:\\"), None);
+    assert_eq!(c.map("G:\\x"), None);
+    assert_eq!(c.map("F:\\Plans\\A").unwrap(), "E:\\Disque-F\\Plans\\A");
+    assert_eq!(c.map("F:\\").unwrap(), "E:\\Disque-F");
+    assert_eq!(cfg(vec![vm("E", "E:\\")]).map("E:\\").unwrap(), "E:\\");
+    let shares = [share("Admin", "C:\\Admin"), share("Compta", "E:\\Data\\Compta"), share("Data", "E:\\Data"), share("Data2", "E:\\Data2")];
+    let p = plan(&c, &shares);
+    // C: est ignoré, Compta est dans Data, Data2 n'est pas dans Data.
+    assert_eq!(p.iter().map(|r| r.src_local.as_str()).collect::<Vec<_>>(), ["E:\\Data", "E:\\Data2"]);
+    assert_eq!(p[0].shares.len(), 2);
+}
+
+#[test]
+fn hosts_and_paths() {
+    assert!(same_host("LIS3", "lis3.domaine.local"));
+    assert!(!same_host("10.0.0.1", "10.0.0.2"));
+    assert!(cfg(vec![]).validate().is_ok());
+    assert!(Config { target: "srv-a".into(), ..cfg(vec![]) }.validate().is_err());
+    assert!(Config { source: "".into(), ..cfg(vec![]) }.validate().is_err());
+    assert_eq!(unc("SRV-A", "E:\\Data").to_string_lossy(), r"\\?\UNC\SRV-A\E$\Data");
+    assert_eq!(unc("SRV-A", "E:\\").to_string_lossy(), r"\\?\UNC\SRV-A\E$\");
+    assert_eq!(unc("", "E:\\").to_string_lossy(), r"\\?\E:\");
+    let c = Config { source_after: "SRV-A-OLD".into(), target_after: "SRV-A".into(), ..cfg(vec![]) };
+    let mut s = State::default();
+    assert_eq!((c.source_host(&s), c.target_host(&s)), ("SRV-A".into(), "SRV-B".into()));
+    s.source_renamed = true;
+    s.target_renamed = true;
+    assert_eq!((c.source_host(&s), c.target_host(&s)), ("SRV-A-OLD".into(), "SRV-A".into()));
+}
+
+#[test]
+fn throttle_and_stop() {
+    let p = Prog::default();
+    p.rate.store(20, Relaxed);
+    let t = Instant::now();
+    p.throttle(4 << 20);
+    p.throttle(4 << 20);
+    let e = t.elapsed().as_millis();
+    assert!((350..900).contains(&e), "{e} ms");
+    p.rate.store(-1, Relaxed);
+    p.cancelled.store(true, Relaxed);
+    assert!(!p.go());
+}
+
+#[cfg(not(windows))]
+mod passes {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn put(p: &Path, s: &str) {
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, s).unwrap();
+    }
+
+    /// Un scénario complet : test, copie, changements, rattrapage, comparaison, garde-fous.
+    #[test]
+    fn full_scenario() {
+        crate::test_home();
+        let base = std::env::temp_dir().join(format!("fidelis-migration-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let (a, b) = (base.join("a"), base.join("b"));
+        fs::create_dir_all(b.join("E")).unwrap();
+        std::env::set_var("FIDELIS_DEMO_MIGRATION", &base);
+        put(&a.join("E/Data/Compta/bilan.txt"), "bilan 2026");
+        put(&a.join("E/Data/Compta/secret/paie.txt"), "paie");
+        put(&a.join("E/Data/recycler/garde.txt"), "un dossier ordinaire, pas la corbeille");
+        put(&a.join("E/Data/vide.txt"), "");
+        fs::create_dir_all(a.join("E/Data/dossier vide")).unwrap();
+        put(&a.join("E/hors-partage.txt"), "non partagé");
+        fs::write(a.join("E/Data/gros.bin"), vec![7u8; 5_000_001]).unwrap();
+        fs::set_permissions(a.join("E/Data/Compta/secret"), fs::Permissions::from_mode(0o700)).unwrap();
+        std::os::unix::fs::symlink("/etc", a.join("E/Data/lien")).unwrap();
+        let shares = vec![share("Compta", "E:\\Data\\Compta"), share("Data", "E:\\Data"), share("Perdu", "E:\\Absent"), share("Sys", "C:\\Outils")];
+        fs::write(base.join("srv-a.shares.json"), serde_json::to_vec(&shares).unwrap()).unwrap();
+        let mut c = Config { test_roots: Some((a.clone(), b.clone())), ..cfg(vec![]) };
+        let mut st = State::default();
+
+        let inv = inventory::run(&mut c, &st, &Prog::default()).unwrap();
+        assert_eq!(c.volumes, vec![vm("E", "E:\\")]);
+        assert_eq!((inv.files, inv.missing.clone(), inv.blocking()), (5, vec!["Perdu".to_string()], 0), "{:?}", inv.points);
+        assert!(inv.points.iter().any(|p| p.text.contains("C: ignorés")));
+        st.inventory = Some(inv);
+        let all = migrated_shares(&c, &st);
+        assert_eq!(all.len(), 2);
+
+        // Test sur un seul partage.
+        let r = pass::run(&c, &mut st, &all[..1], Kind::Test, &Prog::default()).unwrap();
+        assert!(r.clean(), "{r:?}");
+        assert_eq!((r.copied, r.shares), (2, 1));
+        assert!(!b.join("E/Data/gros.bin").exists());
+        let k = compare::run(&c, &st, &all[..1], true, &Prog::default()).unwrap();
+        assert!(k.ok(), "{:?}", k.diffs);
+        assert_eq!(k.shares[0].files, 2);
+
+        // Copie complète : le dossier parent contient celui du test, sans conflit.
+        let r = pass::run(&c, &mut st, &all, Kind::Complete, &Prog::default()).unwrap();
+        assert!(r.clean(), "{r:?}");
+        assert_eq!((r.copied, r.same, r.shares, r.links.len()), (3, 2, 1, 1));
+        assert!(b.join("E/Data/dossier vide").is_dir() && b.join("E/Data/recycler/garde.txt").exists());
+        assert!(!b.join("E/Data/lien").exists() && !b.join("E/hors-partage.txt").exists());
+        assert_eq!(fs::metadata(b.join("E/Data/Compta/secret")).unwrap().permissions().mode() & 0o777, 0o700);
+        let k = compare::run(&c, &st, &all, true, &Prog::default()).unwrap();
+        assert!(k.ok(), "{:?}", k.diffs);
+
+        // La source vit : modification, suppression, droits, remplacement d'un fichier par un dossier.
+        std::thread::sleep(Duration::from_millis(20));
+        put(&a.join("E/Data/Compta/bilan.txt"), "bilan 2027");
+        fs::remove_file(a.join("E/Data/Compta/secret/paie.txt")).unwrap();
+        fs::remove_file(a.join("E/Data/vide.txt")).unwrap();
+        put(&a.join("E/Data/vide.txt/x"), "devenu dossier");
+        fs::set_permissions(a.join("E/Data/gros.bin"), fs::Permissions::from_mode(0o600)).unwrap();
+        let k = compare::run(&c, &st, &all, false, &Prog::default()).unwrap();
+        assert!(!k.ok() && k.shares[0].content == 2 && k.shares[1].rights == 2, "{k:?}");
+        let r = pass::run(&c, &mut st, &all, Kind::Nuit, &Prog::default()).unwrap();
+        assert!(r.clean(), "{r:?}");
+        assert_eq!((r.copied, r.fixed, r.deleted), (2, 1, 2), "{r:?}");
+        assert!(compare::run(&c, &st, &all, true, &Prog::default()).unwrap().ok());
+        assert!(r.report.is_file());
+
+        // Contenu altéré sur la cible sans changer taille ni date : vu par la comparaison complète.
+        let g = b.join("E/Data/gros.bin");
+        let t = fs::metadata(&g).unwrap().modified().unwrap();
+        let mut d = fs::read(&g).unwrap();
+        d[4_000_000] = 8;
+        fs::write(&g, d).unwrap();
+        fs::File::open(&g).unwrap().set_modified(t).unwrap();
+        assert!(compare::run(&c, &st, &all, false, &Prog::default()).unwrap().ok());
+        assert_eq!(compare::run(&c, &st, &all, true, &Prog::default()).unwrap().total, 1);
+
+        // Disque de la source vidé ou démonté : rien n'est supprimé sur la cible.
+        fs::rename(a.join("E/Data"), a.join("E/Data-ailleurs")).unwrap();
+        fs::create_dir(a.join("E/Data")).unwrap();
+        let r = pass::run(&c, &mut st, &all, Kind::Nuit, &Prog::default()).unwrap();
+        assert!(!r.clean() && r.deleted == 0 && b.join("E/Data/Compta/bilan.txt").exists(), "{r:?}");
+        fs::remove_dir(a.join("E/Data")).unwrap();
+        let r = pass::run(&c, &mut st, &all, Kind::Nuit, &Prog::default()).unwrap();
+        assert!(!r.clean() && r.deleted == 0 && b.join("E/Data/Compta/bilan.txt").exists());
+        fs::rename(a.join("E/Data-ailleurs"), a.join("E/Data")).unwrap();
+
+        // Des données étrangères sur la cible ne sont jamais touchées.
+        let mut neuf = State { inventory: st.inventory.clone(), ..Default::default() };
+        let e = pass::run(&c, &mut neuf, &all, Kind::Complete, &Prog::default()).unwrap_err();
+        assert!(e.contains("Rien n'a été copié"), "{e}");
+        let _ = fs::remove_dir_all(&base);
+    }
+}
+
+/// Essai réel sous Windows, préparé par le workflow GitHub : disques S: (source) et T: (cible), vrais partages.
+/// La source est lue par le réseau (\\\\127.0.0.1\\S$), comme pour un autre serveur.
+#[cfg(windows)]
+#[test]
+fn real_windows() {
+    let Ok(step) = std::env::var("FIDELIS_TEST_MIGRATION") else { return };
+    crate::test_home();
+    let mut c = Config { source: "127.0.0.1".into(), share_suffix: "-cible".into(), volumes: vec![vm("S", "T:\\")], ..Default::default() };
+    let mut st = State::default();
+    let show = |c: &compare::Comparison| {
+        for d in &c.diffs {
+            println!("{:?} | {} | {} | {}", d.what, d.path, d.source, d.target);
+        }
+    };
+    let inv = inventory::run(&mut c, &st, &Prog::default()).unwrap();
+    for p in &inv.points {
+        println!("{:?} {} {:?}", p.level, p.text, p.list.iter().take(4).collect::<Vec<_>>());
+    }
+    println!("{} | {}", inv.source_os, inv.target_os);
+    assert_eq!(inv.blocking(), 0);
+    assert!(inv.shares.iter().all(|s| s.path.starts_with("S:")));
+    assert!(inv.points.iter().any(|p| p.text.contains("lien(s)")));
+    assert!(inv.points.iter().any(|p| p.text.contains("local(aux)")), "les comptes locaux doivent être signalés");
+    assert!(inv.points.iter().any(|p| p.text.contains("fermés aux administrateurs")));
+    assert!(!inv.points.iter().any(|p| p.text.contains("audit")), "l'audit doit être lisible");
+    st.inventory = Some(inv);
+    let all = migrated_shares(&c, &st);
+    println!("étape {step}, {} partages", all.len());
+
+    // Un fichier verrouillé est signalé, pas perdu de vue.
+    use std::os::windows::fs::OpenOptionsExt;
+    let hold = std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open("S:\\Data\\ouvert.txt").unwrap();
+    let r = pass::run(&c, &mut st, &all, Kind::Complete, &Prog::default()).unwrap();
+    println!("{} {:?} {:?}", r.summary(), r.errors, r.busy);
+    assert!(r.errors.is_empty() && r.busy.len() == 1 && !r.no_audit);
+    drop(hold);
+    let r = pass::run(&c, &mut st, &all, Kind::Nuit, &Prog::default()).unwrap();
+    println!("{} {:?}", r.summary(), r.errors);
+    assert!(r.clean() && r.copied == 1 && r.fixed == 0 && r.shares == 0, "seul le fichier verrouillé restait à copier");
+    let k = compare::run(&c, &st, &all, true, &Prog::default()).unwrap();
+    show(&k);
+    assert!(k.ok());
+
+    // Droits changés sans toucher au contenu, dans un dossier fermé aux administrateurs.
+    let ok = std::process::Command::new("icacls").args(["S:\\Data\\Compta", "/grant", "*S-1-5-32-546:(OI)(CI)R"]).status().unwrap().success();
+    assert!(ok);
+    let k = compare::run(&c, &st, &all, false, &Prog::default()).unwrap();
+    assert!(!k.ok() && k.diffs.iter().all(|d| d.what == compare::What::Droits), "{:?}", k.diffs);
+    let r = pass::run(&c, &mut st, &all, Kind::Nuit, &Prog::default()).unwrap();
+    assert!(r.clean() && r.copied == 0 && r.fixed > 0, "{}", r.summary());
+    let k = compare::run(&c, &st, &all, true, &Prog::default()).unwrap();
+    show(&k);
+    assert!(k.ok());
+}

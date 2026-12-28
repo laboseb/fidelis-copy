@@ -2,3 +2,4 @@
 /dist/*.exe
 /tests-windows/*.exe
 /tests-windows/resultat-tests.txt
+/target-win

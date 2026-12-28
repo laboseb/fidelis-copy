@@ -9,6 +9,91 @@ permissions:
   contents: write
 
 jobs:
+  migration:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Deux disques virtuels, comptes, droits et partages d'essai
+        shell: pwsh
+        run: |
+          foreach ($x in @(@('S', 'source'), @('T', 'cible'))) {
+            $f = "$env:RUNNER_TEMP\$($x[1]).vhdx"
+            "create vdisk file=`"$f`" maximum=2048 type=expandable`nselect vdisk file=`"$f`"`nattach vdisk`nconvert gpt`ncreate partition primary`nformat fs=ntfs quick label=$($x[1])`nassign letter=$($x[0])" | Set-Content "$env:RUNNER_TEMP\dp.txt" -Encoding ascii
+            diskpart /s "$env:RUNNER_TEMP\dp.txt"
+            if ($LASTEXITCODE -ne 0) { throw 'diskpart' }
+          }
+          $pw = ConvertTo-SecureString "Essai-$(Get-Random)-Zz!" -AsPlainText -Force
+          New-LocalUser mig_paie -Password $pw | Out-Null
+          New-LocalUser mig_rh -Password $pw | Out-Null
+          $d = 'S:\Data'
+          New-Item -ItemType Directory "$d\Compta\Paie\2026", "$d\Plans", "$d\Dossier vide", 'S:\Isole', 'S:\Prive' | Out-Null
+          'commun' | Set-Content "$d\commun.txt"
+          'ouvert' | Set-Content "$d\ouvert.txt"
+          'bilan' | Set-Content "$d\Compta\bilan été.txt" -Encoding utf8
+          'paie' | Set-Content "$d\Compta\Paie\2026\salaires.txt"
+          'zone' | Set-Content "$d\Plans\plan.txt"
+          Set-Content "$d\Plans\plan.txt" -Stream 'Zone.Identifier' -Value '[ZoneTransfer]'
+          Set-Content "$d\Plans" -Stream 'note' -Value 'flux sur un dossier'
+          fsutil file createnew "$d\Plans\gros.bin" 52428800 | Out-Null
+          'cache' | Set-Content "$d\Plans\cache.txt"
+          attrib +h +r +s "$d\Plans\cache.txt"
+          'prive' | Set-Content 'S:\Prive\non-partage.txt'
+          'isole' | Set-Content 'S:\Isole\a.txt'
+          cmd /c mklink /J "$d\jonction" S:\Prive | Out-Null
+          $long = "\\?\$d"
+          1..6 | ForEach-Object { $long = "$long\un_dossier_au_nom_assez_long_pour_depasser_la_limite_$_"; [IO.Directory]::CreateDirectory($long) | Out-Null }
+          [IO.File]::WriteAllText("$long\fond.txt", 'profond')
+          [IO.File]::WriteAllText("\\?\$d\nom avec point final.", 'point')
+          (Get-Item "$d\commun.txt").CreationTimeUtc = [datetime]'2011-02-03 04:05:06'
+          (Get-Item "$d\commun.txt").LastWriteTimeUtc = [datetime]'2012-03-04 05:06:07'
+          icacls "$d\Compta" /grant 'mig_rh:(OI)(CI)M' /deny 'mig_paie:(W)' | Out-Null
+          $a = Get-Acl "$d\Compta"
+          $a.AddAuditRule((New-Object Security.AccessControl.FileSystemAuditRule('Everyone', 'Delete', 'ContainerInherit,ObjectInherit', 'None', 'Success')))
+          Set-Acl "$d\Compta" $a
+          # Dossier fermé aux administrateurs, héritage bloqué, propriétaire différent.
+          icacls "$d\Compta\Paie" /inheritance:r /grant 'mig_paie:(OI)(CI)F' | Out-Null
+          icacls "$d\Compta\Paie\2026\salaires.txt" /setowner mig_paie | Out-Null
+          icacls "$d\Compta\Paie" /setowner mig_paie | Out-Null
+          $h = $env:COMPUTERNAME
+          New-SmbShare -Name Data -Path $d -FullAccess 'Everyone' -Description 'Données communes' | Out-Null
+          New-SmbShare -Name Compta -Path "$d\Compta" -ChangeAccess "$h\mig_rh" -ReadAccess "$h\mig_paie" -FolderEnumerationMode AccessBased -CachingMode None | Out-Null
+          New-SmbShare -Name Isole -Path 'S:\Isole' -ReadAccess 'Everyone' -ConcurrentUserLimit 5 | Out-Null
+          New-SmbShare -Name SurC -Path $env:RUNNER_TEMP -ReadAccess 'Everyone' | Out-Null
+          if (-not (Get-SmbShare 'S$' -ErrorAction SilentlyContinue)) { net share 'S$=S:\' '/GRANT:Administrators,FULL' }
+      - name: Migration réelle de S: vers T:
+        shell: pwsh
+        env:
+          FIDELIS_TEST_MIGRATION: "1"
+        run: cargo test --lib migration -- --test-threads=1 --nocapture
+      - name: Contre-expertise par les outils de Windows
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          foreach ($n in 'Data', 'Isole') {
+            robocopy "S:\$n" "T:\$n" /L /MIR /COPYALL /DCOPY:DAT /B /XJ /SECFIX /TIMFIX /NP /NDL /R:0 /W:0
+            Write-Host "robocopy $n : $LASTEXITCODE"
+            if ($LASTEXITCODE -ne 0) { throw "robocopy voit des différences dans $n" }
+          }
+          $bad = 0
+          foreach ($p in @('Data', 'Data\commun.txt', 'Data\Compta', 'Data\Compta\bilan été.txt', 'Data\Plans', 'Data\Plans\cache.txt', 'Isole')) {
+            $x = (Get-Acl "S:\$p" -Audit); $y = (Get-Acl "T:\$p" -Audit)
+            if ($x.Sddl -ne $y.Sddl) { $bad++; Write-Host "$p`n  $($x.Sddl)`n  $($y.Sddl)" }
+          }
+          if ($bad) { throw "$bad descripteur(s) différent(s)" }
+          foreach ($p in 'Data\Compta\Paie', 'Data\Compta\Paie\2026\salaires.txt') { icacls "T:\$p" }
+          foreach ($n in 'Data', 'Compta', 'Isole') {
+            $x = Get-SmbShare $n; $y = Get-SmbShare "$n-cible"
+            $x, $y | Format-List Name, Path, Description, FolderEnumerationMode, CachingMode, ConcurrentUserLimit
+            foreach ($k in 'Description', 'FolderEnumerationMode', 'CachingMode', 'ConcurrentUserLimit') { if ("$($x.$k)" -ne "$($y.$k)") { throw "partage $n : $k différent" } }
+            $r = { param($s) (Get-SmbShareAccess $s | Sort-Object AccountName | ForEach-Object { "$($_.AccountName) $($_.AccessControlType) $($_.AccessRight)" }) -join ';' }
+            if ((& $r $n) -ne (& $r "$n-cible")) { throw "droits du partage $n différents" }
+          }
+          if (Get-SmbShare 'SurC-cible' -ErrorAction SilentlyContinue) { throw 'un partage de C: a été repris' }
+          if (Test-Path 'T:\Prive') { throw 'un dossier non partagé a été copié' }
+          if ((Get-Content 'T:\Data\Plans\plan.txt' -Stream Zone.Identifier) -ne '[ZoneTransfer]') { throw 'flux perdu' }
+          exit 0
+
   windows:
     runs-on: windows-latest
     steps:
