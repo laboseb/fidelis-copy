@@ -25,6 +25,9 @@ pub struct Volume {
     pub files: u64,
     pub bytes: u64,
     pub target_free: Option<u64>,
+    /// La destination ne peut pas recevoir tout ce qui y est prévu.
+    #[serde(default)]
+    pub short: bool,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -39,6 +42,8 @@ pub struct Inventory {
     pub files: u64,
     pub bytes: u64,
     pub points: Vec<Point>,
+    /// Disques de la cible hors C:, avec leur place libre.
+    pub target_disks: Vec<(String, u64)>,
     /// Serveur décrit par cet inventaire.
     pub source: String,
     /// Une destination ou la cible a changé depuis : la partie « cible » est à revérifier.
@@ -72,13 +77,24 @@ pub enum How {
 }
 pub fn how(cfg: &Config, st: &State) -> How {
     match &st.inventory {
-        Some(i) if i.source.eq_ignore_ascii_case(&cfg.source) && i.stale => How::Target,
+        Some(i) if i.source.eq_ignore_ascii_case(&cfg.source) && (i.stale || i.quick()) => How::Target,
         Some(i) if i.source.eq_ignore_ascii_case(&cfg.source) && i.scan.is_some() => How::Changes,
         _ => How::Full,
     }
 }
 
+const UNREADABLE: &str = "élément(s) illisibles sur la source";
+
 impl Inventory {
+    /// Les points à régler se revérifient-ils sans tout relire ?
+    fn quick(&self) -> bool {
+        let mut b = self.points.iter().filter(|p| p.level == Level::Bloquant).peekable();
+        b.peek().is_some() && b.all(|p| TARGET_POINTS.iter().any(|t| p.text.contains(t)) || self.is_short_list(p))
+    }
+    /// La liste des éléments illisibles est-elle complète, donc revérifiable un par un ?
+    fn is_short_list(&self, p: &Point) -> bool {
+        p.text.ends_with(UNREADABLE) && p.text.split(' ').next().and_then(|n| n.parse().ok()) == Some(p.list.len())
+    }
     pub fn blocking(&self) -> usize {
         self.points.iter().filter(|p| p.level == Level::Bloquant).count()
     }
@@ -150,6 +166,8 @@ impl Stats {
                     e.2 += 1;
                 }
             }
+            // Supprimé par un utilisateur entre la liste et la lecture : ce n'est pas une erreur.
+            Err(e) if gone(&e) => {}
             Err(e) => self.errors.push(format!("{} : {e}", display(p))),
         }
     }
@@ -208,6 +226,7 @@ pub(super) fn scan(root: PathBuf, disk: bool, since: Option<i64>, prog: &Prog) -
                     }
                 }
             }
+            Err(e) if gone(&e) => {}
             Err(e) => st.errors.push(format!("{} : {e}", display(&d))),
         }
         total.lock().unwrap().merge(st);
@@ -215,13 +234,17 @@ pub(super) fn scan(root: PathBuf, disk: bool, since: Option<i64>, prog: &Prog) -
     total.into_inner().unwrap()
 }
 
-/// Propose une destination par disque : la même lettre sur la cible.
-fn default_map(cfg: &mut Config, st: &State, letters: &[String]) {
+/// Propose un dossier d'entrée sur le disque de la cible qui a le plus de place : la cible n'a pas forcément les mêmes disques.
+fn default_map(cfg: &mut Config, disks: &[(String, u64)], letters: &[String]) {
+    if cfg.volumes.is_empty() && cfg.entry.is_empty() {
+        if let Some((d, _)) = disks.iter().max_by_key(|d| d.1) {
+            let name = if cfg.source.parse::<std::net::IpAddr>().is_ok() { "Serveur".into() } else { cfg.source.split('.').next().unwrap_or("").to_uppercase() };
+            cfg.entry = format!("{d}:\\{name}");
+        }
+    }
     for l in letters {
         if !cfg.volumes.iter().any(|v| v.letter.eq_ignore_ascii_case(l)) {
-            let d = format!("{l}:\\");
-            let there = sys::free_space(&cfg.target_path(st, &d)).is_some();
-            cfg.volumes.push(VolMap { letter: l.clone(), dest: if there { d } else { String::new() } });
+            cfg.volumes.push(VolMap { letter: l.clone(), dest: if cfg.entry.is_empty() { String::new() } else { in_entry(&cfg.entry, l) } });
         }
     }
     cfg.volumes.retain(|v| letters.iter().any(|l| l.eq_ignore_ascii_case(&v.letter)));
@@ -245,6 +268,7 @@ pub fn run(cfg: &mut Config, st: &State, prog: &Prog) -> Result<Inventory, Strin
         (Some(i), How::Target) => {
             let mut i = i.clone();
             i.points.retain(|p| !TARGET_POINTS.iter().any(|t| p.text.contains(t)));
+            retry(cfg, st, &mut i, prog)?;
             i
         }
         (last, _) => {
@@ -267,6 +291,51 @@ pub fn run(cfg: &mut Config, st: &State, prog: &Prog) -> Result<Inventory, Strin
     Ok(inv)
 }
 
+/// Relit seulement les éléments qui étaient illisibles.
+fn retry(cfg: &Config, st: &State, inv: &mut Inventory, prog: &Prog) -> Result<(), String> {
+    let Some(at) = inv.points.iter().position(|p| inv.is_short_list(p)) else { return Ok(()) };
+    prog.set_phase("Relecture des éléments illisibles");
+    sys::stat(&cfg.source_path(st, &inv.shares.first().map(|s| s.path.clone()).unwrap_or_default())).map_err(|e| connect::why(&e, &cfg.source))?;
+    // Un nom Windows ne contient jamais « : » entouré d'espaces.
+    let mut paths: Vec<String> = inv.points[at].list.iter().filter_map(|l| l.split_once(" : ")).map(|(p, _)| p.to_string()).collect();
+    paths.sort();
+    paths.dedup();
+    let mut all = Stats::default();
+    for p in paths {
+        let path = crate::engine::fsutil::long_path(Path::new(&p));
+        match sys::stat(&path) {
+            Err(e) if gone(&e) => {}
+            Err(e) => all.errors.push(format!("{p} : {e}")),
+            Ok(e) if e.is_dir() && !e.link => {
+                let s = scan(path, false, None, prog);
+                // Compté seulement maintenant qu'il est lisible.
+                if let (0, Some(v)) = (s.errors.n, volume_of(&p).and_then(|l| inv.volumes.iter_mut().find(|v| v.letter.eq_ignore_ascii_case(&l)))) {
+                    v.files += s.files;
+                    v.bytes += s.bytes;
+                    inv.files += s.files;
+                    inv.bytes += s.bytes;
+                }
+                all.merge(s);
+            }
+            Ok(_) => all.rights(&path),
+        }
+        if prog.stopped() {
+            return Err("Vérification arrêtée.".into());
+        }
+    }
+    if all.errors.n == 0 {
+        inv.points.remove(at);
+    } else {
+        inv.points[at].text = format!("{} {UNREADABLE}", all.errors.n);
+        inv.points[at].list = all.errors.v;
+    }
+    Ok(())
+}
+/// Disque d'un chemin affiché : « E:\Data » ou « \\\\serveur\E$\Data ».
+fn volume_of(shown: &str) -> Option<String> {
+    letter(shown).or_else(|| shown.strip_prefix("\\\\")?.split('\\').nth(1)?.strip_suffix('$').map(str::to_string))
+}
+
 /// Lecture de la source : partages, fichiers, droits.
 fn source(cfg: &Config, st: &State, last: Option<Scan>, source_os: String, prog: &Prog) -> Result<Inventory, String> {
     let sh = cfg.source_host(st);
@@ -286,7 +355,7 @@ fn source(cfg: &Config, st: &State, last: Option<Scan>, source_os: String, prog:
             return Err("Inventaire arrêté.".into());
         }
         if let Err(e) = sys::stat(&cfg.source_path(st, &s.path)) {
-            if e.kind() != std::io::ErrorKind::NotFound {
+            if !gone(&e) {
                 return Err(format!("Le dossier {} du partage {} est illisible : {e}", s.path, s.name));
             }
             lost.push(s.clone());
@@ -328,7 +397,7 @@ fn source(cfg: &Config, st: &State, last: Option<Scan>, source_os: String, prog:
     let keep = all.errors.n == 0 && begin > 0;
     inv.scan = keep.then(|| Scan { begin, roots, sids: all.sids.clone(), closed: all.closed.clone(), no_audit: all.no_audit });
     if all.errors.n > 0 {
-        push(Level::Bloquant, format!("{} élément(s) illisibles sur la source", all.errors.n), std::mem::take(&mut all.errors.v));
+        push(Level::Bloquant, format!("{} {UNREADABLE}", all.errors.n), std::mem::take(&mut all.errors.v));
     }
 
     // Comptes présents dans les droits.
@@ -396,7 +465,8 @@ fn target(cfg: &mut Config, st: &State, inv: &mut Inventory) -> Result<(), Strin
     let (sh, th) = (cfg.source_host(st), cfg.target_host(st));
     let there = sys::shares(&th).map_err(|e| connect::why(&e, &cfg.target))?;
     let letters: Vec<String> = inv.volumes.iter().map(|v| v.letter.clone()).collect();
-    default_map(cfg, st, &letters);
+    inv.target_disks = ('D'..='Z').filter_map(|c| sys::free_space(&cfg.target_path(st, &format!("{c}:\\"))).map(|f| (c.to_string(), f.0))).collect();
+    default_map(cfg, &inv.target_disks, &letters);
     let live: Vec<Share> = inv.shares.iter().filter(|s| !inv.missing.contains(&s.name)).cloned().collect();
     let mut pts: Vec<Point> = vec![];
     let mut push = |level, text: String, list: Vec<String>| pts.push(Point { level, text, list });
@@ -404,7 +474,7 @@ fn target(cfg: &mut Config, st: &State, inv: &mut Inventory) -> Result<(), Strin
     let mut need: BTreeMap<String, u64> = BTreeMap::new();
     for v in &mut inv.volumes {
         match cfg.map(&format!("{}:\\", v.letter)) {
-            None => push(Level::Bloquant, format!("Le disque {}: n'a pas de destination sur la cible", v.letter), vec!["Indiquez un disque ou un dossier dans le tableau DISQUES, par exemple E:\\Disque-F, puis refaites l'inventaire.".into()]),
+            None => push(Level::Bloquant, format!("Le disque {}: n'a pas de destination sur la cible", v.letter), vec!["Indiquez un dossier d'entrée dans la carte DESTINATION, par exemple E:\\Serveur, puis cliquez sur « Vérifier la cible… ».".into()]),
             Some(d) => {
                 let vol = d[..2].to_uppercase();
                 v.target_free = sys::free_space(&cfg.target_path(st, &format!("{vol}\\"))).map(|f| f.0);
@@ -412,11 +482,16 @@ fn target(cfg: &mut Config, st: &State, inv: &mut Inventory) -> Result<(), Strin
             }
         }
     }
+    // Marge de 5 % ; ce que la migration a déjà copié n'est plus à écrire.
+    let short = |free: u64, n: u64| st.owned.is_empty() && free < n + n / 20;
+    for v in &mut inv.volumes {
+        let n = cfg.map(&format!("{}:\\", v.letter)).and_then(|d| need.get(&d[..2].to_uppercase()).copied()).unwrap_or(0);
+        v.short = v.target_free.is_some_and(|f| short(f, n));
+    }
     for (vol, n) in &need {
         match sys::free_space(&cfg.target_path(st, &format!("{vol}\\"))) {
             None => push(Level::Bloquant, format!("Le disque {vol} de la cible est introuvable"), vec!["Créez-le, ou choisissez une autre destination.".into()]),
-            // Marge de 5 % ; ce que la migration a déjà copié n'est plus à écrire.
-            Some((free, _)) if st.owned.is_empty() && free < n + n / 20 => push(Level::Bloquant, format!("Place insuffisante sur {vol} de la cible"), vec![format!("Il faut {} et il reste {}.", crate::engine::report::human_bytes(n + n / 20), crate::engine::report::human_bytes(free))]),
+            Some((free, _)) if short(free, *n) => push(Level::Bloquant, format!("Place insuffisante sur {vol} de la cible"), vec![format!("Il faut {} et il reste {}.", crate::engine::report::human_bytes(n + n / 20), crate::engine::report::human_bytes(free))]),
             _ => {}
         }
     }

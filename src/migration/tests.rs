@@ -12,6 +12,20 @@ fn cfg(v: Vec<VolMap>) -> Config {
 }
 
 #[test]
+fn entry_folder() {
+    let mut c = cfg(vec![vm("E", "E:\\"), vm("F", ""), vm("G", "")]);
+    c.set_entry("E:/LIS3/");
+    assert_eq!(c.map("G:\\Data\\Labo").as_deref(), Some("E:\\LIS3\\G\\Data\\Labo"));
+    assert!(c.validate().is_ok());
+    c.set_entry("d:");
+    assert_eq!((c.volumes[1].dest.as_str(), c.validate().is_ok()), ("d:\\F", true));
+    for bad in ["C:\\LIS3", "c:", "E", "LIS3", "E:LIS3", "E:\\a\\..\\b", "E:\\a?", "E:\\a\\\\b", "\\\\nas\\x"] {
+        c.set_entry(bad);
+        assert!(c.validate().is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn code() {
     assert!(!check_code("") && !check_code("fgjh") && !check_code("71642b4c"));
     assert_eq!(CODE_SHA256.len(), 64);
@@ -156,12 +170,17 @@ mod passes {
         fs::set_permissions(a.join("E/Data/Compta/secret"), fs::Permissions::from_mode(0o700)).unwrap();
         std::os::unix::fs::symlink("/etc", a.join("E/Data/lien")).unwrap();
         let shares = vec![share("Compta", "E:\\Data\\Compta"), share("Data", "E:\\Data"), share("Perdu", "E:\\Absent"), share("Sys", "C:\\Outils")];
+        fs::create_dir_all(b.join("E")).unwrap();
         fs::write(base.join("srv-a.shares.json"), serde_json::to_vec(&shares).unwrap()).unwrap();
         let mut c = Config { test_roots: Some((a.clone(), b.clone())), ..cfg(vec![]) };
         let mut st = State::default();
 
         let inv = inventory::run(&mut c, &st, &Prog::default()).unwrap();
-        assert_eq!(c.volumes, vec![vm("E", "E:\\")]);
+        // La cible a un seul disque : tout ira dans un dossier d'entrée proposé dessus.
+        assert_eq!((c.entry.as_str(), c.volumes.clone()), ("E:\\SRV-A", vec![vm("E", "E:\\SRV-A\\E")]));
+        assert_eq!(inv.target_disks.len(), 1);
+        c.set_entry("");
+        c.volumes[0].dest = "E:\\".into();
         assert_eq!((inv.files, inv.missing.clone(), inv.blocking()), (5, vec!["Perdu".to_string()], 0), "{:?}", inv.points);
         assert!(inv.points.iter().any(|p| p.text.contains("C: ignorés")));
         st.inventory = Some(inv);
@@ -182,6 +201,28 @@ mod passes {
         c.volumes[0].dest = String::new();
         let bad = inventory::run(&mut c, &st, &p).unwrap();
         assert_eq!(bad.blocking(), 1, "{:?}", texts(&bad));
+        // Points à régler : revérifiés sans relire la source, y compris un élément illisible depuis disparu.
+        let mut st2 = State { inventory: Some(bad), ..Default::default() };
+        let i2 = st2.inventory.as_mut().unwrap();
+        i2.points.push(inventory::Point {
+            level: inventory::Level::Bloquant,
+            text: "2 élément(s) illisibles sur la source".into(),
+            list: vec![format!("{} : refus", a.join("E/Data/parti.tmp").display()), format!("{} : refus", a.join("E/Data/vide.txt").display())],
+        });
+        assert_eq!(inventory::how(&c, &st2), inventory::How::Target);
+        c.set_entry(" E:/Serveur/ ");
+        let p2 = Prog::default();
+        let good = inventory::run(&mut c, &st2, &p2).unwrap();
+        assert_eq!((good.blocking(), good.files, p2.files.load(Relaxed)), (0, 5, 0), "{:?}", texts(&good));
+        // Copie de test dans le dossier d'entrée : un sous-dossier par disque.
+        let mut st2 = State { inventory: Some(good), ..Default::default() };
+        let only = migrated_shares(&c, &st2);
+        let r = pass::run(&c, &mut st2, &only[..1], Kind::Test, &Prog::default()).unwrap();
+        assert!(r.clean() && b.join("E/Serveur/E/Data/Compta/secret/paie.txt").exists(), "{r:?}");
+        assert!(compare::run(&c, &st2, &only[..1], true, None, &Prog::default()).unwrap().ok());
+        fs::remove_dir_all(b.join("E/Serveur")).unwrap();
+        fs::write(base.join("srv-b.shares.json"), "[]").unwrap();
+        c.set_entry("");
         c.volumes[0].dest = "E:\\".into();
         // Actualisé : le nouveau fichier est compté.
         st.inventory = Some(inv);
@@ -428,6 +469,7 @@ fn real_accounts() {
     crate::test_home();
     let (a, b) = ips.split_once(',').unwrap();
     let mut c = Config { source: a.into(), target: b.into(), share_suffix: "-cible".into(), volumes: vec![vm("D", "D:\\Cible")], ..Default::default() };
+    c.set_entry("D:\\Cible");
     let mut st = State::default();
     let who = |u: &str, p: &str| connect::Typed { user: format!("SERVEUR\\{u}"), password: p.into() };
     let mut go = |x: connect::Typed, y: connect::Typed| {

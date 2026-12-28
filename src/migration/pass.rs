@@ -252,7 +252,7 @@ fn foreign(cfg: &Config, st: &State, local: &str) -> io::Result<Option<String>> 
     let p = cfg.target_path(st, local);
     let list = match sys::list_dir(&p) {
         Ok(l) => l,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) if gone(&e) => return Ok(None),
         Err(e) => return Err(e),
     };
     for e in list {
@@ -556,7 +556,7 @@ pub fn run(cfg: &Config, st: &mut State, shares: &[Share], kind: Kind, prog: &Pr
                 let e = sys::stat(&sp)?;
                 let prev = match sys::stat(&dp) {
                     Ok(e) => Some(e),
-                    Err(x) if x.kind() == io::ErrorKind::NotFound => None,
+                    Err(x) if gone(&x) => None,
                     Err(x) => return Err(x),
                 };
                 let m = make_dir(&sp, &dp, prev.as_ref())?;
@@ -647,7 +647,7 @@ pub fn run(cfg: &Config, st: &mut State, shares: &[Share], kind: Kind, prog: &Pr
                             (l.code, l.detail) = ("REPRISE", "ouvert et verrouillé, à reprendre".into());
                         }
                         // Supprimé de la source depuis la lecture du dossier : la passe suivante le retirera de la cible.
-                        Err(e) if e.kind() == io::ErrorKind::NotFound && sys::stat(&j.src).is_err() => {
+                        Err(e) if gone(&e) && sys::stat(&j.src).is_err() => {
                             a.r.busy.push(p);
                             (l.code, l.detail) = ("REPRISE", "supprimé de la source pendant la copie".into());
                         }

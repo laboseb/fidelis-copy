@@ -68,7 +68,8 @@ pub fn enable_privileges() -> Vec<&'static str> {
     vec![]
 }
 pub fn free_space(p: &Path) -> Option<(u64, u64)> {
-    crate::engine::space::volume_info(p).map(|v| (v.free, v.total))
+    // Comme sous Windows : un disque absent n'a pas de place.
+    p.exists().then(|| crate::engine::space::volume_info(p)).flatten().map(|v| (v.free, v.total))
 }
 pub fn computer_name() -> String {
     std::env::var("FIDELIS_DEMO_HOST").unwrap_or_else(|_| "NOUVEAU-SRV".into())

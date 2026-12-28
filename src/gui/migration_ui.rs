@@ -155,6 +155,9 @@ pub fn install(ui: &AppWindow) {
                 p.cfg.source_after = String::new();
                 p.cfg.target_after = String::new();
                 p.cfg.volumes.clear();
+                p.cfg.entry.clear();
+                g.set_entry("".into());
+                g.set_entry_err("".into());
                 p.cfg.test.clear();
                 p.access.lock().unwrap().clear();
                 g.set_vols(model(vec![]));
@@ -163,6 +166,20 @@ pub fn install(ui: &AppWindow) {
                 p.cfg.target_after = g.get_tgt_after().trim().to_string();
             }
             store(&g, &p);
+        }
+        show(&ui, &s, false);
+    });
+    let (w, s) = (ui.as_weak(), p.clone());
+    g.on_entry_edited(move |t| {
+        let ui = w.unwrap();
+        let g = ui.global::<Mig>();
+        {
+            let mut p = s.borrow_mut();
+            p.cfg.set_entry(&t);
+            p.st.target_changed();
+            g.set_entry_err(p.cfg.check_entry().err().unwrap_or_default().into());
+            store(&g, &p);
+            show_vols(&g, &p);
         }
         show(&ui, &s, false);
     });
@@ -452,6 +469,39 @@ fn picks(g: &Mig, p: &Panel) {
     ));
 }
 
+/// Tableau des disques : destination de chacun et place.
+fn show_vols(g: &Mig, p: &Panel) {
+    let inv = p.st.inventory.as_ref();
+    let stale = inv.is_some_and(|i| i.stale);
+    let disks: Vec<String> = inv.map(|i| i.target_disks.iter().map(|(d, f)| format!("{d}: {} libres", human_bytes(*f))).collect()).unwrap_or_default();
+    g.set_target_disks(disks.join("  ·  ").into());
+    g.set_vols(model(
+        p.cfg
+            .volumes
+            .iter()
+            .map(|v| {
+                let i = inv.and_then(|i| i.volumes.iter().find(|x| x.letter.eq_ignore_ascii_case(&v.letter)));
+                let free = i.and_then(|x| x.target_free).filter(|_| !stale);
+                let short = i.is_some_and(|x| x.short || x.target_free.is_some_and(|f| f < x.bytes) && p.st.owned.is_empty());
+                MigVol {
+                    letter: v.letter.as_str().into(),
+                    shares: i.map(|x| num(x.shares)).unwrap_or_default().into(),
+                    files: i.map(|x| num(x.files)).unwrap_or_default().into(),
+                    size: i.map(|x| human_bytes(x.bytes)).unwrap_or_default().into(),
+                    dest: v.dest.as_str().into(),
+                    place: match free {
+                        Some(f) if short => format!("insuffisante : {} libres", human_bytes(f)),
+                        Some(f) => format!("{} libres", human_bytes(f)),
+                        None => "à vérifier".into(),
+                    }
+                    .into(),
+                    ok: free.is_some() && !short,
+                }
+            })
+            .collect(),
+    ));
+}
+
 /// Affiche l'état. `all` : aussi les champs que l'utilisateur est peut-être en train de remplir.
 fn show(ui: &AppWindow, s: &Shared, all: bool) {
     let g = ui.global::<Mig>();
@@ -489,24 +539,9 @@ fn show(ui: &AppWindow, s: &Shared, all: bool) {
             }
             .into(),
         );
-        g.set_vols(model(
-            cfg.volumes
-                .iter()
-                .map(|v| {
-                    let i = inv.and_then(|i| i.volumes.iter().find(|x| x.letter.eq_ignore_ascii_case(&v.letter)));
-                    let free = i.and_then(|x| x.target_free);
-                    MigVol {
-                        letter: v.letter.as_str().into(),
-                        shares: i.map(|x| num(x.shares)).unwrap_or_default().into(),
-                        files: i.map(|x| num(x.files)).unwrap_or_default().into(),
-                        size: i.map(|x| human_bytes(x.bytes)).unwrap_or_default().into(),
-                        dest: v.dest.as_str().into(),
-                        place: free.filter(|_| !inv.is_some_and(|i| i.stale)).map(|f| format!("{} libres", human_bytes(f))).unwrap_or_else(|| "à vérifier".into()).into(),
-                        ok: free.is_some() && !inv.is_some_and(|i| i.stale),
-                    }
-                })
-                .collect(),
-        ));
+        g.set_entry(cfg.entry.as_str().into());
+        g.set_entry_err(cfg.check_entry().err().unwrap_or_default().into());
+        show_vols(&g, &p);
         picks(&g, &p);
     }
     g.set_title(
@@ -520,7 +555,7 @@ fn show(ui: &AppWindow, s: &Shared, all: bool) {
         .into(),
     );
     g.set_inv(inv.is_some());
-    g.set_inv_stale(inv.is_some_and(|i| i.stale));
+    g.set_inv_stale(inventory::how(cfg, st) == inventory::How::Target);
     if let Some(i) = inv {
         g.set_inv_date(i.date.as_str().into());
         g.set_src_os(i.source_os.as_str().into());
@@ -790,7 +825,7 @@ fn explain(p: &Panel, k: i32, g: &Mig) -> Ask {
     match k {
         INVENTORY if inventory::how(cfg, st) == inventory::How::Target => a(
             format!("Vérifier la cible {t}"),
-            vec![presents(cfg, g), format!("Il contrôle sur {t} les disques, la place disponible et les partages de même nom."), format!("L'inventaire de {s} est gardé : ses fichiers ne sont pas relus. Quelques secondes suffisent.")],
+            vec![presents(cfg, g), format!("Il contrôle sur {t} les disques, la place disponible et les partages de même nom."), format!("L'inventaire de {s} est gardé : seuls les éléments qui étaient illisibles y sont relus. C'est en général très court.")],
             &format!("{read_only} Rien n'est écrit non plus sur {t}."),
             "Destination de chaque disque, place disponible, partages en double, membres des groupes.",
             "Vérifier la cible",
@@ -804,7 +839,7 @@ fn explain(p: &Panel, k: i32, g: &Mig) -> Ask {
         ),
         INVENTORY => a(
             format!("Faire l'inventaire de {s}"),
-            vec![presents(cfg, g), format!("Il lit la liste des partages de {s}, sauf ceux de C:."), "Il parcourt leurs dossiers pour compter les fichiers et lire les droits. Cela peut durer sur un gros serveur.".into(), "Il propose une destination pour chaque disque et liste les points à régler.".into()],
+            vec![presents(cfg, g), format!("Il lit la liste des partages de {s}, sauf ceux de C:."), "Il parcourt leurs dossiers pour compter les fichiers et lire les droits. Cela peut durer sur un gros serveur.".into(), "Il propose un dossier d'entrée sur la cible et liste les points à régler.".into()],
             &format!("{read_only} Rien n'est écrit non plus sur {t}. Le rapport est rangé dans le dossier de Fidelis."),
             "Place disponible, partages en double, dossiers illisibles, comptes locaux, membres des groupes, liens et fichiers chiffrés.",
             "Faire l'inventaire",

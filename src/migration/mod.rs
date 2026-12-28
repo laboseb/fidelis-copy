@@ -51,6 +51,9 @@ pub struct Config {
     /// Noms après la bascule.
     pub source_after: String,
     pub target_after: String,
+    /// Dossier d'entrée sur la cible, ex. « E:\LIS3 » : tout y est rangé, un sous-dossier par disque.
+    /// Vide : une destination par disque.
+    pub entry: String,
     pub volumes: Vec<VolMap>,
     /// Partages choisis pour le test.
     pub test: Vec<String>,
@@ -75,6 +78,7 @@ impl Default for Config {
             target: sys::computer_name(),
             source_after: String::new(),
             target_after: String::new(),
+            entry: String::new(),
             volumes: vec![],
             test: vec![],
             rest_mbs: 40,
@@ -311,6 +315,25 @@ fn same_host(a: &str, b: &str) -> bool {
     short(a) == short(b)
 }
 
+/// Fichier ou dossier disparu. Un serveur injoignable donne d'autres codes, qui restent des erreurs.
+fn gone(e: &std::io::Error) -> bool {
+    matches!(e.raw_os_error(), Some(2 | 3))
+}
+
+/// Ce serveur est-il cet ordinateur, désigné par son nom ou par l'une de ses adresses ?
+fn is_here(host: &str) -> bool {
+    match host.trim().parse::<std::net::IpAddr>() {
+        // Seule une adresse de cet ordinateur peut être réservée ; rien n'est envoyé.
+        Ok(ip) => !ip.is_loopback() && !ip.is_unspecified() && std::net::UdpSocket::bind((ip, 0)).is_ok(),
+        Err(_) => same_host(host, &sys::computer_name()),
+    }
+}
+
+/// Sous-dossier d'un disque de la source dans le dossier d'entrée.
+pub fn in_entry(entry: &str, letter: &str) -> String {
+    format!("{}\\{letter}", entry.trim_end_matches('\\'))
+}
+
 /// Lettre du disque d'un chemin local (« E:\Compta » → « E »).
 pub fn letter(path: &str) -> Option<String> {
     let mut c = path.chars();
@@ -335,6 +358,7 @@ impl Config {
         if self.share_suffix.is_empty() && same_host(&self.source, &self.target) {
             return Err("La source et la cible sont le même serveur.".into());
         }
+        self.check_entry()?;
         for v in &self.volumes {
             if is_system(&v.letter) || is_system(&v.dest) || (v.letter.len() == 1 && v.letter.eq_ignore_ascii_case("C")) {
                 return Err("Le disque C: est exclu : rien n'est repris du C: de la source, rien n'est écrit sur le C: de la cible.".into());
@@ -352,14 +376,40 @@ impl Config {
         }
         Ok(())
     }
+    /// Change le dossier d'entrée : chaque disque de la source y a son sous-dossier.
+    pub fn set_entry(&mut self, text: &str) {
+        let t = text.trim().replace('/', "\\");
+        let t = t.trim_end_matches('\\');
+        self.entry = if t.len() == 2 && t.ends_with(':') { format!("{t}\\") } else { t.to_string() };
+        if !self.entry.is_empty() {
+            for v in &mut self.volumes {
+                v.dest = in_entry(&self.entry, &v.letter);
+            }
+        }
+    }
+    pub fn check_entry(&self) -> Result<(), String> {
+        let e = &self.entry;
+        if e.is_empty() {
+            return Ok(());
+        }
+        if is_system(e) {
+            return Err("Le disque C: de la cible est exclu : choisissez un dossier sur un autre disque.".into());
+        }
+        let rest = e.get(2..).unwrap_or("");
+        let named = |n: &str| !n.is_empty() && !n.ends_with(['.', ' ']) && !n.contains([':', '*', '?', '"', '<', '>', '|']);
+        if letter(e).is_none() || !rest.starts_with('\\') || (rest.len() > 1 && !rest[1..].split('\\').all(named)) {
+            return Err("Dossier d'entrée : écrivez un disque puis un nom de dossier, par exemple E:\\Serveur.".into());
+        }
+        Ok(())
+    }
     /// Nom de serveur à passer aux fonctions réseau (vide = ce PC).
     pub fn source_host(&self, s: &State) -> String {
         let h = if s.source_renamed { &self.source_after } else { &self.source };
-        if same_host(h, &sys::computer_name()) { String::new() } else { h.trim().to_string() }
+        if is_here(h) { String::new() } else { h.trim().to_string() }
     }
     pub fn target_host(&self, s: &State) -> String {
         let h = if s.target_renamed { &self.target_after } else { &self.target };
-        if same_host(h, &sys::computer_name()) { String::new() } else { h.trim().to_string() }
+        if is_here(h) { String::new() } else { h.trim().to_string() }
     }
     fn full(&self, host: &str, local: &str, target: bool) -> PathBuf {
         if let Some((a, b)) = &self.test_roots {

@@ -454,6 +454,11 @@ export global Mig {
     in property <bool> names-editable;
     callback names-edited();
     callback dest-edited(int, string);
+    // Dossier d'entrée sur la cible
+    in-out property <string> entry;
+    in property <string> entry-err;
+    in property <string> target-disks;
+    callback entry-edited(string);
     // Compte utilisé pour joindre les serveurs
     in property <string> acc-session;
     // Un mot de passe est à ressaisir ; la cible est cet ordinateur ; comptes déjà connus.
@@ -794,7 +799,23 @@ component MigPage inherits VerticalLayout {
                 Stat { horizontal-stretch: 1; label: "À RÉGLER"; value: Mig.n-block; vcolor: Mig.n-block == 0 ? Theme.ok : Theme.err; sub: Mig.n-block == 0 ? "vous pouvez continuer" : "avant de continuer"; }
             }
             if Mig.view == 0 && Mig.vols.length > 0: MigCard {
-                title: "DISQUES";
+                title: "DESTINATION";
+                HorizontalLayout {
+                    spacing: 16px;
+                    VerticalLayout {
+                        width: 340px;
+                        alignment: center;
+                        Field { label: "DOSSIER D'ENTRÉE SUR LA CIBLE"; label-color: Theme.acc; LineEdit { text <=> Mig.entry; enabled: Mig.editable && !Mig.busy; placeholder-text: "Ex. E:\\Serveur"; edited(t) => { Mig.entry-edited(t); } } }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 6px;
+                        Text { text: Mig.entry-err != "" ? Mig.entry-err : "Tout est rangé dans ce seul dossier, avec un sous-dossier par disque de la source. Fidelis le crée s'il n'existe pas. Les utilisateurs gardent les mêmes noms de partage."; color: Mig.entry-err != "" ? Theme.err : Theme.mu; font-size: 13px; wrap: word-wrap; }
+                        if Mig.target-disks != "": Text { text: "Place sur la cible, sans C:  ·  " + Mig.target-disks; color: Theme.tx; font-size: 12.5px; wrap: word-wrap; }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.line; }
                 HorizontalLayout { spacing: 12px; MigHead { w: 1; text: "SOURCE"; } MigHead { w: 1; text: "PARTAGES"; } MigHead { w: 1; text: "FICHIERS"; } MigHead { w: 1; text: "OCCUPÉ"; } MigHead { w: 2; text: "DESTINATION SUR LA CIBLE"; } MigHead { w: 2; text: "PLACE"; } }
                 for v[i] in Mig.vols: HorizontalLayout {
                     spacing: 12px;
@@ -803,7 +824,8 @@ component MigPage inherits VerticalLayout {
                     MigCell { w: 1; text: v.shares; }
                     MigCell { w: 1; text: v.files; }
                     MigCell { w: 1; text: v.size; }
-                    LineEdit { horizontal-stretch: 2; min-width: 0px; preferred-width: 0px; text: v.dest; enabled: Mig.editable && !Mig.busy; placeholder-text: "Ex. E:\\ ou E:\\Disque-" + v.letter; edited(t) => { Mig.dest-edited(i, t); } }
+                    if Mig.entry != "": MigCell { w: 2; text: v.dest; font-family: Theme.mono; }
+                    if Mig.entry == "": LineEdit { horizontal-stretch: 2; min-width: 0px; preferred-width: 0px; text: v.dest; enabled: Mig.editable && !Mig.busy; placeholder-text: "Ex. E:\\ ou E:\\Disque-" + v.letter; edited(t) => { Mig.dest-edited(i, t); } }
                     MigCell { w: 2; text: v.place; color: v.ok ? Theme.ok : Theme.err; }
                 }
             }
