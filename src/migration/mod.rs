@@ -138,7 +138,14 @@ fn load<T: Default + for<'a> Deserialize<'a>>(name: &str) -> Result<T, String> {
     }
 }
 pub fn load_config() -> Result<Config, String> {
-    load("config.json")
+    #[allow(unused_mut)]
+    let mut c: Config = load("config.json")?;
+    // Hors Windows : dossiers d'exemple, pour essayer le volet et préparer les captures.
+    #[cfg(not(windows))]
+    if let Some(d) = std::env::var_os("FIDELIS_DEMO_MIGRATION") {
+        c.test_roots = Some((Path::new(&d).join("source"), Path::new(&d).join("cible")));
+    }
+    Ok(c)
 }
 pub fn save_config(c: &Config) -> Result<(), String> {
     save("config.json", c)

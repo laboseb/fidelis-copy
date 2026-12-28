@@ -472,9 +472,9 @@ pub fn group_members(server: &str) -> io::Result<Vec<(String, String, Vec<(Strin
 }
 
 /// Relance l'application avec les droits administrateur (fenêtre visible).
-pub fn relaunch_as_admin() -> Result<(), String> {
+pub fn relaunch_as_admin(exe: Option<&Path>) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = exe.map(Path::to_path_buf).map_or_else(|| std::env::current_exe().map_err(|e| e.to_string()), Ok)?;
     let (verb, file) = (wide("runas"), wide(exe.as_os_str()));
     let r = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), 1) };
     if r as usize > 32 { Ok(()) } else { Err("Windows n'a pas accordé les droits administrateur.".into()) }

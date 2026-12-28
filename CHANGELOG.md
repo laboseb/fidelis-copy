@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 1.9.0 (28/12/2026), version d'essai
+
+- Fonction réservée à l'administrateur, masquée par défaut.
+
 ## 1.8.0 (28/12/2026), copier les fichiers ouverts
 
 - Carte MODE : option « Copier les fichiers ouverts ». Un fichier verrouillé par un autre programme (Outlook, base de données…) est copié depuis un cliché instantané Windows (VSS) du disque source, puis vérifié par empreinte. Le cliché est supprimé à la fin.

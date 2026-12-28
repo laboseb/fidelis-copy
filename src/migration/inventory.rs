@@ -353,6 +353,8 @@ pub fn run(cfg: &mut Config, st: &State, prog: &Prog) -> Result<Inventory, Strin
     if live.is_empty() {
         push(Level::Bloquant, "Aucun partage à reprendre en dehors de C:".into(), vec![]);
     }
+    // Ce qui demande une décision d'abord.
+    pts.sort_by_key(|p| p.level as u8);
     for p in &mut pts {
         p.list.truncate(1000);
     }

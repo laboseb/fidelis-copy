@@ -107,6 +107,6 @@ pub fn account(_server: &str, sid: &str) -> Account {
 pub fn group_members(_server: &str) -> io::Result<Vec<(String, String, Vec<(String, String)>)>> {
     Ok(vec![])
 }
-pub fn relaunch_as_admin() -> Result<(), String> {
+pub fn relaunch_as_admin(_exe: Option<&Path>) -> Result<(), String> {
     Err("disponible sous Windows".into())
 }

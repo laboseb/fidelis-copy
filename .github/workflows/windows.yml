@@ -72,9 +72,10 @@ jobs:
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           foreach ($n in 'Data', 'Isole') {
-            robocopy "S:\$n" "T:\$n" /L /MIR /COPYALL /DCOPY:DAT /B /XJ /SECFIX /TIMFIX /NP /NDL /R:0 /W:0
+            # « Modified » = seule l'heure interne de NTFS diffère (ChangeTime, propre à chaque disque).
+            $o = robocopy "S:\$n" "T:\$n" /L /MIR /COPYALL /DCOPY:DAT /B /XJ /SECFIX /TIMFIX /NP /NDL /R:0 /W:0
             Write-Host "robocopy $n : $LASTEXITCODE"
-            if ($LASTEXITCODE -ne 0) { throw "robocopy voit des différences dans $n" }
+            if (($LASTEXITCODE -band 14) -or ($o -match 'New File|Newer|Older|Changed|Tweaked|EXTRA')) { $o; throw "robocopy voit des différences dans $n" }
           }
           $bad = 0
           foreach ($p in @('Data', 'Data\commun.txt', 'Data\Compta', 'Data\Compta\bilan été.txt', 'Data\Plans', 'Data\Plans\cache.txt', 'Isole')) {
@@ -94,6 +95,25 @@ jobs:
           if (Test-Path 'T:\Prive') { throw 'un dossier non partagé a été copié' }
           if ((Get-Content 'T:\Data\Plans\plan.txt' -Stream Zone.Identifier) -ne '[ZoneTransfer]') { throw 'flux perdu' }
           exit 0
+      - name: Coupure des accès (marche à suivre donnée par le volet)
+        shell: pwsh
+        run: |
+          $pw = "Essai-$(Get-Random)-Zz!"
+          Set-LocalUser mig_rh -Password (ConvertTo-SecureString $pw -AsPlainText -Force)
+          net use \\localhost\Compta $pw /user:mig_rh
+          if ($LASTEXITCODE) { throw "l'utilisateur devrait entrer avant la coupure" }
+          net use \\localhost\Compta /delete /y
+          net pause lanmanserver
+          net session /delete /y
+          Start-Sleep 2
+          net use \\localhost\Compta $pw /user:mig_rh
+          if (-not $LASTEXITCODE) { throw "l'utilisateur entre encore pendant la coupure" }
+          if (-not (Test-Path '\\127.0.0.1\S$\Data\commun.txt')) { throw "l'administrateur n'entre plus" }
+          net view \\127.0.0.1 /all
+          if ($LASTEXITCODE) { throw 'la liste des partages est illisible pendant la coupure' }
+          net continue lanmanserver
+          net use \\localhost\Compta $pw /user:mig_rh
+          exit $LASTEXITCODE
 
   windows:
     runs-on: windows-latest
