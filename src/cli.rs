@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-pub const USAGE: &str = "Fidelis Copy 1.8.0 - copie de fichiers rapide et vérifiée
+pub const USAGE: &str = "Fidelis Copy 1.8.1 - copie de fichiers rapide et vérifiée
 
 UTILISATION
   fidelisc copy <source>... --to <destination> [options]
@@ -27,7 +27,7 @@ OPTIONS DE COPIE
   --exclude-list <nom>  Applique une liste d'exclusion enregistrée (répétable)
   --limit <Mo/s>        Limite de débit
   --no-verify           Ne relit pas la destination
-  --acl                 Copie les droits NTFS
+  --acl                 Copie les droits NTFS des fichiers et des dossiers
   --open-files          Copie aussi les fichiers ouverts dans un autre programme, depuis un
                         cliché instantané du disque (droits administrateur)
   --no-open-files       Ne copie pas les fichiers verrouillés : ils sont notés en erreur

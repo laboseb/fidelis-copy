@@ -1,5 +1,17 @@
 # Historique des versions
 
+## 1.8.1 (28/12/2026), droits NTFS fidèles
+
+Option « Copier les droits NTFS (ACL) » :
+
+- Correctif : un fichier dont l'héritage est bloqué perdait ce blocage et reprenait les droits du dossier de destination. Il garde maintenant exactement ses droits.
+- Correctif : les droits des dossiers n'étaient pas copiés. Ils le sont, avant leurs fichiers.
+- Le premier dossier (ou fichier) copié garde les droits qu'il avait sur la source, même si la destination est plus ouverte. Le dossier de destination choisi n'est pas modifié.
+- Un fichier restreint est réservé à l'utilisateur dès sa création, donc jamais lisible par d'autres pendant la copie.
+- Des droits qui ne peuvent pas être reproduits sont une erreur visible dans le journal et le rapport, et non plus un simple message.
+- Relancer la tâche corrige les droits d'une copie faite par une version précédente, même si les fichiers sont identiques.
+- Le propriétaire et l'audit ne sont pas copiés (ils exigent les droits administrateur). Destination FAT32 ou exFAT : avertissement dans le journal.
+
 ## 1.8.0 (28/12/2026), copier les fichiers ouverts
 
 - Carte MODE : option « Copier les fichiers ouverts ». Un fichier verrouillé par un autre programme (Outlook, base de données…) est copié depuis un cliché instantané Windows (VSS) du disque source, puis vérifié par empreinte. Le cliché est supprimé à la fin.

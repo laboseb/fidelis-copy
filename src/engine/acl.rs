@@ -399,12 +399,12 @@ mod tests {
 
         fn run(exe: &str, args: &[&str]) -> String {
             let o = Command::new(exe).args(args).output().unwrap();
-            assert!(o.status.success(), "{exe} {args:?} {}", String::from_utf8_lossy(&o.stdout));
+            assert!(o.status.success(), "{exe} {args:?} {} {}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
             String::from_utf8_lossy(&o.stdout).to_string()
         }
         /// Droits vus par Windows lui-même (SDDL), sans le repère « hérité automatiquement ».
         fn sddl(p: &Path) -> String {
-            run("powershell", &["-NoProfile", "-Command", &format!("(Get-Acl -LiteralPath '{}').GetSecurityDescriptorSddlForm('Access')", p.display())]).trim().replace("D:PAI", "D:P").replace("D:AI", "D:")
+            run("powershell", &["-NoProfile", "-Command", &format!("$p='{}'; $k=if([IO.Directory]::Exists($p)){{[IO.Directory]}}else{{[IO.File]}}; $k::GetAccessControl($p,'Access').GetSecurityDescriptorSddlForm('Access')", p.display())]).trim().replace("D:PAI", "D:P").replace("D:AI", "D:")
         }
 
         #[test]
@@ -444,17 +444,25 @@ mod tests {
             };
             let check = || {
                 let d = dest.join("Partage");
+                let mut bad = vec![];
                 for p in ["secret.txt", "Paie", "Paie/2026", "Paie/2026/bulletin.txt", "public.txt", "Lecture", "Lecture/note.txt"] {
                     let (a, b) = (sddl(&src.join(p)), sddl(&d.join(p)));
                     // public.txt hérite : les mêmes droits, reçus du dossier copié.
                     let norm = |x: &str| if p == "public.txt" { x.replace("ID", "") } else { x.to_string() };
-                    assert_eq!(norm(&a), norm(&b), "{p}");
+                    if norm(&a) != norm(&b) {
+                        bad.push(format!("{p} : {a} → {b}"));
+                    }
                 }
                 for p in [dest.join("Partage"), dest.join("public.txt")] {
                     let x = sddl(&p);
-                    assert!(x.starts_with("D:P") && !x.contains(";BU)"), "la destination ouverte ne doit pas s'ajouter : {x}");
+                    if !x.starts_with("D:P") || x.contains(";BU)") {
+                        bad.push(format!("la destination ouverte ne doit pas s'ajouter : {x}"));
+                    }
                 }
-                assert_eq!(sddl(&dest), before, "le dossier choisi garde ses droits");
+                if sddl(&dest) != before {
+                    bad.push(format!("le dossier choisi garde ses droits : {before} → {}", sddl(&dest)));
+                }
+                assert!(bad.is_empty(), "{bad:#?}");
             };
             go();
             check();

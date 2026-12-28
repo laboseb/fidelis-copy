@@ -1208,7 +1208,7 @@ export component AppWindow inherits Window {
                                         spacing: 6px;
                                         Row {
                                             CheckBox { tip: "Relit chaque fichier copié et compare son empreinte avec l'original. À laisser coché : c'est la garantie d'une copie fidèle."; text: "Relire et vérifier la destination"; checked <=> root.verify; enabled: !root.running && !root.lock-verify; }
-                                            CheckBox { tip: "Reproduit les autorisations d'accès des fichiers. Utile surtout entre serveurs."; text: "Copier les droits NTFS (ACL)"; checked <=> root.acl; enabled: !root.running; }
+                                            CheckBox { tip: "Reproduit les autorisations d'accès des fichiers et des dossiers : ce qui est restreint le reste. Utile surtout entre serveurs."; text: "Copier les droits NTFS (ACL)"; checked <=> root.acl; enabled: !root.running; }
                                         }
                                         Row {
                                             CheckBox { tip: "Oblige Windows à écrire réellement chaque fichier avant de passer au suivant. Plus sûr si une clé USB est retirée ou en cas de coupure de courant."; text: "Écriture garantie sur disque"; checked <=> root.flush; enabled: !root.running; }
