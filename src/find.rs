@@ -203,7 +203,6 @@ pub fn invalid(c: &Criterion) -> bool {
 fn quick_match(quick: &str, s: &RunSummary) -> bool {
     let all = [
         text(s, 0),
-        text(s, 1),
         text(s, 2),
         s.started.clone(),
         (s.files_ok + s.files_same).to_string(),
@@ -212,7 +211,6 @@ fn quick_match(quick: &str, s: &RunSummary) -> bool {
         choice(s, 7).into(),
         format!("{} erreur(s)", s.errors),
         choice(s, 8).into(),
-        choice(s, 9).into(),
         choice(s, 10).into(),
     ];
     let all = fold(&all.join("\n"));

@@ -1594,7 +1594,8 @@ export component AppWindow inherits Window {
             }
 
             // Page 2 : historique
-            if root.page == 2: VerticalLayout {
+            // Écran peu haut ou recherche longue : la page défile.
+            if root.page == 2: ScrollView { VerticalLayout {
                 padding: 28px;
                 padding-left: 32px;
                 padding-right: 32px;
@@ -1670,7 +1671,7 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                 }
-                                if !line.full: VerticalLayout { alignment: center; Chip { text: "ET"; tip: "Ajouter une condition à cette ligne : toutes les conditions de la ligne doivent être remplies."; clicked => { root.find-add(li); } } }
+                                if !line.full && !(Theme.narrow && line.crits.length >= 2): VerticalLayout { alignment: center; Chip { text: "ET"; tip: "Ajouter une condition à cette ligne : toutes les conditions de la ligne doivent être remplies."; clicked => { root.find-add(li); } } }
                                 Rectangle { horizontal-stretch: 0.01; min-width: 0px; }
                             }
                         }
@@ -1689,15 +1690,16 @@ export component AppWindow inherits Window {
                             property <length> u: (self.width - 32px - 60px) / 105;
                             height: 40px;
                             HorizontalLayout {
+                                x: 0px;
                                 padding-left: 16px;
                                 padding-right: 16px;
                                 spacing: 10px;
-                                Lbl { text: "TÂCHE"; width: hdr.u * 30; horizontal-alignment: left; vertical-alignment: center; }
+                                Lbl { text: "TÂCHE"; width: hdr.u * 28; horizontal-alignment: left; vertical-alignment: center; }
                                 Lbl { text: "DATE"; width: hdr.u * 17; horizontal-alignment: left; vertical-alignment: center; }
                                 Lbl { text: "FICHIERS"; width: hdr.u * 9; horizontal-alignment: right; vertical-alignment: center; }
                                 Lbl { text: "VOLUME"; width: hdr.u * 10; horizontal-alignment: right; vertical-alignment: center; }
                                 Lbl { text: "DURÉE"; width: hdr.u * 9; horizontal-alignment: right; vertical-alignment: center; }
-                                Lbl { text: "EMPREINTE"; width: hdr.u * 10; horizontal-alignment: center; vertical-alignment: center; }
+                                Lbl { text: "EMPREINTE"; width: hdr.u * 12; horizontal-alignment: center; vertical-alignment: center; }
                                 Lbl { text: "RÉSULTAT"; width: hdr.u * 20; horizontal-alignment: left; vertical-alignment: center; }
                             }
                         }
@@ -1708,11 +1710,12 @@ export component AppWindow inherits Window {
                                 height: 52px;
                                 background: i == root.hist-sel ? #F2924F22 : (ta.has-hover ? Theme.pn2 : transparent);
                                 HorizontalLayout {
+                                    x: 0px;
                                     padding-left: 16px;
                                     padding-right: 16px;
                                     spacing: 10px;
                                     VerticalLayout {
-                                        width: row.u * 30;
+                                        width: row.u * 28;
                                         alignment: center;
                                         spacing: 3px;
                                         HorizontalLayout {
@@ -1736,7 +1739,7 @@ export component AppWindow inherits Window {
                                     Text { text: h.files; width: row.u * 9; horizontal-alignment: right; color: Theme.tx; font-size: 13px; vertical-alignment: center; }
                                     Text { text: h.volume; width: row.u * 10; horizontal-alignment: right; color: Theme.tx; font-size: 13px; vertical-alignment: center; }
                                     Text { text: h.duration; width: row.u * 9; horizontal-alignment: right; color: Theme.tx; font-family: Theme.mono; font-size: 12px; vertical-alignment: center; }
-                                    Text { text: h.algo; width: row.u * 10; horizontal-alignment: center; color: Theme.tx; font-family: Theme.mono; font-size: 12px; vertical-alignment: center; }
+                                    Text { text: h.algo; width: row.u * 12; horizontal-alignment: center; color: Theme.tx; font-family: Theme.mono; font-size: 12px; vertical-alignment: center; }
                                     Text { text: "● " + h.result; width: row.u * 20; color: h.ok ? Theme.ok : Theme.acc; font-weight: 600; font-size: 13px; vertical-alignment: center; overflow: elide; }
                                 }
                                 ta := TouchArea { mouse-cursor: pointer; clicked => { root.hist-sel = i; root.hist-select(i); } }
@@ -1794,7 +1797,7 @@ export component AppWindow inherits Window {
                     }
                 }
                 Text { text: root.toast == "" ? "" : "⚠  " + root.toast; font-size: 13px; color: Theme.err; font-weight: 700; wrap: word-wrap; opacity: root.toast == "" ? 1 : 0.6 + 0.4 * Math.sin(animation-tick() / 180ms * 1rad); }
-            }
+            } }
 
             // Page 3 : paramètres
             if root.page == 3: VerticalLayout {
