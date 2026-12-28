@@ -166,7 +166,9 @@ jobs:
           Get-SmbShare | Format-Table Name, Path
           icacls 'D:\Cible\Source\Compta'
           if ($r) { throw "essai en échec ($r)" }
-          if ((Get-Content 'D:\Cible\Source\Compta\deux.txt') -ne 'deux') { throw 'copie absente' }
+          # Les droits copiés interdisent la lecture directe à ce compte : relecture en mode sauvegarde.
+          robocopy 'D:\Cible\Source\Compta' "$d\relu" deux.txt /B /COPY:DT /NP | Out-Null
+          if ((Get-Content "$d\relu\deux.txt") -ne 'deux') { throw 'copie absente' }
           exit 0
 
   ordinaire:
