@@ -194,12 +194,6 @@ fn real_windows() {
     crate::test_home();
     let mut c = Config { source: "127.0.0.1".into(), share_suffix: "-cible".into(), volumes: vec![vm("S", "T:\\")], ..Default::default() };
     let mut st = State::default();
-    // Toute la migration se fait avec un compte choisi pour la source, différent de la session Windows.
-    if let Ok(pw) = std::env::var("FIDELIS_TEST_COMPTES") {
-        let t = connect::Typed { user: format!("{}\\mig_admin", sys::computer_name()), password: pw };
-        connect::connect(&mut c, &st, &[t, Default::default()], false).1.unwrap();
-        assert!(sys::who("127.0.0.1").is_some());
-    }
     let show = |c: &compare::Comparison| {
         for d in &c.diffs {
             println!("{:?} | {} | {} | {}", d.what, d.path, d.source, d.target);
@@ -262,25 +256,25 @@ fn server_names_and_accounts() {
     assert!(connect::why(&no, "LIS3").contains("n'y est pas administrateur"));
 }
 
-/// Vrais comptes, préparés par le workflow GitHub : un administrateur et un utilisateur simple du serveur.
+/// Vrais comptes et vrai réseau, préparés par le workflow GitHub : ce programme tourne dans un conteneur, comme sur
+/// un PC, et joint un serveur par deux adresses (la source et la cible), chacune avec son compte.
 #[cfg(windows)]
 #[test]
 fn real_accounts() {
-    let Ok(pw) = std::env::var("FIDELIS_TEST_COMPTES") else { return };
+    let (Ok(pw), Ok(ips)) = (std::env::var("FIDELIS_TEST_COMPTES"), std::env::var("FIDELIS_TEST_SERVEURS")) else { return };
     crate::test_home();
-    let c = Config { source: "127.0.0.1".into(), share_suffix: "-x".into(), ..Default::default() };
-    let host = sys::computer_name();
-    // La source et la cible sont le même serveur, sous deux noms : chacune reçoit son compte.
-    let mut c = Config { target: host.clone(), ..c };
-    let st = State::default();
-    let who = |u: &str, p: &str| connect::Typed { user: format!("{host}\\{u}"), password: p.into() };
-    // La cible est ici cet ordinateur, joint sans réseau : on force le passage par son adresse.
-    c.target = "localhost".into();
-    let mut go = |a: connect::Typed, b: connect::Typed| {
-        let (l, r) = connect::connect(&mut c, &st, &[a, b], false);
+    let (a, b) = ips.split_once(',').unwrap();
+    let mut c = Config { source: a.into(), target: b.into(), share_suffix: "-cible".into(), volumes: vec![vm("D", "D:\\Cible")], ..Default::default() };
+    let mut st = State::default();
+    let who = |u: &str, p: &str| connect::Typed { user: format!("SERVEUR\\{u}"), password: p.into() };
+    let mut go = |x: connect::Typed, y: connect::Typed| {
+        let (l, r) = connect::connect(&mut c, &State::default(), &[x, y], false);
         println!("{l:?}\n{r:?}");
         (l.iter().map(|x| x.ok).collect::<Vec<_>>(), r.err().unwrap_or_default())
     };
+    // La session Windows du « PC » n'est connue de personne.
+    let r = go(Default::default(), Default::default());
+    assert_eq!(r.0, [false, false]);
     let r = go(who("mig_admin", "faux mot de passe"), who("mig_admin2", &pw));
     assert!(r.0 == [false, true] && r.1.contains("mot de passe incorrect"), "{r:?}");
     let r = go(who("mig_admin", &pw), who("mig_simple", &pw));
@@ -290,14 +284,30 @@ fn real_accounts() {
     // Déjà connus : pas de mot de passe à ressaisir.
     let r = go(who("mig_admin", ""), who("mig_admin2", ""));
     assert!(r.0 == [true, true] && r.1.is_empty(), "{r:?}");
-    // Les deux identités sont bien vues par le serveur, en même temps, chacune sous son nom.
-    let (_f, _g) = (sys::list_dir(Path::new(r"\\?\UNC\127.0.0.1\S$\")).unwrap(), sys::list_dir(Path::new(r"\\?\UNC\localhost\S$\")).unwrap());
-    let seen = sys::sessions("").unwrap().join(" ").to_lowercase();
-    println!("sessions : {seen}");
-    assert!(seen.contains("mig_admin ") && seen.contains("mig_admin2 "), "{seen}");
-    let r = go(Default::default(), Default::default());
-    assert!(r.0 == [true, true] && r.1.is_empty(), "session Windows : {r:?}");
-    let r = connect::check(&Config { source: "serveur-absent-xyz".into(), ..c.clone() }, &State::default());
-    println!("{r:?}");
-    assert!(!r[0].ok && r[0].text.contains("introuvable"));
+    // Chaque adresse voit l'autre compte : les deux servent en même temps.
+    let (x, y) = (sys::sessions(a).unwrap().join(" "), sys::sessions(b).unwrap().join(" "));
+    println!("sessions : {x} | {y}");
+    assert!(x.contains("mig_admin2 ") && y.contains("mig_admin "));
+
+    let inv = inventory::run(&mut c, &st, &Prog::default()).unwrap();
+    for p in &inv.points {
+        println!("{:?} {} {:?}", p.level, p.text, p.list.iter().take(4).collect::<Vec<_>>());
+    }
+    assert_eq!(inv.blocking(), 0);
+    assert!(inv.points.iter().any(|p| p.text.contains("ni la source ni la cible")));
+    st.inventory = Some(inv);
+    let all = migrated_shares(&c, &st);
+    assert_eq!(all.len(), 1);
+    let r = pass::run(&c, &mut st, &all, Kind::Complete, &Prog::default()).unwrap();
+    println!("{} {:?}", r.summary(), r.errors);
+    assert!(r.clean() && r.copied == 2);
+    let k = compare::run(&c, &st, &all, true, &Prog::default()).unwrap();
+    for d in &k.diffs {
+        println!("{:?} | {} | {} | {}", d.what, d.path, d.source, d.target);
+    }
+    assert!(k.ok());
+    let absent = Config { source: "192.0.2.1".into(), ..c };
+    let l = connect::check(&absent, &State::default());
+    println!("{l:?}");
+    assert!(!l[0].ok && l[0].text.contains("introuvable"));
 }

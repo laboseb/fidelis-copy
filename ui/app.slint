@@ -549,6 +549,8 @@ export global Mig {
     callback go();
     // Liste détaillée
     in-out property <bool> list-open;
+    // Échec : fenêtre plus petite, avec un bouton pour fermer.
+    in property <bool> list-fail;
     in property <string> list-title;
     in property <[MigLine]> list;
 }
@@ -761,7 +763,7 @@ component MigPage inherits VerticalLayout {
                 for a in Mig.access: HorizontalLayout {
                     spacing: 12px;
                     VerticalLayout { alignment: center; MigPill { width: 84px; text: a.ok ? "OK" : "REFUSÉ"; c: a.ok ? Theme.ok : Theme.err; } }
-                    Text { text: a.server; color: Theme.tx; font-family: Theme.mono; font-size: 13px; font-weight: 700; vertical-alignment: center; }
+                    Text { width: 130px; overflow: elide; text: a.server; color: Theme.tx; font-family: Theme.mono; font-size: 13px; font-weight: 700; vertical-alignment: center; }
                     Text { text: a.text; color: Theme.tx; font-size: 13.5px; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
                 }
             }
@@ -983,7 +985,7 @@ component MigOverlay inherits Rectangle {
     }
     if Mig.list-open: Card {
         width: min(860px, parent.width - 60px);
-        height: min(600px, parent.height - 40px);
+        height: min(Mig.list-fail ? 290px : 600px, parent.height - 40px);
         VerticalLayout {
             padding: 24px;
             spacing: 14px;
@@ -1006,6 +1008,7 @@ component MigOverlay inherits Rectangle {
                     }
                 }
             }
+            if Mig.list-fail: HorizontalLayout { alignment: end; Btn { text: "J'ai compris"; primary: true; clicked => { Mig.list-open = false; } } }
         }
     }
     if Mig.pick-open: Card {

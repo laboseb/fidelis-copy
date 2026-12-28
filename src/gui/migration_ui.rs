@@ -355,11 +355,13 @@ fn tell(g: &Mig, kind: i32, text: String) {
 fn fail(g: &Mig, title: &str, text: &str) {
     tell(g, 3, text.to_string());
     open_list(g, title, text.split('\n').map(String::from).collect());
+    g.set_list_fail(true);
 }
 fn open_list(g: &Mig, title: &str, l: Vec<String>) {
     g.set_list_title(title.into());
     // « > » marque une commande à copier.
     g.set_list(model(l.iter().map(|x| MigLine { text: x.trim_start_matches("> ").into(), cmd: x.starts_with("> ") }).collect()));
+    g.set_list_fail(false);
     g.set_list_open(true);
 }
 /// Enregistre ce que l'interface vient de changer. Jamais pendant une action : c'est elle qui écrit l'état.
@@ -735,7 +737,7 @@ fn explain(p: &Panel, k: i32, g: &Mig) -> Ask {
         INVENTORY => a(
             format!("Faire l'inventaire de {s}"),
             vec![presents(cfg, g), format!("Il lit la liste des partages de {s}, sauf ceux de C:."), "Il parcourt leurs dossiers pour compter les fichiers et lire les droits. Cela peut durer sur un gros serveur.".into(), "Il propose une destination pour chaque disque et liste les points à régler.".into()],
-            &format!("{read_only} Rien n'est écrit non plus sur {t}, sauf le rapport de Fidelis."),
+            &format!("{read_only} Rien n'est écrit non plus sur {t}. Le rapport est rangé dans le dossier de Fidelis."),
             "Place disponible, partages en double, dossiers illisibles, comptes locaux, membres des groupes, liens et fichiers chiffrés.",
             "Faire l'inventaire",
         ),

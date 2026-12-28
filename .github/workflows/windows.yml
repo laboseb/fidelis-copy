@@ -26,14 +26,6 @@ jobs:
           $pw = ConvertTo-SecureString "Essai-$(Get-Random)-Zz!" -AsPlainText -Force
           New-LocalUser mig_paie -Password $pw | Out-Null
           New-LocalUser mig_rh -Password $pw | Out-Null
-          # Comptes de connexion : deux administrateurs et un utilisateur simple.
-          $mdp = "Essai-$(Get-Random)-Zz!"
-          "::add-mask::$mdp"
-          "FIDELIS_TEST_COMPTES=$mdp" >> $env:GITHUB_ENV
-          foreach ($u in 'mig_admin', 'mig_admin2', 'mig_simple') { New-LocalUser $u -Password (ConvertTo-SecureString $mdp -AsPlainText -Force) | Out-Null }
-          Add-LocalGroupMember -SID S-1-5-32-544 -Member mig_admin, mig_admin2
-          # Windows bride à distance les comptes locaux administrateurs, comme le dit le message de Fidelis.
-          New-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' LocalAccountTokenFilterPolicy -Value 1 -PropertyType DWord -Force | Out-Null
           $d = 'S:\Data'
           New-Item -ItemType Directory "$d\Compta\Paie\2026", "$d\Plans", "$d\Dossier vide", 'S:\Isole', 'S:\Prive' | Out-Null
           'commun' | Set-Content "$d\commun.txt"
@@ -135,6 +127,47 @@ jobs:
           if (-not (Teste 'serveur autorisé')) { throw "l'adresse autorisée n'entre plus" }
           netsh advfirewall firewall delete rule name=Fidelis-bascule
           exit $LASTEXITCODE
+
+  comptes:
+    # Connexion à deux serveurs avec deux comptes, depuis une autre machine : un conteneur joue le PC,
+    # la machine hôte joue la source et la cible, jointes par deux adresses.
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Inventaire, copie et comparaison avec deux comptes
+        shell: pwsh
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          $exe = cargo test --lib --no-run --message-format=json | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.executable -and $_.profile.test }
+          if ($LASTEXITCODE) { throw 'compilation' }
+          $d = 'C:\essai'
+          New-Item -ItemType Directory $d, 'D:\Source\Compta', 'D:\Cible' | Out-Null
+          Copy-Item @($exe)[-1].executable "$d\essai.exe"
+          $mdp = "Essai-$(Get-Random)-Zz!"
+          foreach ($u in 'mig_admin', 'mig_admin2', 'mig_simple') { New-LocalUser $u -Password (ConvertTo-SecureString $mdp -AsPlainText -Force) | Out-Null }
+          Add-LocalGroupMember -SID S-1-5-32-544 -Member mig_admin, mig_admin2
+          New-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' LocalAccountTokenFilterPolicy -Value 1 -PropertyType DWord -Force | Out-Null
+          'un' | Set-Content 'D:\Source\un.txt'
+          'deux' | Set-Content 'D:\Source\Compta\deux.txt'
+          icacls 'D:\Source\Compta' /inheritance:r /grant 'mig_simple:(OI)(CI)F' | Out-Null
+          New-SmbShare -Name Essai -Path 'D:\Source' -FullAccess 'Everyone' | Out-Null
+          if (-not (Get-SmbShare 'D$' -ErrorAction SilentlyContinue)) { net share 'D$=D:\' '/GRANT:Administrators,FULL' }
+          netsh advfirewall firewall add rule name=Partage dir=in action=allow protocol=TCP localport=139,445 | Out-Null
+          $img = 'mcr.microsoft.com/windows/servercore:ltsc2022'
+          $id = docker run -d -v "${d}:C:\essai" $img ping -t 127.0.0.1
+          $g = docker inspect -f '{{.NetworkSettings.Networks.nat.Gateway}}' $id
+          $h = (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } | Select-Object -First 1).IPv4Address.IPAddress
+          Write-Host "serveur vu en $g et en $h"
+          docker exec -e "FIDELIS_TEST_COMPTES=$mdp" -e "FIDELIS_TEST_SERVEURS=$g,$h" $id C:\essai\essai.exe real_accounts --nocapture
+          $r = $LASTEXITCODE
+          Get-SmbShare | Format-Table Name, Path
+          icacls 'D:\Cible\Source\Compta'
+          if ($r) { throw "essai en échec ($r)" }
+          if ((Get-Content 'D:\Cible\Source\Compta\deux.txt') -ne 'deux') { throw 'copie absente' }
+          exit 0
 
   ordinaire:
     # La compilation doit réussir dans une fenêtre ordinaire : mêmes tests que 1-Compiler-EXE.cmd,
