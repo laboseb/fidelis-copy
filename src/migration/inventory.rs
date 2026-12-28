@@ -60,7 +60,7 @@ pub(super) fn os_name(v: (u32, u32)) -> String {
 }
 
 #[derive(Default)]
-struct Stats {
+pub(super) struct Stats {
     files: u64,
     bytes: u64,
     links: Vec<String>,
@@ -111,7 +111,7 @@ impl Stats {
     }
 }
 
-fn scan(root: PathBuf, disk: bool, prog: &Prog) -> Stats {
+pub(super) fn scan(root: PathBuf, disk: bool, prog: &Prog) -> Stats {
     let threads = crate::engine::fsutil::cpu_cores().clamp(4, 8);
     let queue = Mutex::new(vec![(root, disk)]);
     let working = AtomicU64::new(0);
@@ -121,7 +121,7 @@ fn scan(root: PathBuf, disk: bool, prog: &Prog) -> Stats {
             s.spawn(|| {
                 let mut st = Stats::default();
                 loop {
-                    if prog.stopped() {
+                    if !prog.go() {
                         break;
                     }
                     let job = {
@@ -145,6 +145,10 @@ fn scan(root: PathBuf, disk: bool, prog: &Prog) -> Stats {
                     match sys::list_dir(&d) {
                         Ok(l) => {
                             for e in l {
+                                // Un seul dossier peut contenir des milliers de fichiers : la pause agit aussi entre deux fichiers.
+                                if !prog.go() {
+                                    break;
+                                }
                                 if top && system_entry(&e.name.to_string_lossy()) {
                                     continue;
                                 }
@@ -213,6 +217,9 @@ pub fn run(cfg: &mut Config, st: &State, prog: &Prog) -> Result<Inventory, Strin
 
     let mut lost = vec![];
     for s in &shares {
+        if !prog.go() {
+            return Err("Inventaire arrêté.".into());
+        }
         if let Err(e) = sys::stat(&cfg.source_path(st, &s.path)) {
             if e.kind() != std::io::ErrorKind::NotFound {
                 return Err(format!("Le dossier {} du partage {} est illisible : {e}", s.path, s.name));
@@ -288,11 +295,15 @@ pub fn run(cfg: &mut Config, st: &State, prog: &Prog) -> Result<Inventory, Strin
     }
 
     // Comptes présents dans les droits.
+    prog.set_phase("Vérification des comptes");
     let own = sys::machine_sid(&sh);
     let (mut local, mut gone, mut people) = (vec![], vec![], vec![]);
     let mut sids: Vec<_> = all.sids.into_iter().collect();
     sids.sort_by(|a, b| b.1 .2.cmp(&a.1 .2));
     for (sid, (explicit, ex, n)) in sids {
+        if !prog.go() {
+            return Err("Inventaire arrêté.".into());
+        }
         let a = sys::account(&sh, &sid);
         let line = format!("{} · {n} élément(s), par exemple {ex}", a.name);
         if own.as_ref().is_some_and(|o| sid.starts_with(&format!("{o}-"))) {

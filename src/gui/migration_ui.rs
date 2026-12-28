@@ -975,8 +975,8 @@ fn tick(ui: &AppWindow, s: &Shared) -> bool {
     }
     let mut p = s.borrow_mut();
     let Some((k, prog, t0)) = p.run.clone() else { return true };
-    // La dernière passe se fait accès coupés : pleine vitesse. Les autres suivent les réglages, modifiables en route.
-    prog.rate.store(if k == 13 { 0 } else { p.cfg.rate_now() }, Relaxed);
+    // La dernière passe se fait accès coupés : pleine vitesse. L'inventaire, lancé à la main, ne lit pas le contenu des fichiers. Les autres suivent les réglages, modifiables en route.
+    prog.rate.store(if k == 13 || k == INVENTORY { 0 } else { p.cfg.rate_now() }, Relaxed);
     let (total, done, files) = (prog.total_bytes.load(Relaxed), prog.done_bytes.load(Relaxed), prog.files.load(Relaxed));
     let now = Instant::now();
     p.samples.push((now, done));
@@ -991,8 +991,11 @@ fn tick(ui: &AppWindow, s: &Shared) -> bool {
     g.set_pct_text(if total > 0 { format!("{} %", (pct * 100.0) as u32) } else { format!("{} fichiers", num(files)) }.into());
     g.set_done_text(if total > 0 { format!("{} sur {}, {} fichiers", human_bytes(done.min(total)), human_bytes(total), num(files)) } else { human_bytes(done) }.into());
     let rate = prog.rate.load(Relaxed);
+    let paused = prog.paused.load(Relaxed);
+    let speed = if paused { 0.0 } else { speed };
     g.set_rate_text(format!("{}/s", human_bytes(speed as u64)).into());
     g.set_rate_sub(match rate {
+        _ if paused => "en pause".to_string(),
         r if r < 0 => "en pause selon vos horaires".to_string(),
         0 => "sans limite".into(),
         r => format!("copie limitée à {r} Mo/s"),
@@ -1001,7 +1004,8 @@ fn tick(ui: &AppWindow, s: &Shared) -> bool {
     g.set_eta(eta.into());
     g.set_eta_sub(format!("écoulé : {}", human_duration(t0.elapsed().as_secs_f64())).into());
     g.set_errors(prog.errors.load(Relaxed) as i32);
-    g.set_phase(prog.phase.lock().unwrap().as_str().into());
+    let phase = if paused && !prog.stopped() { "En pause".to_string() } else { prog.phase.lock().unwrap().clone() };
+    g.set_phase(phase.into());
     g.set_current(prog.current.lock().unwrap().as_str().into());
     let by = prog.by_volume.lock().unwrap().clone();
     let bars = match &p.st.inventory {
@@ -1065,7 +1069,7 @@ fn work(k: i32, prog: &Prog, shown: &Mutex<Option<compare::Comparison>>, time: &
     } else if ![INVENTORY_OK, TEST_OK, UNPLAN, REOPEN].contains(&k) {
         connect::resume(&cfg, &st)?;
     }
-    prog.rate.store(if k == 13 { 0 } else { cfg.rate_now() }, Relaxed);
+    prog.rate.store(if k == 13 || k == INVENTORY { 0 } else { cfg.rate_now() }, Relaxed);
     let need = |s: Stage| if st.stage == s { Ok(()) } else { Err("Cette action n'appartient pas à l'étape ouverte.".to_string()) };
     let all = m::migrated_shares(&cfg, &st);
     let done = |v: &str| Err::<Outcome, String>(format!("{v} : arrêté avant la fin."));

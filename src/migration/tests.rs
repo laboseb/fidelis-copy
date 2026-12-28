@@ -74,6 +74,45 @@ fn throttle_and_stop() {
     assert!(!p.go());
 }
 
+/// « Pause » suspend vraiment la lecture de l'inventaire, même au milieu d'un gros dossier.
+#[test]
+fn pause_suspends_inventory() {
+    let d = std::env::temp_dir().join(format!("fidelis-pause-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(d.join("sous")).unwrap();
+    for i in 0..3000 {
+        std::fs::write(d.join(if i % 3 == 0 { "sous" } else { "" }).join(format!("{i}.txt")), "x").unwrap();
+    }
+    let p = Prog::default();
+    p.paused.store(true, Relaxed);
+    let nap = || std::thread::sleep(Duration::from_millis(300));
+    std::thread::scope(|s| {
+        let h = s.spawn(|| inventory::scan(d.clone(), false, &p));
+        nap();
+        assert_eq!(p.files.load(Relaxed), 0);
+        p.paused.store(false, Relaxed);
+        while p.files.load(Relaxed) == 0 {
+            std::thread::yield_now();
+        }
+        p.paused.store(true, Relaxed);
+        nap();
+        let n = p.files.load(Relaxed);
+        nap();
+        println!("suspendu à {n} fichiers sur 3000");
+        assert_eq!(p.files.load(Relaxed), n);
+        p.paused.store(false, Relaxed);
+        h.join().unwrap();
+    });
+    assert_eq!(p.files.load(Relaxed), 3000);
+    // « Arrêter » pendant une pause.
+    let p = Prog::default();
+    p.paused.store(true, Relaxed);
+    p.cancelled.store(true, Relaxed);
+    inventory::scan(d.clone(), false, &p);
+    assert_eq!(p.files.load(Relaxed), 0);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[cfg(not(windows))]
 mod passes {
     use super::*;

@@ -684,7 +684,7 @@ component MigPage inherits VerticalLayout {
 
             // Opération en cours
             if Mig.busy: MigCard {
-                title: Mig.op;
+                title: Mig.paused ? Mig.op + " · EN PAUSE" : Mig.op;
                 HorizontalLayout {
                     spacing: 12px;
                     Stat { horizontal-stretch: 1; label: "AVANCEMENT"; value: Mig.pct-text; sub: Mig.done-text; }
@@ -705,7 +705,7 @@ component MigPage inherits VerticalLayout {
                 HorizontalLayout {
                     spacing: 12px;
                     Text { text: Mig.current; color: Theme.mu; font-family: Theme.mono; font-size: 11.5px; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; }
-                    Btn { tip: "Suspendre sans rien perdre ; la source n'est plus lue pendant la pause."; text: Mig.paused ? "Reprendre" : "Pause"; clicked => { Mig.pause(); } }
+                    Btn { tip: "Suspendre sans rien perdre ; la source n'est plus lue pendant la pause."; text: Mig.paused ? "Reprendre" : "Pause"; primary: Mig.paused; clicked => { Mig.pause(); } }
                     Btn { tip: "Arrêter proprement. Ce qui est déjà copié et vérifié reste acquis : la prochaine passe reprendra la suite."; text: "Arrêter"; danger: true; clicked => { Mig.stop(); } }
                 }
             }
