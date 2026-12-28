@@ -111,6 +111,8 @@ pub struct State {
     pub trials: Vec<Trial>,
     /// Dossiers de la cible créés par cette migration (chemins en minuscules).
     pub owned: Vec<String>,
+    /// Source d'où viennent ces dossiers : avec une autre source, ils redeviennent étrangers et ne sont plus touchés.
+    pub owned_source: String,
     /// Étapes de la bascule validées.
     pub cutover: u8,
     pub cutover_start: String,

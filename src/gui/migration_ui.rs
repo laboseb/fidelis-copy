@@ -64,7 +64,7 @@ fn num(n: u64) -> String {
     let s = n.to_string();
     let mut o = String::new();
     for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             o.push('\u{a0}');
         }
         o.push(c);
@@ -139,6 +139,7 @@ pub fn install(ui: &AppWindow) {
                 p.cfg.volumes.clear();
                 p.cfg.test.clear();
                 p.st.inventory = None;
+                g.set_vols(model(vec![]));
             } else if g.get_names_editable() {
                 p.cfg.source_after = g.get_src_after().trim().to_string();
                 p.cfg.target_after = g.get_tgt_after().trim().to_string();
@@ -968,6 +969,11 @@ fn work(k: i32, prog: &Prog, shown: &Mutex<Option<compare::Comparison>>, time: &
         INVENTORY => {
             if st.stage == Stage::Bascule {
                 return Err("L'inventaire ne se refait plus pendant la bascule.".into());
+            }
+            let key = format!("{} > {}", cfg.source.to_lowercase(), cfg.target.to_lowercase());
+            if st.owned_source != key {
+                st.owned.clear();
+                st.owned_source = key;
             }
             let i = inventory::run(&mut cfg, &st, prog)?;
             let (n, b) = (i.shares.len(), i.blocking());
