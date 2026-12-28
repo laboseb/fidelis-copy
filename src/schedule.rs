@@ -540,5 +540,20 @@ mod tests {
         assert!(remove("Tâche test").unwrap());
         assert!(matches!(status("Tâche test"), Status::None));
         assert!(!remove("Tâche test").unwrap());
+        // Avec les droits administrateur : même cycle, et Windows doit avoir retenu les privilèges et les accès.
+        let s = Schedule { admin: true, ..s };
+        apply(&s).unwrap();
+        assert!(matches!(status("Tâche test"), Status::Active(..)));
+        #[cfg(windows)]
+        {
+            let q = std::process::Command::new("schtasks").args(["/Query", "/TN", &entry_name("Tâche test"), "/XML"]).output().unwrap();
+            // La sortie peut être en UTF-16 : on ne garde que l'ASCII.
+            let x: String = q.stdout.iter().filter(|b| b.is_ascii_graphic()).map(|b| *b as char).collect();
+            assert!(x.contains("<RunLevel>HighestAvailable</RunLevel>"), "{x}");
+            let sid = crate::elevate::user_sid().unwrap();
+            assert!(x.contains(&sid) && x.contains("SecurityDescriptor"), "{x}");
+        }
+        assert!(remove("Tâche test").unwrap());
+        assert!(matches!(status("Tâche test"), Status::None));
     }
 }
