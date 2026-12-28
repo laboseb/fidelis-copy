@@ -7,7 +7,7 @@ use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::NetworkManagement::NetManagement::*;
 use windows_sys::Win32::Security::*;
 use windows_sys::Win32::Storage::FileSystem::*;
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken, SetThreadToken};
 
 const BACKUP: u32 = FILE_FLAG_BACKUP_SEMANTICS;
 const NOFOLLOW: u32 = FILE_FLAG_OPEN_REPARSE_POINT;
@@ -40,6 +40,7 @@ fn net(code: u32) -> io::Result<()> {
 }
 
 fn open(p: &Path, access: u32, flags: u32) -> io::Result<File> {
+    let _a = act_path(p)?;
     OpenOptions::new().access_mode(access).share_mode(SHARE_ALL).custom_flags(BACKUP | flags).open(p)
 }
 
@@ -210,6 +211,7 @@ pub fn open_uncached(p: &Path) -> io::Result<File> {
     open(p, GENERIC_READ, FILE_FLAG_NO_BUFFERING | FILE_FLAG_SEQUENTIAL_SCAN).or_else(|_| open_read(p))
 }
 pub fn create(p: &Path) -> io::Result<File> {
+    let _a = act_path(p)?;
     OpenOptions::new().write(true).create(true).truncate(true).access_mode(GENERIC_WRITE).share_mode(FILE_SHARE_READ).custom_flags(BACKUP).open(p)
 }
 /// Chemin d'un flux secondaire : « fichier:nom:$DATA ».
@@ -219,6 +221,7 @@ pub fn stream_path(p: &Path, name: &str) -> PathBuf {
     PathBuf::from(s)
 }
 pub fn make_dir(p: &Path) -> io::Result<()> {
+    let _a = act_path(p)?;
     let w = wide(p);
     if unsafe { CreateDirectoryW(w.as_ptr(), std::ptr::null()) } == 0 {
         return Err(io::Error::last_os_error());
@@ -227,6 +230,7 @@ pub fn make_dir(p: &Path) -> io::Result<()> {
 }
 /// Supprime un fichier, un lien ou un dossier vide, même en lecture seule (jamais la cible d'un lien).
 pub fn delete(p: &Path, dir: bool) -> io::Result<()> {
+    let _a = act_path(p)?;
     let f = open(p, DELETE | FILE_WRITE_ATTRIBUTES, NOFOLLOW)?;
     let h = f.as_raw_handle() as HANDLE;
     let b = FILE_BASIC_INFO { CreationTime: 0, LastAccessTime: 0, LastWriteTime: 0, ChangeTime: 0, FileAttributes: if dir { ATTR_DIR } else { FILE_ATTRIBUTE_NORMAL } };
@@ -235,6 +239,7 @@ pub fn delete(p: &Path, dir: bool) -> io::Result<()> {
 }
 /// Met le fichier vérifié à sa place définitive.
 pub fn replace(tmp: &Path, dst: &Path) -> io::Result<()> {
+    let _a = act_path(dst)?;
     let (a, b) = (wide(tmp), wide(dst));
     let mv = || {
         if unsafe { MoveFileExW(a.as_ptr(), b.as_ptr(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) } == 0 {
@@ -253,33 +258,115 @@ pub fn replace(tmp: &Path, dst: &Path) -> io::Result<()> {
     }
 }
 
-/// Active les privilèges de sauvegarde. Renvoie ceux que Windows refuse.
-pub fn enable_privileges() -> Vec<&'static str> {
+const PRIVILEGES: [&str; 4] = ["SeBackupPrivilege", "SeRestorePrivilege", "SeSecurityPrivilege", "SeTakeOwnershipPrivilege"];
+
+/// Active les privilèges de sauvegarde sur un jeton. Renvoie ceux que Windows refuse.
+unsafe fn enable_on(t: HANDLE) -> Vec<&'static str> {
     let mut missing = vec![];
-    unsafe {
-        let mut t: HANDLE = std::ptr::null_mut();
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &mut t) == 0 {
-            return vec!["SeBackupPrivilege", "SeRestorePrivilege", "SeSecurityPrivilege"];
+    for name in PRIVILEGES {
+        let w = wide(name);
+        let mut tp: TOKEN_PRIVILEGES = std::mem::zeroed();
+        tp.PrivilegeCount = 1;
+        tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+        let ok = LookupPrivilegeValueW(std::ptr::null(), w.as_ptr(), &mut tp.Privileges[0].Luid) != 0
+            && AdjustTokenPrivileges(t, 0, &tp, 0, std::ptr::null_mut(), std::ptr::null_mut()) != 0
+            && GetLastError() == 0;
+        if !ok {
+            missing.push(name);
         }
-        for name in ["SeBackupPrivilege", "SeRestorePrivilege", "SeSecurityPrivilege", "SeTakeOwnershipPrivilege"] {
-            let w = wide(name);
-            let mut tp: TOKEN_PRIVILEGES = std::mem::zeroed();
-            tp.PrivilegeCount = 1;
-            tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
-            let ok = LookupPrivilegeValueW(std::ptr::null(), w.as_ptr(), &mut tp.Privileges[0].Luid) != 0
-                && AdjustTokenPrivileges(t, 0, &tp, 0, std::ptr::null_mut(), std::ptr::null_mut()) != 0
-                && GetLastError() == 0;
-            if !ok {
-                missing.push(name);
-            }
-        }
-        CloseHandle(t);
     }
     missing
 }
 
+/// Active les privilèges de sauvegarde du programme. Renvoie ceux que Windows refuse.
+pub fn enable_privileges() -> Vec<&'static str> {
+    unsafe {
+        let mut t: HANDLE = std::ptr::null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &mut t) == 0 {
+            return PRIVILEGES.to_vec();
+        }
+        let missing = enable_on(t);
+        CloseHandle(t);
+        missing
+    }
+}
+
+/// Compte pour le réseau. Sur ce PC, Fidelis garde l'identité et les droits de la session Windows.
+struct Token {
+    user: String,
+    h: HANDLE,
+}
+unsafe impl Send for Token {}
+unsafe impl Sync for Token {}
+impl Drop for Token {
+    fn drop(&mut self) {
+        unsafe { CloseHandle(self.h) };
+    }
+}
+#[derive(Clone)]
+pub struct Login(std::sync::Arc<Token>);
+impl Login {
+    pub fn user(&self) -> &str {
+        &self.0.user
+    }
+}
+
+/// Prépare un compte pour les accès réseau. Windows ne vérifie le mot de passe qu'au premier contact avec un serveur.
+pub fn login(user: &str, password: &str) -> io::Result<Login> {
+    let (domain, name) = user.split_once('\\').map_or((None, user), |(d, n)| (Some(wide(d)), n));
+    let (name, mut pw) = (wide(name), wide(password));
+    unsafe {
+        let (mut t, mut d): (HANDLE, HANDLE) = (std::ptr::null_mut(), std::ptr::null_mut());
+        let ok = LogonUserW(name.as_ptr(), domain.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()), pw.as_ptr(), LOGON32_LOGON_NEW_CREDENTIALS, LOGON32_PROVIDER_WINNT50, &mut t);
+        let e = io::Error::last_os_error();
+        pw.iter_mut().for_each(|c| std::ptr::write_volatile(c, 0));
+        if ok == 0 {
+            return Err(e);
+        }
+        let ok = DuplicateTokenEx(t, TOKEN_IMPERSONATE | TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES, std::ptr::null(), SecurityImpersonation, TokenImpersonation, &mut d);
+        let e = io::Error::last_os_error();
+        CloseHandle(t);
+        if ok == 0 {
+            return Err(e);
+        }
+        let l = Login(std::sync::Arc::new(Token { user: user.to_string(), h: d }));
+        enable_on(d);
+        Ok(l)
+    }
+}
+
+thread_local!(static ACTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+/// Tant que cette valeur existe, ce fil présente au serveur `host` le compte choisi pour lui.
+struct Act(Option<Login>);
+fn act(host: &str) -> io::Result<Act> {
+    // Un appel imbriqué vise toujours le même serveur : le compte est déjà en place.
+    if ACTING.get() {
+        return Ok(Act(None));
+    }
+    let l = login_for(host);
+    if let Some(l) = &l {
+        if unsafe { SetThreadToken(std::ptr::null(), l.0.h) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        ACTING.set(true);
+    }
+    Ok(Act(l))
+}
+fn act_path(p: &Path) -> io::Result<Act> {
+    act(&host_of(p))
+}
+impl Drop for Act {
+    fn drop(&mut self) {
+        if self.0.is_some() {
+            unsafe { RevertToSelf() };
+            ACTING.set(false);
+        }
+    }
+}
+
 /// Place d'un volume : (libre, totale).
 pub fn free_space(p: &Path) -> Option<(u64, u64)> {
+    let _a = act_path(p).ok()?;
     let mut s = p.as_os_str().to_os_string();
     if !p.to_string_lossy().ends_with('\\') {
         s.push("\\");
@@ -309,6 +396,7 @@ impl Drop for NetBuf {
 }
 
 pub fn shares(server: &str) -> io::Result<Vec<Share>> {
+    let _a = act(server)?;
     let sw = server_w(server);
     let mut buf = NetBuf(std::ptr::null_mut());
     let (mut n, mut total) = (0u32, 0u32);
@@ -348,6 +436,7 @@ pub fn shares(server: &str) -> io::Result<Vec<Share>> {
 
 /// Crée le partage, ou le remplace s'il existe avec d'autres réglages.
 pub fn put_share(server: &str, s: &Share) -> io::Result<()> {
+    let _a = act(server)?;
     if shares(server)?.iter().any(|x| x.name.eq_ignore_ascii_case(&s.name)) {
         delete_share(server, &s.name)?;
     }
@@ -372,18 +461,22 @@ pub fn put_share(server: &str, s: &Share) -> io::Result<()> {
 }
 
 pub fn delete_share(server: &str, name: &str) -> io::Result<()> {
+    let _a = act(server)?;
     let (sw, n) = (server_w(server), wide(name));
     net(unsafe { NetShareDel(server_ptr(&sw), n.as_ptr(), 0) })
 }
 
 /// Sessions ouvertes sur le serveur : « utilisateur (poste) », sans la nôtre.
 pub fn sessions(server: &str) -> io::Result<Vec<String>> {
+    let _a = act(server)?;
     let sw = server_w(server);
     let mut buf = NetBuf(std::ptr::null_mut());
     let (mut n, mut total) = (0u32, 0u32);
     net(unsafe { NetSessionEnum(server_ptr(&sw), std::ptr::null(), std::ptr::null(), 10, &mut buf.0, u32::MAX, &mut n, &mut total, std::ptr::null_mut()) })?;
     let rows = if n == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(buf.0 as *const SESSION_INFO_10, n as usize) } };
-    let me = std::env::var("USERNAME").unwrap_or_default();
+    // Le compte de Fidelis lui-même : celui choisi pour ce serveur, sinon celui de la session.
+    let me = who(server).unwrap_or_else(|| std::env::var("USERNAME").unwrap_or_default());
+    let me = me.rsplit('\\').next().unwrap_or("").split('@').next().unwrap_or("").to_string();
     Ok(rows
         .iter()
         .map(|r| unsafe { (from_w(r.sesi10_username), from_w(r.sesi10_cname)) })
@@ -395,6 +488,7 @@ pub fn sessions(server: &str) -> io::Result<Vec<String>> {
 /// Nom que le serveur se donne lui-même, et version de Windows.
 /// (NetServerGetInfo renvoie parfois le nom demandé, par exemple une adresse IP : il ne prouve rien.)
 pub fn server_name(server: &str) -> io::Result<(String, u32, u32)> {
+    let _a = act(server)?;
     let sw = server_w(server);
     let mut buf = NetBuf(std::ptr::null_mut());
     net(unsafe { NetWkstaGetInfo(server_ptr(&sw), 100, &mut buf.0) })?;
@@ -404,6 +498,7 @@ pub fn server_name(server: &str) -> io::Result<(String, u32, u32)> {
 
 /// Identifiant de la base de comptes locale d'un serveur (S-1-5-21-…), pour reconnaître ses comptes locaux.
 pub fn machine_sid(server: &str) -> Option<String> {
+    let _a = act(server).ok()?;
     let host = if server.is_empty() { computer_name() } else { server_name(server).ok()?.0 };
     // Le nom d'un domaine de comptes local est le nom NetBIOS du serveur.
     let name: String = host.chars().take(15).collect();
@@ -419,6 +514,7 @@ pub fn machine_sid(server: &str) -> Option<String> {
 
 /// Nom d'un compte à partir de son identifiant.
 pub fn account(server: &str, sid: &str) -> Account {
+    let _a = act(server);
     let mut b: Vec<u8> = vec![1, 0];
     let parts: Vec<u64> = sid.split('-').skip(2).filter_map(|x| x.parse().ok()).collect();
     let unknown = || Account { name: sid.to_string(), kind: AccountKind::Unknown };
@@ -441,6 +537,7 @@ pub fn account(server: &str, sid: &str) -> Account {
 
 /// Groupes locaux : (nom, SID, membres (SID, nom)).
 pub fn group_members(server: &str) -> io::Result<Vec<(String, String, Vec<(String, String)>)>> {
+    let _a = act(server)?;
     let sw = server_w(server);
     let mut buf = NetBuf(std::ptr::null_mut());
     let (mut n, mut total) = (0u32, 0u32);

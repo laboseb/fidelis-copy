@@ -47,7 +47,7 @@ impl Inventory {
 }
 
 /// Nom usuel de Windows d'après sa version réseau.
-fn os_name(v: (u32, u32)) -> String {
+pub(super) fn os_name(v: (u32, u32)) -> String {
     match v {
         (5, 2) => "Windows Server 2003".into(),
         (6, 0) => "Windows Server 2008".into(),
@@ -198,10 +198,10 @@ pub fn run(cfg: &mut Config, st: &State, prog: &Prog) -> Result<Inventory, Strin
     }
     prog.set_phase("Lecture des partages");
     let (sh, th) = (cfg.source_host(st), cfg.target_host(st));
-    let os = |h: &str, n: &str| sys::server_name(h).map(|(_, a, b)| os_name((a, b))).map_err(|e| format!("Le serveur {n} ne répond pas ou refuse votre compte : {e}"));
+    let os = |h: &str, n: &str| sys::server_name(h).map(|(_, a, b)| os_name((a, b))).map_err(|e| connect::why(&e, n));
     let (source_os, target_os) = (os(&sh, &cfg.source)?, os(&th, &cfg.target)?);
-    let all = sys::shares(&sh).map_err(|e| format!("Les partages de {} ne sont pas lisibles : {e}. Votre compte doit être administrateur des deux serveurs.", cfg.source))?;
-    let there = sys::shares(&th).map_err(|e| format!("Les partages de {} ne sont pas lisibles : {e}", cfg.target))?;
+    let all = sys::shares(&sh).map_err(|e| connect::why(&e, &cfg.source))?;
+    let there = sys::shares(&th).map_err(|e| connect::why(&e, &cfg.target))?;
     let (on_c, shares): (Vec<Share>, Vec<Share>) = all.into_iter().partition(|s| is_system(&s.path));
     let mut letters: Vec<String> = shares.iter().filter_map(|s| letter(&s.path)).collect();
     letters.sort();
@@ -349,6 +349,16 @@ pub fn run(cfg: &mut Config, st: &State, prog: &Prog) -> Result<Inventory, Strin
     }
     if all.no_audit && cfg!(windows) {
         push(Level::AVoir, "Les réglages d'audit ne sont pas lisibles avec votre compte : ils ne seront pas repris".into(), vec![]);
+    }
+    if !sh.is_empty() && !th.is_empty() && cfg.test_roots.is_none() {
+        push(
+            Level::AVoir,
+            format!("Fidelis tourne sur {}, qui n'est ni la source ni la cible", sys::computer_name()),
+            vec![
+                format!("L'inventaire peut se faire d'ici. Pour le test et la copie, lancez plutôt Fidelis sur {}.", cfg.target),
+                "Sinon, chaque fichier traverse deux fois le réseau, en passant par cet ordinateur, qui doit rester allumé jusqu'à la fin.".into(),
+            ],
+        );
     }
     if live.is_empty() {
         push(Level::Bloquant, "Aucun partage à reprendre en dehors de C:".into(), vec![]);

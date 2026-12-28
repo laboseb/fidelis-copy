@@ -6,6 +6,7 @@
 //! - un dossier déjà présent sur la cible et non créé par cette migration n'est jamais touché ;
 //! - une étape ne s'ouvre que si la précédente a été validée.
 pub mod compare;
+pub mod connect;
 pub mod inventory;
 pub mod pass;
 pub mod report;
@@ -56,6 +57,8 @@ pub struct Config {
     /// Débit en Mo/s le jour (7 h à 20 h) et la nuit : 0 = sans limite, -1 = pause.
     pub day_mbs: i64,
     pub night_mbs: i64,
+    /// Comptes utilisés pour joindre la source et la cible (vide = session Windows). Jamais les mots de passe.
+    pub accounts: [String; 2],
     /// Heure de la passe de nuit.
     pub nightly: String,
     /// Tests seulement : dossiers qui remplacent les accès réseau, et suffixe des partages créés.
@@ -75,6 +78,7 @@ impl Default for Config {
             test: vec![],
             day_mbs: 40,
             night_mbs: 0,
+            accounts: Default::default(),
             nightly: "22:00".into(),
             test_roots: None,
             share_suffix: String::new(),
@@ -140,8 +144,9 @@ fn load<T: Default + for<'a> Deserialize<'a>>(name: &str) -> Result<T, String> {
     }
 }
 pub fn load_config() -> Result<Config, String> {
-    #[allow(unused_mut)]
     let mut c: Config = load("config.json")?;
+    c.source = connect::clean_host(&c.source);
+    c.target = connect::clean_host(&c.target);
     // Hors Windows : dossiers d'exemple, pour essayer le volet et préparer les captures.
     #[cfg(not(windows))]
     if let Some(d) = std::env::var_os("FIDELIS_DEMO_MIGRATION") {
@@ -181,12 +186,13 @@ pub fn is_system(path: &str) -> bool {
 
 impl Config {
     pub fn validate(&self) -> Result<(), String> {
-        let bad = |s: &str| s.trim().is_empty() || s.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|', ' ']);
-        if bad(&self.source) {
-            return Err("Indiquez le nom du serveur source (par exemple SRV-ANCIEN).".into());
-        }
-        if bad(&self.target) {
-            return Err("Indiquez le nom du serveur cible.".into());
+        for (s, what) in [(&self.source, "source"), (&self.target, "cible")] {
+            if s.trim().is_empty() {
+                return Err(format!("Indiquez le nom d'hôte ou l'adresse IP du serveur {what}, par exemple SRV-FICHIERS ou 192.168.1.10."));
+            }
+            if s.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|', ' ', ',', ';']) {
+                return Err(format!("Le nom du serveur {what} « {s} » n'est pas valide : écrivez seulement son nom d'hôte ou son adresse IP, par exemple SRV-FICHIERS ou 192.168.1.10."));
+            }
         }
         if self.share_suffix.is_empty() && same_host(&self.source, &self.target) {
             return Err("La source et la cible sont le même serveur.".into());
@@ -466,6 +472,7 @@ pub fn nightly() -> i32 {
     let run = || -> Result<bool, String> {
         let _l = lock()?;
         let (cfg, mut st) = (load_config()?, load_state()?);
+        connect::resume(&cfg, &st)?;
         if st.stage != Stage::Copie {
             return Err("La copie complète n'est pas ouverte : la passe de nuit ne fait rien.".into());
         }

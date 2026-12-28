@@ -64,6 +64,28 @@ pub struct Account {
     pub kind: AccountKind,
 }
 
+/// Serveur d'un chemin réseau « \\?\UNC\serveur\… » ; vide pour un chemin de ce PC.
+pub fn host_of(p: &Path) -> String {
+    p.to_str().and_then(|s| s.strip_prefix(r"\\?\UNC\")).and_then(|s| s.split('\\').next()).unwrap_or("").to_string()
+}
+
+/// Comptes choisis, par nom de serveur : la source et la cible peuvent avoir chacune le leur.
+/// Un serveur absent de la liste est joint avec la session Windows.
+static LOGINS: std::sync::RwLock<Vec<(String, Login)>> = std::sync::RwLock::new(Vec::new());
+pub fn bind(l: Vec<(String, Login)>) {
+    *LOGINS.write().unwrap() = l;
+}
+fn login_for(host: &str) -> Option<Login> {
+    if host.is_empty() {
+        return None;
+    }
+    LOGINS.read().unwrap().iter().find(|(h, _)| h.eq_ignore_ascii_case(host.trim_start_matches('\\'))).map(|(_, l)| l.clone())
+}
+/// Compte utilisé pour un serveur (aucun = session Windows).
+pub fn who(host: &str) -> Option<String> {
+    login_for(host).map(|l| l.user().to_string())
+}
+
 #[cfg(windows)]
 #[path = "sys_win.rs"]
 mod imp;

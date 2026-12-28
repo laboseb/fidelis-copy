@@ -416,6 +416,8 @@ export struct MigDiff { path: string, source: string, target: string }
 export struct MigTrial { user: string, share: string, result: string, ok: bool }
 export struct MigPass { date: string, what: string, detail: string, state: int, state-text: string }
 export struct MigBar { name: string, detail: string, pct: float }
+// Accès à un serveur avec le compte choisi.
+export struct MigAccess { server: string, ok: bool, text: string }
 // state : 0 validée, 1 à faire maintenant, 2 en attente.
 export struct MigStep { title: string, detail: string, state: int, badge: string, go: string, how: bool }
 
@@ -450,6 +452,19 @@ export global Mig {
     in property <bool> names-editable;
     callback names-edited();
     callback dest-edited(int, string);
+    // Compte utilisé pour joindre les serveurs
+    in property <string> acc-session;
+    // Un mot de passe est à ressaisir ; la cible est cet ordinateur ; comptes déjà connus.
+    in property <bool> acc-lost;
+    in property <bool> acc-local;
+    in property <bool> acc-known1;
+    in property <bool> acc-known2;
+    in-out property <string> acc-user1;
+    in-out property <string> acc-pw1;
+    in-out property <string> acc-user2;
+    in-out property <string> acc-pw2;
+    in-out property <bool> acc-keep;
+    in property <[MigAccess]> access;
     // Opération en cours
     in property <bool> busy;
     in property <string> op;
@@ -713,15 +728,41 @@ component MigPage inherits VerticalLayout {
                 title: "SERVEURS";
                 HorizontalLayout {
                     spacing: 16px;
-                    Field { horizontal-stretch: 1; label: "SOURCE (LUE, JAMAIS MODIFIÉE)"; LineEdit { text <=> Mig.src; enabled: Mig.editable && !Mig.busy; placeholder-text: "Nom du serveur actuel"; edited => { Mig.names-edited(); } } Text { text: Mig.src-os; color: Theme.mu; font-size: 12px; } }
+                    Field { horizontal-stretch: 1; label: "SOURCE (LUE, JAMAIS MODIFIÉE)"; LineEdit { text <=> Mig.src; enabled: Mig.editable && !Mig.busy; placeholder-text: "Ex. SRV-FICHIERS ou 192.168.1.10"; edited => { Mig.names-edited(); } } Text { text: Mig.src-os; color: Theme.mu; font-size: 12px; } }
                     Text { text: "→"; color: Theme.tq; font-size: 24px; vertical-alignment: center; }
-                    Field { horizontal-stretch: 1; label: "CIBLE"; LineEdit { text <=> Mig.tgt; enabled: Mig.editable && !Mig.busy; placeholder-text: "Nom du nouveau serveur"; edited => { Mig.names-edited(); } } Text { text: Mig.tgt-os; color: Theme.mu; font-size: 12px; } }
+                    Field { horizontal-stretch: 1; label: "CIBLE"; LineEdit { text <=> Mig.tgt; enabled: Mig.editable && !Mig.busy; placeholder-text: "Ex. SRV-NOUVEAU ou 192.168.1.11"; edited => { Mig.names-edited(); } } Text { text: Mig.tgt-os; color: Theme.mu; font-size: 12px; } }
                 }
                 HorizontalLayout {
                     spacing: 12px;
-                    Text { text: Mig.inv ? "Inventaire du " + Mig.inv-date + ". Le disque C: est exclu des deux côtés." : "Indiquez les deux serveurs, puis lancez l'inventaire : il lit la source sans rien y changer. Le disque C: est exclu des deux côtés."; color: Theme.mu; font-size: 13px; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text { text: Mig.inv ? "Inventaire du " + Mig.inv-date + ". Le disque C: est exclu des deux côtés." : "Écrivez juste le nom d'hôte ou l'adresse IP de chaque machine, sans \\\\ ni nom de partage. L'inventaire lit la source sans rien y changer. Le disque C: est exclu des deux côtés."; color: Theme.mu; font-size: 13px; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
                     if !Mig.editable && Mig.stage < 3: Btn { tip: "Revenir à l'inventaire pour changer un serveur ou une destination."; text: "Rouvrir l'inventaire…"; enabled: !Mig.busy; clicked => { Mig.ask(20); } }
                     if Mig.stage < 3: Btn { tip: "Lire les partages, les fichiers et les droits de la source."; text: Mig.inv ? "Refaire l'inventaire…" : "Faire l'inventaire…"; primary: !Mig.inv || Mig.n-block > 0; enabled: !Mig.busy && Mig.src != "" && Mig.tgt != ""; clicked => { Mig.ask(1); } }
+                }
+            }
+            // Comptes utilisés pour joindre les serveurs
+            if Mig.view == 0 || Mig.acc-lost: MigCard {
+                title: "CONNEXION AUX SERVEURS";
+                Text {
+                    text: Mig.acc-lost ? "Ressaisissez le mot de passe pour continuer : il n'a pas été gardé." : "Il faut être administrateur de chaque serveur. Les deux comptes peuvent être différents, du domaine (DOMAINE\\compte) ou locaux (SERVEUR\\compte). Un compte laissé vide utilise votre session Windows : " + Mig.acc-session + ".";
+                    color: Mig.acc-lost ? Theme.acc : Theme.mu; font-size: 13px; wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 16px;
+                    Field { horizontal-stretch: 1; label: "COMPTE POUR LA SOURCE"; LineEdit { text <=> Mig.acc-user1; enabled: !Mig.busy; placeholder-text: "Vide : session Windows"; } }
+                    Field { horizontal-stretch: 1; label: "MOT DE PASSE"; LineEdit { text <=> Mig.acc-pw1; enabled: !Mig.busy; input-type: password; placeholder-text: Mig.acc-known1 ? "Déjà connu" : ""; } }
+                    Field { horizontal-stretch: 1; label: "COMPTE POUR LA CIBLE"; LineEdit { text <=> Mig.acc-user2; enabled: !Mig.busy && !Mig.acc-local; placeholder-text: Mig.acc-local ? "Inutile : c'est cet ordinateur" : "Vide : session Windows"; } }
+                    Field { horizontal-stretch: 1; label: "MOT DE PASSE"; LineEdit { text <=> Mig.acc-pw2; enabled: !Mig.busy && !Mig.acc-local; input-type: password; placeholder-text: Mig.acc-known2 ? "Déjà connu" : ""; } }
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    VerticalLayout { alignment: center; horizontal-stretch: 1; CheckBox { text: "Garder les mots de passe dans le coffre de Windows (nécessaire pour le rattrapage de nuit)"; checked <=> Mig.acc-keep; enabled: !Mig.busy; } }
+                    Btn { tip: Mig.src == "" || Mig.tgt == "" ? "Indiquez d'abord les deux serveurs." : "Vérifier les droits administrateur sur les deux serveurs, sans rien modifier."; text: "Se connecter et vérifier…"; enabled: !Mig.busy && Mig.src != "" && Mig.tgt != ""; clicked => { Mig.ask(23); } }
+                }
+                for a in Mig.access: HorizontalLayout {
+                    spacing: 12px;
+                    VerticalLayout { alignment: center; MigPill { width: 84px; text: a.ok ? "OK" : "REFUSÉ"; c: a.ok ? Theme.ok : Theme.err; } }
+                    Text { text: a.server; color: Theme.tx; font-family: Theme.mono; font-size: 13px; font-weight: 700; vertical-alignment: center; }
+                    Text { text: a.text; color: Theme.tx; font-size: 13.5px; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
                 }
             }
             if Mig.view == 0 && Mig.inv: HorizontalLayout {

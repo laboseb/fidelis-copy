@@ -79,6 +79,9 @@ fn share_file(server: &str) -> io::Result<PathBuf> {
 }
 pub fn shares(server: &str) -> io::Result<Vec<Share>> {
     let f = share_file(server)?;
+    if who(server).is_some_and(|u| u.contains("refus")) {
+        return Err(io::Error::from_raw_os_error(5));
+    }
     Ok(fs::read(f).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default())
 }
 pub fn put_share(server: &str, s: &Share) -> io::Result<()> {
@@ -106,6 +109,17 @@ pub fn account(_server: &str, sid: &str) -> Account {
 }
 pub fn group_members(_server: &str) -> io::Result<Vec<(String, String, Vec<(String, String)>)>> {
     Ok(vec![])
+}
+/// Essais : le compte est seulement retenu ; un nom contenant « refus » est traité comme non administrateur.
+#[derive(Clone)]
+pub struct Login(String);
+impl Login {
+    pub fn user(&self) -> &str {
+        &self.0
+    }
+}
+pub fn login(user: &str, _password: &str) -> io::Result<Login> {
+    Ok(Login(user.to_string()))
 }
 pub fn relaunch_as_admin(_exe: Option<&Path>) -> Result<(), String> {
     Err("disponible sous Windows".into())

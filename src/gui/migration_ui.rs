@@ -1,9 +1,9 @@
 //! Volet « Migration de serveur », masqué et ouvert par un code.
 //! Chaque action est d'abord expliquée, puis validée par l'utilisateur, puis exécutée et vérifiée dans un fil séparé.
 //! L'état est relu sur le disque avant et après chaque action : la passe de nuit utilise les mêmes fichiers.
-use crate::{AppWindow, Mig, MigBar, MigCmp, MigDiff, MigLine, MigPass, MigPoint, MigShare, MigStep, MigTrial, MigVol};
+use crate::{AppWindow, Mig, MigAccess, MigBar, MigCmp, MigDiff, MigLine, MigPass, MigPoint, MigShare, MigStep, MigTrial, MigVol};
 use fidelis_copy::engine::report::{human_bytes, human_duration};
-use fidelis_copy::migration::{self as m, compare, inventory, pass, sys, Config, Prog, Stage, State};
+use fidelis_copy::migration::{self as m, compare, connect, inventory, pass, sys, Config, Prog, Stage, State};
 use fidelis_copy::{elevate, portable, schedule, shell};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -31,6 +31,7 @@ const CHANGES: i32 = 19;
 const REOPEN: i32 = 20;
 const ADMIN: i32 = 21;
 const PORTABLE: i32 = 22;
+const CONNECT: i32 = 23;
 
 const RATES: [i64; 4] = [-1, 20, 40, 0];
 
@@ -50,7 +51,11 @@ struct Panel {
     /// Comparaison faite pendant l'action (écarts à afficher dans la bascule).
     shown: Arc<Mutex<Option<compare::Comparison>>>,
     disks: Vec<String>,
+    /// Dernier contrôle des accès aux deux serveurs.
+    access: Arc<Mutex<Vec<connect::Access>>>,
 }
+/// Comptes saisis pour la source et la cible, et mots de passe à garder ou non.
+type Login = ([connect::Typed; 2], bool);
 type Shared = Rc<RefCell<Panel>>;
 
 fn list(v: Vec<String>) -> ModelRc<SharedString> {
@@ -78,6 +83,11 @@ fn stage_no(s: Stage) -> i32 {
         Stage::Copie => 2,
         Stage::Bascule => 3,
     }
+}
+/// Compte de la session Windows ouverte.
+fn session_user() -> String {
+    let v = |k: &str| std::env::var(k).unwrap_or_default();
+    connect::full_account(&v("USERNAME"), &v("USERDOMAIN"), "")
 }
 fn demo() -> bool {
     !cfg!(windows) && std::env::var_os("FIDELIS_DEMO_MIGRATION").is_some()
@@ -114,6 +124,14 @@ pub fn install(ui: &AppWindow) {
             g.set_code_open(false);
             g.set_unlocked(true);
             reload(&ui, &s);
+            // Mots de passe gardés : les comptes sont repris sans rien redemander.
+            {
+                let p = s.borrow();
+                let _ = connect::resume(&p.cfg, &p.st);
+                g.set_acc_user1(p.cfg.accounts[0].as_str().into());
+                g.set_acc_user2(p.cfg.accounts[1].as_str().into());
+                g.set_acc_keep(p.cfg.accounts.iter().any(|a| !a.is_empty()) && connect::not_kept(&p.cfg).is_empty());
+            }
             g.set_view(g.get_stage());
             show(&ui, &s, false);
             ui.set_page(7);
@@ -130,7 +148,7 @@ pub fn install(ui: &AppWindow) {
         let g = ui.global::<Mig>();
         {
             let mut p = s.borrow_mut();
-            let (a, b) = (g.get_src().trim().to_string(), g.get_tgt().trim().to_string());
+            let (a, b) = (connect::clean_host(&g.get_src()), connect::clean_host(&g.get_tgt()));
             if g.get_editable() && (a != p.cfg.source || b != p.cfg.target) {
                 p.cfg.source = a;
                 p.cfg.target = b;
@@ -139,6 +157,7 @@ pub fn install(ui: &AppWindow) {
                 p.cfg.volumes.clear();
                 p.cfg.test.clear();
                 p.st.inventory = None;
+                p.access.lock().unwrap().clear();
                 g.set_vols(model(vec![]));
             } else if g.get_names_editable() {
                 p.cfg.source_after = g.get_src_after().trim().to_string();
@@ -297,6 +316,19 @@ pub fn install(ui: &AppWindow) {
             tell(&g, 3, "Heure invalide : écrivez par exemple 22:00.".into());
             return;
         }
+        if k == CONNECT || k == INVENTORY {
+            // Écrit les comptes en entier, pour que chacun voie lequel sera présenté à quel serveur.
+            let d = std::env::var("USERDOMAIN").unwrap_or_default();
+            g.set_acc_user1(connect::full_account(&g.get_acc_user1(), &d, &p.cfg.source).into());
+            g.set_acc_user2(connect::full_account(&g.get_acc_user2(), &d, &p.cfg.target).into());
+        }
+        // Nom oublié ou mal écrit : dit tout de suite, avant toute explication.
+        if k == CONNECT || k == INVENTORY {
+            if let Err(e) = p.cfg.validate() {
+                fail(&g, "Serveurs à corriger", &e);
+                return;
+            }
+        }
         let a = explain(&p, k, &g);
         p.asked = k;
         g.set_ask_title(a.title.into());
@@ -318,6 +350,11 @@ pub fn install(ui: &AppWindow) {
 fn tell(g: &Mig, kind: i32, text: String) {
     g.set_res_kind(kind);
     g.set_res_text(text.into());
+}
+/// Un échec s'affiche dans une fenêtre, en plus du bandeau : il ne doit jamais passer inaperçu.
+fn fail(g: &Mig, title: &str, text: &str) {
+    tell(g, 3, text.to_string());
+    open_list(g, title, text.split('\n').map(String::from).collect());
 }
 fn open_list(g: &Mig, title: &str, l: Vec<String>) {
     g.set_list_title(title.into());
@@ -378,6 +415,16 @@ fn show(ui: &AppWindow, s: &Shared, all: bool) {
     let stage = stage_no(st.stage);
     g.set_stage(stage);
     let inv = st.inventory.as_ref();
+    let known = [0, 1].map(|i| {
+        let h = if i == 0 { cfg.source_host(st) } else { cfg.target_host(st) };
+        cfg.accounts[i].is_empty() || sys::who(&h).is_some_and(|u| u == cfg.accounts[i]) || h.is_empty()
+    });
+    g.set_acc_lost(known.contains(&false));
+    g.set_acc_known1(!cfg.accounts[0].is_empty() && known[0]);
+    g.set_acc_known2(!cfg.accounts[1].is_empty() && known[1]);
+    g.set_acc_local(!cfg.target.is_empty() && cfg.target_host(st).is_empty());
+    g.set_acc_session(session_user().into());
+    g.set_access(model(p.access.lock().unwrap().iter().map(|a| MigAccess { server: a.server.as_str().into(), ok: a.ok, text: a.text.as_str().into() }).collect()));
     g.set_editable(st.stage == Stage::Inventaire);
     g.set_names_editable(st.stage == Stage::Bascule && !renamed(st));
     if all {
@@ -666,6 +713,12 @@ fn how(cfg: &Config, i: i32) -> (String, Vec<String>) {
     }
 }
 
+/// Quel compte est présenté à quel serveur.
+fn presents(cfg: &Config, g: &Mig) -> String {
+    let who = |u: SharedString| if u.trim().is_empty() { format!("votre session Windows ({})", session_user()) } else { format!("le compte {}", u.trim()) };
+    format!("Fidelis se connecte à {} avec {}, et à {} avec {}.", cfg.source, who(g.get_acc_user1()), cfg.target, if g.get_acc_local() { "vos droits sur cet ordinateur".into() } else { who(g.get_acc_user2()) })
+}
+
 struct Ask {
     title: String,
     does: Vec<String>,
@@ -681,7 +734,7 @@ fn explain(p: &Panel, k: i32, g: &Mig) -> Ask {
     match k {
         INVENTORY => a(
             format!("Faire l'inventaire de {s}"),
-            vec![format!("Fidelis se connecte à {s} et à {t} avec votre compte."), format!("Il lit la liste des partages de {s}, sauf ceux de C:."), "Il parcourt leurs dossiers pour compter les fichiers et lire les droits. Cela peut durer sur un gros serveur.".into(), "Il propose une destination pour chaque disque et liste les points à régler.".into()],
+            vec![presents(cfg, g), format!("Il lit la liste des partages de {s}, sauf ceux de C:."), "Il parcourt leurs dossiers pour compter les fichiers et lire les droits. Cela peut durer sur un gros serveur.".into(), "Il propose une destination pour chaque disque et liste les points à régler.".into()],
             &format!("{read_only} Rien n'est écrit non plus sur {t}, sauf le rapport de Fidelis."),
             "Place disponible, partages en double, dossiers illisibles, comptes locaux, membres des groupes, liens et fichiers chiffrés.",
             "Faire l'inventaire",
@@ -795,6 +848,18 @@ fn explain(p: &Panel, k: i32, g: &Mig) -> Ask {
             "",
             "Rouvrir",
         ),
+        CONNECT => a(
+            "Se connecter aux deux serveurs".into(),
+            vec![
+                presents(cfg, g),
+                "Il demande à chacun son nom et la liste de ses partages : Windows ne la donne en détail qu'à un administrateur.".into(),
+                "Il affiche le résultat serveur par serveur. Si l'un des deux refuse, la cause est indiquée et ces comptes ne sont pas retenus.".into(),
+                if g.get_acc_keep() { "Les mots de passe sont gardés dans le Gestionnaire d'identification de Windows, chiffrés pour votre session." } else { "Les mots de passe restent en mémoire et disparaissent quand vous fermez Fidelis." }.into(),
+            ],
+            "Rien n'est modifié sur les serveurs. Ces comptes ne servent qu'à ce volet : votre session Windows et vos lecteurs réseau ne changent pas.",
+            "Les droits administrateur sur la source et sur la cible, chacune avec son compte.",
+            "Se connecter",
+        ),
         ADMIN => a("Relancer Fidelis en administrateur".into(), vec!["Windows demande votre accord.".into(), "Fidelis se ferme et se rouvre : ressaisissez le code pour revenir ici.".into()], "Rien n'est copié ni modifié.", "", "Relancer"),
         _ => {
             let d = p.disks.get(g.get_disk().max(0) as usize).cloned().unwrap_or_default();
@@ -827,12 +892,18 @@ fn start(ui: &AppWindow, s: &Shared) {
     let out = p.out.clone();
     *out.lock().unwrap() = None;
     let shown = p.shown.clone();
+    let access = p.access.clone();
+    // Cible = cet ordinateur : aucun compte réseau n'est nécessaire.
+    let typed = |u: SharedString, p: SharedString| connect::Typed { user: u.trim().into(), password: p.into() };
+    let second = if g.get_acc_local() { Default::default() } else { typed(g.get_acc_user2(), g.get_acc_pw2()) };
+    let login: Login = ([typed(g.get_acc_user1(), g.get_acc_pw1()), second], g.get_acc_keep());
     let (time, disk) = (g.get_nightly().to_string(), p.disks.get(g.get_disk().max(0) as usize).cloned().unwrap_or_default());
     g.set_res_kind(0);
     g.set_busy(true);
     g.set_paused(false);
     g.set_op(
         match k {
+            CONNECT => "CONNEXION EN COURS",
             INVENTORY => "INVENTAIRE EN COURS",
             TEST => "TEST EN COURS",
             FULL => "COPIE COMPLÈTE EN COURS",
@@ -846,7 +917,7 @@ fn start(ui: &AppWindow, s: &Shared) {
     drop(p);
     let pr = prog.clone();
     std::thread::spawn(move || {
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(k, &pr, &shown, &time, &disk)));
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(k, &pr, &shown, &time, &disk, &login, &access)));
         *out.lock().unwrap() = Some(match r {
             Ok(Ok(o)) => o,
             Ok(Err(e)) => (3, e, PathBuf::new()),
@@ -889,7 +960,15 @@ fn tick(ui: &AppWindow, s: &Shared) -> bool {
             g.set_view(g.get_stage());
             show(ui, s, false);
         }
-        tell(&g, kind, text);
+        if (k == CONNECT || k == INVENTORY) && kind != 3 {
+            g.set_acc_pw1("".into());
+            g.set_acc_pw2("".into());
+        }
+        if kind == 3 {
+            fail(&g, "L'opération n'a pas abouti", &text);
+        } else {
+            tell(&g, kind, text);
+        }
         return true;
     }
     let mut p = s.borrow_mut();
@@ -950,7 +1029,7 @@ fn pass_outcome(r: &pass::PassResult) -> Outcome {
     (kind, format!("{}.", r.summary()), r.report.clone())
 }
 
-fn work(k: i32, prog: &Prog, shown: &Mutex<Option<compare::Comparison>>, time: &str, disk: &str) -> Result<Outcome, String> {
+fn work(k: i32, prog: &Prog, shown: &Mutex<Option<compare::Comparison>>, time: &str, disk: &str, login: &Login, access: &Mutex<Vec<connect::Access>>) -> Result<Outcome, String> {
     let ok = |t: String| Ok((1, t, PathBuf::new()));
     if k == ADMIN {
         sys::relaunch_as_admin(None)?;
@@ -970,6 +1049,20 @@ fn work(k: i32, prog: &Prog, shown: &Mutex<Option<compare::Comparison>>, time: &
     }
     let _l = m::lock()?;
     let (mut cfg, mut st) = (m::load_config()?, m::load_state()?);
+    if k == CONNECT || k == INVENTORY {
+        cfg.validate()?;
+        prog.set_phase("Connexion aux serveurs");
+        let (l, r) = connect::connect(&mut cfg, &st, &login.0, login.1);
+        *access.lock().unwrap() = l;
+        r?;
+        if k == CONNECT {
+            return ok(format!("Connexion réussie : droits administrateur confirmés sur {} et sur {}.", cfg.source, cfg.target));
+        }
+    } else if k == ROLLBACK {
+        connect::resume_original(&cfg)?;
+    } else if ![INVENTORY_OK, TEST_OK, UNPLAN, REOPEN].contains(&k) {
+        connect::resume(&cfg, &st)?;
+    }
     prog.rate.store(if k == 13 { 0 } else { cfg.rate_now() }, Relaxed);
     let need = |s: Stage| if st.stage == s { Ok(()) } else { Err("Cette action n'appartient pas à l'étape ouverte.".to_string()) };
     let all = m::migrated_shares(&cfg, &st);
@@ -1059,6 +1152,10 @@ fn work(k: i32, prog: &Prog, shown: &Mutex<Option<compare::Comparison>>, time: &
         }
         PLAN => {
             need(Stage::Copie)?;
+            let lost = connect::not_kept(&cfg);
+            if !lost.is_empty() {
+                return Err(format!("La nuit, personne ne peut saisir le mot de passe de {}. Reconnectez-vous en cochant « Garder les mots de passe », puis programmez le rattrapage.", lost.join(" ni de ")));
+            }
             cfg.nightly = time.trim().to_string();
             let s = schedule::Schedule { time: cfg.nightly.clone(), admin: true, ..schedule::Schedule::new(m::TASK) };
             schedule::apply(&s)?;

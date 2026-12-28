@@ -26,6 +26,14 @@ jobs:
           $pw = ConvertTo-SecureString "Essai-$(Get-Random)-Zz!" -AsPlainText -Force
           New-LocalUser mig_paie -Password $pw | Out-Null
           New-LocalUser mig_rh -Password $pw | Out-Null
+          # Comptes de connexion : deux administrateurs et un utilisateur simple.
+          $mdp = "Essai-$(Get-Random)-Zz!"
+          "::add-mask::$mdp"
+          "FIDELIS_TEST_COMPTES=$mdp" >> $env:GITHUB_ENV
+          foreach ($u in 'mig_admin', 'mig_admin2', 'mig_simple') { New-LocalUser $u -Password (ConvertTo-SecureString $mdp -AsPlainText -Force) | Out-Null }
+          Add-LocalGroupMember -SID S-1-5-32-544 -Member mig_admin, mig_admin2
+          # Windows bride à distance les comptes locaux administrateurs, comme le dit le message de Fidelis.
+          New-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' LocalAccountTokenFilterPolicy -Value 1 -PropertyType DWord -Force | Out-Null
           $d = 'S:\Data'
           New-Item -ItemType Directory "$d\Compta\Paie\2026", "$d\Plans", "$d\Dossier vide", 'S:\Isole', 'S:\Prive' | Out-Null
           'commun' | Set-Content "$d\commun.txt"
