@@ -200,7 +200,9 @@ fn parse_copy(a: &[String]) -> Result<(engine::TaskSpec, bool), String> {
     if sources.is_empty() {
         return Err("Aucune source indiquée.".into());
     }
-    t.dest = dest.ok_or("Destination manquante (--to).")?;
+    let first = target(dest.ok_or("Destination manquante (--to).")?)?;
+    t.dest = first.dest;
+    t.remote = first.remote;
     if t.name.is_empty() {
         t.name = format!("Copie du {}", chrono::Local::now().format("%d-%m-%Y %H:%M"));
     }
@@ -208,7 +210,7 @@ fn parse_copy(a: &[String]) -> Result<(engine::TaskSpec, bool), String> {
     if t.origin.is_empty() {
         t.origin = "commande".into();
     }
-    t.more_dests = more.into_iter().map(|d| engine::DestTarget { dest: d, remote: String::new() }).collect();
+    t.more_dests = more.into_iter().map(target).collect::<Result<_, _>>()?;
     if t.mode == Mode::Move && !t.more_dests.is_empty() {
         return Err("Le mode move n'accepte qu'une seule destination (--to).".into());
     }
@@ -216,6 +218,27 @@ fn parse_copy(a: &[String]) -> Result<(engine::TaskSpec, bool), String> {
         return Err("Le mode move SUPPRIME les fichiers de la source après copie et vérification.\nAjoutez --oui-je-veux-deplacer pour confirmer, ou --dry-run pour simuler.".into());
     }
     Ok((t, save))
+}
+
+/// Valeur de --to : dossier, ou `distant://<connexion>/<dossier>` pour un serveur.
+fn target(d: PathBuf) -> Result<engine::DestTarget, String> {
+    let s = d.to_string_lossy();
+    if !s.starts_with(crate::remote::SCHEME) {
+        return Ok(engine::DestTarget { dest: d, remote: String::new() });
+    }
+    let (conn, path) = crate::remote::parse_display(&s).ok_or("Destination distante incomplète : distant://<connexion>/<dossier>")?;
+    if !crate::remote::load_all().iter().any(|c| c.name == conn) {
+        return Err(format!("Connexion « {conn} » inconnue (fidelisc connexions donne la liste)."));
+    }
+    Ok(engine::DestTarget { dest: PathBuf::from(path), remote: conn })
+}
+
+#[cfg(test)]
+#[test]
+fn remote_target_is_never_a_local_folder() {
+    assert_eq!(target("D:/Sauvegardes".into()).unwrap().remote, "");
+    assert!(target("distant://NAS".into()).is_err());
+    assert!(target("distant://connexion inconnue/x".into()).unwrap_err().contains("inconnue"));
 }
 
 fn fidelis_mail_after_run(sum: &mut engine::RunSummary) -> Option<String> {

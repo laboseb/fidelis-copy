@@ -2,6 +2,7 @@
 
 - **Fichiers ouverts** : un fichier verrouillé (Outlook, base de données…) est copié depuis un cliché instantané Windows du disque, puis vérifié par empreinte. L'heure du cliché figure dans le journal et le rapport.
 - **Droits administrateur** demandés une seule fois par copie, et seulement si un fichier verrouillé est rencontré.
+- **Correctifs** : avec plusieurs destinations, un journal pouvait en remplacer un autre dans l'Historique ; en ligne de commande, une destination `distant://` était traitée comme un dossier local.
 - Disques locaux NTFS uniquement. Une stratégie de groupe permet d'imposer ou d'interdire la fonction.
 
 Rappel des nouveautés 1.7 :

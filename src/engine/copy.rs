@@ -566,13 +566,20 @@ pub(super) fn new_run_dir(spec: &TaskSpec, started: &chrono::DateTime<chrono::Lo
     let base_id = format!("{}_{}", started.format("%Y-%m-%d_%H%M%S"), report::safe_name(&spec.name));
     let mut id = base_id.clone();
     let mut n = 2;
-    while data_dir.join("runs").join(&id).exists() {
-        id = format!("{base_id}-{n}");
-        n += 1;
+    let runs = data_dir.join("runs");
+    std::fs::create_dir_all(&runs)?;
+    // La création échoue si le dossier existe : deux copies parallèles ne peuvent pas prendre le même.
+    loop {
+        let run_dir = runs.join(&id);
+        match std::fs::create_dir(&run_dir) {
+            Ok(()) => return Ok((id, run_dir)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                id = format!("{base_id}-{n}");
+                n += 1;
+            }
+            Err(e) => return Err(e),
+        }
     }
-    let run_dir = data_dir.join("runs").join(&id);
-    std::fs::create_dir_all(&run_dir)?;
-    Ok((id, run_dir))
 }
 
 /// Exécute une tâche complète. `data_dir` reçoit le dossier de l'exécution (journal, rapports).

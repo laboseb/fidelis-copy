@@ -47,6 +47,28 @@ fn resolved_merges_lists_and_task_patterns() {
     assert_eq!(t.excludes.iter().filter(|e| e.eq_ignore_ascii_case("*.tmp")).count(), 1);
 }
 
+/// Des copies de même nom lancées dans la même seconde gardent chacune leur journal.
+#[test]
+fn parallel_runs_never_share_a_run_dir() {
+    let d = tmpdir("dossiers");
+    let spec = base(Path::new("/x"), Path::new("/y"));
+    let now = chrono::Local::now();
+    let start = std::sync::Barrier::new(16);
+    let ids: HashSet<String> = std::thread::scope(|s| {
+        let v: Vec<_> = (0..16)
+            .map(|_| {
+                s.spawn(|| {
+                    start.wait();
+                    super::copy::new_run_dir(&spec, &now, &d).unwrap().0
+                })
+            })
+            .collect();
+        v.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    assert_eq!(ids.len(), 16);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[test]
 fn split_gives_one_task_per_destination() {
     let mut s = base(Path::new("/src"), Path::new("/d1"));

@@ -440,6 +440,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   <p>La page <span class="ui">Paramètres</span> permet de choisir le dossier des archives et d'enregistrer les options actuelles comme valeurs par défaut.</p>
   <h2>Copier les fichiers ouverts</h2>
   <p>Outlook (.pst, .ost), une base de données ou certains classeurs <b>verrouillent</b> leur fichier : l'Explorateur refuse alors de le copier. Fidelis Copy demande à Windows un <b>cliché instantané</b>, une photo du disque à cet instant, et copie le fichier depuis cette photo. La copie est vérifiée par empreinte, comme les autres.</p>
+  <figure class="f78"><img src="img/m_open_files.png" alt="Carte MODE, option Copier les fichiers ouverts"><figcaption>L'option <span class="ui">Copier les fichiers ouverts</span> dans la carte MODE. Elle est cochée par défaut.</figcaption></figure>
   <ul>
     <li><b>Confirmation d'administrateur :</b> Windows la demande une seule fois par copie, et seulement si un fichier verrouillé est rencontré. Si vous refusez, tout le reste est copié et le fichier est signalé en erreur.</li>
     <li><b>Quelle version est copiée ?</b> Celle du moment du cliché. Le journal et le rapport l'indiquent : « copié depuis le cliché de 22:41:07 ». Ce que le programme enregistre ensuite n'y est pas.</li>
@@ -485,7 +486,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   <p>Une tâche enregistrée mémorise tout : nom, sources, destination, mode, empreinte, niveau processeur, options, exclusions et limite de débit. Le bouton <span class="ui">Enregistrer la tâche</span> crée ou met à jour la tâche portant ce nom.</p>
   <h2>Tout se règle dans Fidelis Copy</h2>
   <p>Vous n'avez jamais besoin d'ouvrir le Planificateur de tâches de Windows : création, modification, activation, test et suppression se font dans Fidelis Copy, avec le bouton <span class="ui">Planifier…</span> (ou <span class="ui">Planification…</span>) de chaque tâche.</p>
-  <figure class="f78"><img src="img/m_sched.png" alt="Fenêtre de planification"><figcaption>La fenêtre de planification : fréquence, heure, jours, activation, rattrapage, et l'état réel lu dans Windows.</figcaption></figure>
+  <figure class="f78"><img src="img/m_sched.png" alt="Fenêtre de planification"><figcaption>La fenêtre de planification : fréquence, heure, jours, activation, rattrapage, droits administrateur, et l'état réel lu dans Windows.</figcaption></figure>
   <table>
     <tr><th style="width:32%">Réglage ou bouton</th><th>Effet</th></tr>
     <tr><td><b>Planification active</b></td><td>Décochez pour suspendre la planification sans la perdre ; recochez pour la reprendre.</td></tr>
@@ -729,6 +730,7 @@ fidelisc run "Sauvegarde Projets"</pre>
     <tr><td>Désactiver le mode Synchroniser</td><td>Empêche les suppressions en destination.</td></tr>
     <tr><td>Désactiver le mode Déplacer</td><td>Empêche la suppression des originaux.</td></tr>
     <tr><td>Imposer le thème de l'interface</td><td>Sombre ou clair (configuration utilisateur).</td></tr>
+    <tr><td>Copier les fichiers ouverts (cliché instantané)</td><td>(version 1.8) Activée : imposée à tous. Désactivée : interdite, un fichier verrouillé est signalé en erreur.</td></tr>
     <tr><td>Désactiver la recherche des mises à jour sur GitHub</td><td>(version 1.6) Fidelis Copy n'interroge plus GitHub ; à utiliser quand le service informatique déploie lui-même les nouvelles versions.</td></tr>
   </table>
   <p>Sous-dossier <span class="ui">Fidelis Copy › Envoi du rapport par email</span> (version 1.3) :</p>

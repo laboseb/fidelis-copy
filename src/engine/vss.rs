@@ -344,8 +344,10 @@ mod win {
             };
             let t0 = Instant::now();
             loop {
-                unsafe { ConnectNamedPipe(h, std::ptr::null_mut()) };
+                let ready = unsafe { ConnectNamedPipe(h, std::ptr::null_mut()) } != 0;
                 match unsafe { GetLastError() } {
+                    // Succès en mode sans attente : le canal est prêt, personne n'est encore connecté.
+                    _ if ready => {}
                     ERROR_PIPE_CONNECTED => break,
                     ERROR_PIPE_LISTENING => {}
                     e => return Err(format!("canal interne (code {e})")),
@@ -524,7 +526,8 @@ mod win {
             }
             let wait: unsafe extern "system" fn(Obj, u32) -> Hr = std::mem::transmute(slot(a, 4));
             let query: unsafe extern "system" fn(Obj, *mut Hr, *mut i32) -> Hr = std::mem::transmute(slot(a, 5));
-            let mut hr = wait(a, u32::MAX);
+            // 5 minutes au plus : au-delà, l'état « en attente » est traité comme un échec, la copie continue.
+            let mut hr = wait(a, 300_000);
             if hr >= 0 {
                 let mut st: Hr = 0;
                 hr = query(a, &mut st, std::ptr::null_mut());

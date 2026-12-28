@@ -1663,9 +1663,10 @@ fn tick(ui: &AppWindow, app: &Rc<RefCell<App>>) {
                     .into(),
                 );
                 let mut text = format!(
-                    "{} fichiers copiés{} · {} identiques ignorés · {} supprimés · {} erreur(s)\n{} en {} · {:.0} Mo/s moyens · {} threads",
+                    "{} fichiers copiés{}{} · {} identiques ignorés · {} supprimés · {} erreur(s)\n{} en {} · {:.0} Mo/s moyens · {} threads",
                     group(s.files_ok),
                     if s.task.verify { " et vérifiés" } else { "" },
+                    if s.files_snapshot > 0 { format!(" (dont {} ouvert(s), depuis un cliché)", s.files_snapshot) } else { String::new() },
                     group(s.files_same),
                     s.files_deleted,
                     s.errors,

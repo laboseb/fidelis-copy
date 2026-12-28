@@ -9,6 +9,8 @@
 - Mode Déplacer : un fichier ouvert est copié, mais sa source est toujours conservée.
 - Planification : option « Droits administrateur ». Ligne de commande : --open-files et --no-open-files. Stratégie de groupe : imposer ou interdire la fonction.
 - Limites : disques locaux NTFS uniquement (ni partage réseau, ni FAT32 ou exFAT).
+- Correctif : deux copies de même nom démarrées dans la même seconde (plusieurs destinations) pouvaient partager le même dossier de journal ; l'une disparaissait alors de l'Historique. Chaque copie a désormais toujours le sien.
+- Correctif : en ligne de commande, --to "distant://connexion/dossier" créait un dossier local au lieu d'envoyer sur le serveur.
 
 ## 1.7.2 (27/12/2026), installer la mise à jour depuis les Paramètres
 
