@@ -393,12 +393,13 @@ pub fn sessions(server: &str) -> io::Result<Vec<String>> {
 }
 
 /// Nom que le serveur se donne lui-même, et version de Windows.
+/// (NetServerGetInfo renvoie parfois le nom demandé, par exemple une adresse IP : il ne prouve rien.)
 pub fn server_name(server: &str) -> io::Result<(String, u32, u32)> {
     let sw = server_w(server);
     let mut buf = NetBuf(std::ptr::null_mut());
-    net(unsafe { NetServerGetInfo(server_ptr(&sw), 101, &mut buf.0) })?;
-    let i = unsafe { &*(buf.0 as *const SERVER_INFO_101) };
-    Ok((unsafe { from_w(i.sv101_name) }, i.sv101_version_major & 0xF, i.sv101_version_minor))
+    net(unsafe { NetWkstaGetInfo(server_ptr(&sw), 100, &mut buf.0) })?;
+    let i = unsafe { &*(buf.0 as *const WKSTA_INFO_100) };
+    Ok((unsafe { from_w(i.wki100_computername) }, i.wki100_ver_major, i.wki100_ver_minor))
 }
 
 /// Identifiant de la base de comptes locale d'un serveur (S-1-5-21-…), pour reconnaître ses comptes locaux.

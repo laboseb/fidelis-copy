@@ -201,6 +201,7 @@ fn real_windows() {
     assert!(inv.shares.iter().all(|s| s.path.starts_with("S:")));
     assert!(inv.points.iter().any(|p| p.text.contains("lien(s)")));
     assert!(inv.points.iter().any(|p| p.text.contains("local(aux)")), "les comptes locaux doivent être signalés");
+    assert_eq!(sys::server_name("127.0.0.1").unwrap().0.to_lowercase(), sys::computer_name().to_lowercase());
     assert!(inv.points.iter().any(|p| p.text.contains("fermés aux administrateurs")));
     assert!(!inv.points.iter().any(|p| p.text.contains("audit")), "l'audit doit être lisible");
     st.inventory = Some(inv);

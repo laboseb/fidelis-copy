@@ -59,7 +59,8 @@ jobs:
           New-SmbShare -Name Data -Path $d -FullAccess 'Everyone' -Description 'Données communes' | Out-Null
           New-SmbShare -Name Compta -Path "$d\Compta" -ChangeAccess "$h\mig_rh" -ReadAccess "$h\mig_paie" -FolderEnumerationMode AccessBased -CachingMode None | Out-Null
           New-SmbShare -Name Isole -Path 'S:\Isole' -ReadAccess 'Everyone' -ConcurrentUserLimit 5 | Out-Null
-          New-SmbShare -Name SurC -Path $env:RUNNER_TEMP -ReadAccess 'Everyone' | Out-Null
+          New-SmbShare -Name SurC -Path C:\Windows\Temp -ReadAccess 'Everyone' | Out-Null
+          icacls "$d\Compta\Paie" /T
           if (-not (Get-SmbShare 'S$' -ErrorAction SilentlyContinue)) { net share 'S$=S:\' '/GRANT:Administrators,FULL' }
       - name: Migration réelle du disque S vers le disque T
         shell: pwsh
