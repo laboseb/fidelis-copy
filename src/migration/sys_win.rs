@@ -491,7 +491,11 @@ pub fn server_name(server: &str) -> io::Result<(String, u32, u32)> {
     let _a = act(server)?;
     let sw = server_w(server);
     let mut buf = NetBuf(std::ptr::null_mut());
-    net(unsafe { NetWkstaGetInfo(server_ptr(&sw), 100, &mut buf.0) })?;
+    if let Err(e) = net(unsafe { NetWkstaGetInfo(server_ptr(&sw), 100, &mut buf.0) }) {
+        // Cet appel répond « accès refusé » même quand le mot de passe est faux : le partage de fichiers, lui, dit la vraie cause.
+        let real = if e.raw_os_error() == Some(5) && !server.is_empty() { std::fs::metadata(format!(r"\\{server}\ADMIN$\")).err() } else { None };
+        return Err(real.filter(|r| r.raw_os_error().is_some()).unwrap_or(e));
+    }
     let i = unsafe { &*(buf.0 as *const WKSTA_INFO_100) };
     Ok((unsafe { from_w(i.wki100_computername) }, i.wki100_ver_major, i.wki100_ver_minor))
 }
