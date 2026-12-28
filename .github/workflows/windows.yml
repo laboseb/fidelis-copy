@@ -75,7 +75,7 @@ jobs:
             # « Modified » = seule l'heure interne de NTFS diffère (ChangeTime, propre à chaque disque).
             $o = robocopy "S:\$n" "T:\$n" /L /MIR /COPYALL /DCOPY:DAT /B /XJ /SECFIX /TIMFIX /NP /NDL /R:0 /W:0
             Write-Host "robocopy $n : $LASTEXITCODE"
-            if (($LASTEXITCODE -band 14) -or ($o -match 'New File|Newer|Older|Changed|Tweaked|EXTRA')) { $o; throw "robocopy voit des différences dans $n" }
+            if (($LASTEXITCODE -band 14) -or ($o -cmatch 'New File|New Dir|Newer|Older|Changed|Tweaked|EXTRA')) { $o; throw "robocopy voit des différences dans $n" }
           }
           $bad = 0
           foreach ($p in @('Data', 'Data\commun.txt', 'Data\Compta', 'Data\Compta\bilan été.txt', 'Data\Plans', 'Data\Plans\cache.txt', 'Isole')) {

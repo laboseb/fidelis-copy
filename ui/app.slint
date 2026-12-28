@@ -1360,6 +1360,9 @@ export component AppWindow inherits Window {
     callback theme-changed();
 
     changed dark => { root.apply-palette(); }
+    // Le champ qui avait le clavier a pu disparaître : Échap doit toujours fermer la fenêtre ouverte.
+    property <bool> mig-over: Mig.ask-open || Mig.list-open || Mig.pick-open;
+    changed mig-over => { esc.focus(); }
     init => { root.apply-palette(); esc.focus(); Theme.narrow = root.width < 1200px; }
     // Touche Échap : ferme la fenêtre ouverte au premier plan (comme « Annuler »).
     public function close-top() -> bool {
