@@ -8,6 +8,7 @@ use super::fsutil::{self, display};
 use super::report::{self, RunLog};
 use super::scan::{self, Item, TMP_SUFFIX};
 use super::space;
+use super::vss;
 use super::{FileRecord, HashAlgo, Mode, Progress, RunSummary, Status, TaskSpec};
 use crate::remote::{self, Connection, Entry, Remote};
 use std::collections::{BTreeMap, HashSet};
@@ -32,6 +33,7 @@ struct Ctx<'a> {
     /// Dossiers distants créés par cette copie (pour l'arrêt d'urgence).
     new_dirs: &'a Mutex<Vec<String>>,
     known_dirs: &'a Mutex<HashSet<String>>,
+    vss: &'a vss::Session,
 }
 
 enum Err {
@@ -149,7 +151,10 @@ fn upload(ctx: &Ctx, r: &mut dyn Remote, item: &Item, path: &str, slot: usize) -
     let tmp = format!("{path}{TMP_SUFFIX}");
     let label = file_name_of(&item.src);
     let mut feed = Feed {
-        f: open_src(&item.src)?,
+        f: match &item.shadow {
+            Some(s) => std::fs::File::open(&s.path)?,
+            None => open_src(&item.src)?,
+        },
         hasher: Some(spec.algo.hasher()),
         // L'empreinte SHA-256 sert aussi à la comparaison faite par le serveur SFTP.
         sha256: if spec.algo != HashAlgo::Sha256 { Some(HashAlgo::Sha256.hasher()) } else { None },
@@ -223,6 +228,7 @@ fn process(ctx: &Ctx, sess: &mut Option<Box<dyn Remote>>, item: &Item, slot: usi
         status: Status::Ok,
         retries: 0,
         created: false,
+            snapshot: String::new(),
     };
     let before = ctx.before.get(&path);
     if matches!(spec.mode, Mode::Differential | Mode::Mirror) && same_remote(item, before) {
@@ -230,11 +236,16 @@ fn process(ctx: &Ctx, sess: &mut Option<Box<dyn Remote>>, item: &Item, slot: usi
         return Some(rec);
     }
     if spec.dry_run {
+        if vss::probe(&item.src).is_err_and(|e| vss::is_lock(&e)) {
+            rec.status = Status::Planned(ctx.vss.plan(&item.src));
+            return Some(rec);
+        }
         let what = if before.is_some() { "remplacer" } else { "envoyer" };
         rec.status = Status::Planned(if spec.mode == Mode::Move { format!("{what} puis supprimer la source") } else { what.into() });
         return Some(rec);
     }
     let mut attempt = 0;
+    let mut shadow: Option<Item> = None;
     loop {
         if sess.is_none() {
             match remote::connect(ctx.conn, ctx.secret) {
@@ -253,7 +264,7 @@ fn process(ctx: &Ctx, sess: &mut Option<Box<dyn Remote>>, item: &Item, slot: usi
                 }
             }
         }
-        match upload(ctx, sess.as_mut().unwrap().as_mut(), item, &path, slot) {
+        match upload(ctx, sess.as_mut().unwrap().as_mut(), shadow.as_ref().unwrap_or(item), &path, slot) {
             Ok(h) => {
                 rec.hash = h;
                 rec.created = before.is_none();
@@ -261,6 +272,31 @@ fn process(ctx: &Ctx, sess: &mut Option<Box<dyn Remote>>, item: &Item, slot: usi
                 break;
             }
             Err(Err::Cancelled) => return None,
+            // Fichier ouvert ailleurs : une seconde chance, puis le cliché instantané (comme en local).
+            Err(Err::Io(ref e)) if shadow.is_none() && vss::is_lock(e) => {
+                let mut why = String::new();
+                if !ctx.vss.enabled() || attempt > 0 || spec.retries == 0 || ctx.vss.ready(&item.src) {
+                    ctx.progress.set_slot(slot, &rec.src, "cliché du disque", 0.0);
+                    match ctx.vss.shadow_item(item) {
+                        Ok(it) => {
+                            rec.size = it.size;
+                            rec.snapshot = it.shadow.as_ref().map(|s| s.time.clone()).unwrap_or_default();
+                            ctx.progress.log(format!("Fichier ouvert, {} : {}", rec.snapshot_note(), rec.src));
+                            shadow = Some(it);
+                            continue;
+                        }
+                        Err(e) => why = e,
+                    }
+                }
+                if attempt >= spec.retries {
+                    rec.status = Status::Error(format!("{} : {why}", vss::LOCKED));
+                    return Some(rec);
+                }
+                attempt += 1;
+                rec.retries = attempt;
+                ctx.progress.log(format!("Nouvelle tentative {attempt} pour {} : {}", rec.src, vss::LOCKED));
+                std::thread::sleep(Duration::from_millis(1000 * attempt as u64));
+            }
             Err(e) if e.retryable() && attempt < spec.retries => {
                 attempt += 1;
                 rec.retries = attempt;
@@ -276,6 +312,10 @@ fn process(ctx: &Ctx, sess: &mut Option<Box<dyn Remote>>, item: &Item, slot: usi
                 return Some(rec);
             }
         }
+    }
+    if spec.mode == Mode::Move && !rec.snapshot.is_empty() {
+        rec.status = Status::Error("envoyé depuis le cliché du disque, mais source conservée : elle est ouverte dans un autre programme".into());
+        return Some(rec);
     }
     if spec.mode == Mode::Move && rec.status == Status::Ok {
         fsutil::clear_readonly(&item.src);
@@ -358,7 +398,7 @@ pub fn run_remote_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path
     let scan = scan::scan_into(&spec.sources, None, &spec.excludes, &progress);
     progress.scanning.store(false, Ordering::Relaxed);
     for (p, e) in &scan.errors {
-        let rec = FileRecord { src: p.clone(), dst: String::new(), size: 0, hash: String::new(), status: Status::Error(format!("lecture source : {e}")), retries: 0, created: false };
+        let rec = FileRecord { src: p.clone(), dst: String::new(), size: 0, hash: String::new(), status: Status::Error(format!("lecture source : {e}")), retries: 0, created: false, snapshot: String::new() };
         progress.errors.fetch_add(1, Ordering::Relaxed);
         log.record(&rec);
         records.lock().unwrap().push(rec);
@@ -478,6 +518,7 @@ pub fn run_remote_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path
                 status: Status::Error(msg.clone()),
                 retries: 0,
                 created: false,
+            snapshot: String::new(),
             };
             progress.errors.fetch_add(1, Ordering::Relaxed);
             progress.done_files.fetch_add(1, Ordering::Relaxed);
@@ -488,6 +529,7 @@ pub fn run_remote_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path
         }
     } else {
         let c = conn.as_ref().unwrap();
+        let session = vss::Session::of(spec);
         let ctx = Ctx {
             spec,
             conn: c,
@@ -498,6 +540,7 @@ pub fn run_remote_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path
             before: &before,
             new_dirs: &new_dirs,
             known_dirs: &known_dirs,
+            vss: &session,
         };
         let mut order: Vec<&Item> = scan.items.iter().collect();
         order.sort_by(|a, b| b.size.cmp(&a.size));
@@ -591,7 +634,7 @@ pub fn run_remote_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path
                             dirs.push(p.clone());
                             continue;
                         }
-                        let mut rec = FileRecord { src: String::new(), dst: remote::display(&c.name, p), size: e.size, hash: String::new(), status: Status::Deleted, retries: 0, created: false };
+                        let mut rec = FileRecord { src: String::new(), dst: remote::display(&c.name, p), size: e.size, hash: String::new(), status: Status::Deleted, retries: 0, created: false, snapshot: String::new() };
                         if spec.dry_run {
                             rec.status = Status::Planned("supprimer du serveur".into());
                         } else if let Err(err) = r.remove_file(p) {
@@ -626,6 +669,9 @@ pub fn run_remote_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path
             rolled_back = rollback(c, &secret, &mut records, &new_dirs.into_inner().unwrap(), &log);
         }
     }
+    for l in vss::Session::of(spec).events() {
+        log.line(&l);
+    }
     let ended = chrono::Local::now();
     let count = |f: &dyn Fn(&Status) -> bool| records.iter().filter(|r| f(&r.status)).count() as u64;
     let mut summary = RunSummary {
@@ -649,6 +695,7 @@ pub fn run_remote_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path
         mail_status: String::new(),
         space,
         estimate,
+        files_snapshot: super::copy::snapshots(&records),
     };
     report::finalize(&mut summary, &records, &log, archive_dir)?;
     progress.finished.store(true, Ordering::Relaxed);

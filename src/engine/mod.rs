@@ -9,6 +9,7 @@ pub mod report;
 pub mod scan;
 pub mod space;
 pub mod speed;
+pub mod vss;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -134,6 +135,16 @@ pub struct TaskSpec {
     /// Listes d'exclusion enregistrées (Paramètres) appliquées à la tâche, en plus de `excludes` (version 1.7).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exclude_lists: Vec<String>,
+    /// Copier les fichiers ouverts depuis un cliché instantané Windows (version 1.8).
+    #[serde(default = "yes")]
+    pub open_files: bool,
+    /// Clichés de l'exécution en cours, partagés entre les destinations. Jamais enregistré.
+    #[serde(skip)]
+    pub vss: Option<Arc<vss::Session>>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// Une destination : dossier local / réseau, ou dossier sur un serveur (`remote` = nom de la connexion).
@@ -193,6 +204,8 @@ impl Default for TaskSpec {
             more_dests: vec![],
             origin: String::new(),
             exclude_lists: vec![],
+            open_files: true,
+            vss: None,
         }
     }
 }
@@ -246,6 +259,20 @@ pub struct FileRecord {
     /// Le fichier n'existait pas avant cette copie (il peut donc être effacé sans perte après un arrêt d'urgence).
     #[serde(default)]
     pub created: bool,
+    /// Heure du cliché instantané si le fichier, ouvert ailleurs, a été lu dedans (« 22:41:07 »).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub snapshot: String,
+}
+
+impl FileRecord {
+    /// « copié depuis le cliché de 22:41:07 », ou vide.
+    pub fn snapshot_note(&self) -> String {
+        if self.snapshot.is_empty() {
+            String::new()
+        } else {
+            format!("copié depuis le cliché de {}", self.snapshot)
+        }
+    }
 }
 
 /// Compteurs partagés en temps réel entre le moteur et l'IHM.
@@ -337,6 +364,9 @@ pub struct RunSummary {
     /// Simulation : test de vitesse des supports et durée estimée de la vraie copie.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub estimate: Option<speed::Estimate>,
+    /// Fichiers ouverts dans un autre programme, copiés depuis un cliché instantané.
+    #[serde(default)]
+    pub files_snapshot: u64,
 }
 
 impl RunSummary {
@@ -362,5 +392,7 @@ pub use multi::run_all;
 mod tests;
 #[cfg(test)]
 mod tests_multi;
+#[cfg(test)]
+mod tests_open;
 #[cfg(test)]
 mod tests_remote;

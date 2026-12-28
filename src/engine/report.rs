@@ -33,6 +33,7 @@ impl RunLog {
             Status::Planned(what) => format!("{:<7} {} : {}  →  {}", "SIMUL", what, r.src, r.dst),
             Status::Error(e) => format!("{:<7} {}  →  {}  : {}", "ERREUR", r.src, r.dst, e),
         };
+        let s = if r.snapshot.is_empty() { s } else { format!("{s}  [{}]", r.snapshot_note().to_uppercase()) };
         let s = if r.retries > 0 { format!("{s}  [{} nouvelle(s) tentative(s)]", r.retries) } else { s };
         self.line(&s);
     }
@@ -124,8 +125,9 @@ pub fn finalize(summary: &mut RunSummary, records: &[FileRecord], log: &RunLog, 
     let dir = summary.run_dir.clone();
     let algo = summary.task.algo;
     log.line(&format!(
-        "FIN    {} fichiers copiés · {} identiques · {} supprimés · {} erreur(s) · {} · durée {} · {:.0} Mo/s{}",
+        "FIN    {} fichiers copiés{} · {} identiques · {} supprimés · {} erreur(s) · {} · durée {} · {:.0} Mo/s{}",
         summary.files_ok,
+        if summary.files_snapshot > 0 { format!(" (dont {} ouvert(s), depuis un cliché)", summary.files_snapshot) } else { String::new() },
         summary.files_same,
         summary.files_deleted,
         summary.errors,
@@ -152,6 +154,7 @@ pub fn finalize(summary: &mut RunSummary, records: &[FileRecord], log: &RunLog, 
         let detail = match &r.status {
             Status::Error(e) => e.clone(),
             Status::Planned(w) => w.clone(),
+            _ if !r.snapshot.is_empty() => r.snapshot_note(),
             _ if r.retries > 0 => format!("{} nouvelle(s) tentative(s)", r.retries),
             _ => String::new(),
         };
@@ -245,7 +248,11 @@ fn html_report(s: &RunSummary, records: &[FileRecord]) -> String {
         let cls = if r.status.is_error() { " class=\"err\"" } else { "" };
         rows.push_str(&format!(
             "<tr{cls}><td>{}</td><td class=\"p\">{}</td><td class=\"p\">{}</td><td class=\"n\">{}</td><td class=\"h\">{}</td></tr>\n",
-            esc(&status_text(&r.status)),
+            {
+                let n = r.snapshot_note();
+                let t = esc(&status_text(&r.status));
+                if n.is_empty() || r.status.is_error() { t } else { format!("{t}<br><small>{n}</small>") }
+            },
             esc(&r.src),
             esc(&r.dst),
             esc(&human_bytes(r.size)),
@@ -269,7 +276,7 @@ tr.err td{{background:#FBEDE5}} footer{{padding:16px 40px;color:#4C5875;font-siz
 <header><div class="s">Fidelis Copy · rapport de tâche</div><h1>{name}</h1></header>
 <main><div class="v">{verdict}</div>
 <p>Du {start} au {end} · mode {mode} · empreinte {algo} · {threads} threads · processeur {cpu}</p>
-<p><b>Sources :</b> {sources}<br><b>Destination :</b> {dest}</p>{estimate}
+<p><b>Sources :</b> {sources}<br><b>Destination :</b> {dest}</p>{snap}{estimate}
 <div class="k"><div>Fichiers copiés<b>{fok}</b></div><div>Identiques ignorés<b>{fsame}</b></div><div>Erreurs<b>{err}</b></div><div>Volume · débit<b>{vol} · {speed:.0} Mo/s</b></div><div>Durée de la tâche<b>{hms}</b></div></div>
 <table><thead><tr><th>Résultat</th><th>Source</th><th>Destination</th><th>Taille</th><th>Empreinte {algo}</th></tr></thead><tbody>
 {rows}</tbody></table></main>
@@ -294,6 +301,11 @@ tr.err td{{background:#FBEDE5}} footer{{padding:16px 40px;color:#4C5875;font-siz
         rows = rows,
         dur = human_duration(s.seconds),
         hms = hms(s.seconds),
+        snap = if s.files_snapshot > 0 {
+            format!("<p>{} fichier(s) ouvert(s) dans un autre programme : copié(s) depuis un cliché instantané du disque, dans leur état à l'heure indiquée.</p>", s.files_snapshot)
+        } else {
+            String::new()
+        },
         estimate = s.estimate.as_ref().map(|e| format!(
             "<p style=\"background:#FFF1B0;border:1px solid #E8D27A;border-radius:10px;padding:12px 16px\"><b>Durée estimée de la vraie copie : {}</b> pour {} fichier(s), {}{}.<br>{}</p>",
             esc(&human_duration(e.seconds)),

@@ -17,6 +17,8 @@ pub struct Settings {
     pub verify: bool,
     pub flush: bool,
     pub copy_acl: bool,
+    /// Copier les fichiers ouverts depuis un cliché instantané Windows (version 1.8).
+    pub open_files: bool,
     pub archive: bool,
     pub archive_dir: PathBuf,
     pub bandwidth_mbs: u32,
@@ -96,6 +98,7 @@ impl Default for Settings {
             verify: true,
             flush: true,
             copy_acl: false,
+            open_files: true,
             archive: true,
             archive_dir: default_archive_dir(),
             bandwidth_mbs: 0,
@@ -142,6 +145,8 @@ pub struct Policy {
     pub mail_internal_sha256: Option<String>,
     /// Recherche des mises à jour désactivée par l'administrateur.
     pub disable_update_check: bool,
+    /// Copie des fichiers ouverts imposée (vrai) ou interdite (faux).
+    pub open_files: Option<bool>,
 }
 
 impl Policy {
@@ -162,6 +167,7 @@ impl Policy {
             || self.mail_domains.is_some()
             || self.mail_internal_sha256.is_some()
             || self.disable_update_check
+            || self.open_files.is_some()
     }
 
     /// Compte d'envoi imposé par l'administrateur (serveur SMTP de l'entreprise).
@@ -213,6 +219,7 @@ impl Policy {
             mail_domains: sz("MailAllowedDomains").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
             mail_internal_sha256: sz("MailInternalPasswordSha256").map(|s| s.trim().to_lowercase()).filter(|s| s.len() == 64),
             disable_update_check: dw("DisableUpdateCheck").unwrap_or(0) != 0,
+            open_files: dw("CopyOpenFiles").map(|v| v != 0),
         }
     }
     #[cfg(not(windows))]
@@ -238,6 +245,7 @@ impl Policy {
             mail_domains: g("MailAllowedDomains"),
             mail_internal_sha256: g("MailInternalPasswordSha256"),
             disable_update_check: v.get("DisableUpdateCheck").and_then(|x| x.as_u64()).unwrap_or(0) != 0,
+            open_files: v.get("CopyOpenFiles").and_then(|x| x.as_u64()).map(|x| x != 0),
             ..Default::default()
         })
     }
@@ -252,6 +260,9 @@ impl Policy {
         }
         if let Some(c) = self.cpu {
             s.cpu = c;
+        }
+        if let Some(o) = self.open_files {
+            s.open_files = o;
         }
         if let Some(d) = &self.archive_dir {
             s.archive_dir = d.clone();
@@ -286,6 +297,9 @@ impl Policy {
         }
         if let Some(c) = self.cpu {
             t.cpu = c;
+        }
+        if let Some(o) = self.open_files {
+            t.open_files = o;
         }
         if let Some(m) = self.max_threads {
             t.max_threads = m;
@@ -486,6 +500,8 @@ pub fn task_from_settings(s: &Settings, name: &str, sources: Vec<PathBuf>, dest:
         preserve_times: true,
         preserve_attrs: true,
         copy_acl: s.copy_acl,
+        open_files: s.open_files,
+        vss: None,
         flush: s.flush,
         dry_run: false,
         bandwidth_mbs: s.bandwidth_mbs,

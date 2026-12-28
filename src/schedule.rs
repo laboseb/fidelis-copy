@@ -38,6 +38,9 @@ pub struct Schedule {
     pub enabled: bool,
     /// Rattraper l'exécution si le PC était éteint à l'heure prévue.
     pub catch_up: bool,
+    /// Exécuter avec les droits administrateur, nécessaires pour copier les fichiers ouverts (version 1.8).
+    #[serde(default)]
+    pub admin: bool,
 }
 
 impl Schedule {
@@ -50,6 +53,7 @@ impl Schedule {
             day_of_month: 1,
             enabled: true,
             catch_up: true,
+            admin: false,
         }
     }
 
@@ -95,7 +99,7 @@ impl Schedule {
     }
 
     /// Définition XML complète pour le Planificateur de tâches Windows (schéma 1.2).
-    pub fn to_xml(&self, cli: &Path, user: Option<&str>, today: &str) -> String {
+    pub fn to_xml(&self, cli: &Path, user: Option<&str>, sid: Option<&str>, today: &str) -> String {
         let (h, m) = parse_time(&self.time).unwrap_or((20, 0));
         let start = format!("{today}T{h:02}:{m:02}:00");
         let sched = match self.freq {
@@ -110,13 +114,18 @@ impl Schedule {
             }
         };
         let user_id = user.map(|u| format!("<UserId>{}</UserId>", esc(u))).unwrap_or_default();
+        // Tâche administrateur : l'utilisateur peut la voir et la lancer, mais seul un administrateur peut la modifier.
+        let sd = match sid {
+            Some(sid) if self.admin => format!("\n    <SecurityDescriptor>O:BAG:BAD:(A;;FA;;;BA)(A;;FA;;;SY)(A;;FRFX;;;{sid})</SecurityDescriptor>"),
+            _ => String::new(),
+        };
         let args = format!("run \"{}\" --planifiee", self.task.replace('"', ""));
         format!(
             r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
     <Author>Fidelis Copy</Author>
-    <Description>{desc}</Description>
+    <Description>{desc}</Description>{sd}
   </RegistrationInfo>
   <Triggers>
     <CalendarTrigger>
@@ -129,7 +138,7 @@ impl Schedule {
     <Principal id="Author">
       {user_id}
       <LogonType>InteractiveToken</LogonType>
-      <RunLevel>LeastPrivilege</RunLevel>
+      <RunLevel>{level}</RunLevel>
     </Principal>
   </Principals>
   <Settings>
@@ -160,6 +169,8 @@ impl Schedule {
 </Task>
 "#,
             desc = esc(&format!("Fidelis Copy : tâche « {} » – {}. Gérée depuis Fidelis Copy.", self.task, self.describe())),
+            level = if self.admin { "HighestAvailable" } else { "LeastPrivilege" },
+            sd = sd,
             catch_up = self.catch_up,
             enabled = self.enabled,
             cmd = esc(&cli.display().to_string()),
@@ -275,8 +286,10 @@ pub fn apply(s: &Schedule) -> Result<WinState, String> {
         _ => None,
     };
     let today = chrono::Local::now().format("%Y-%m-%d").to_string();
-    let xml = s.to_xml(&cli, user.as_deref(), &today);
-    backend::create(&s.task, &xml, s)?;
+    let xml = s.to_xml(&cli, user.as_deref(), crate::elevate::user_sid().as_deref(), &today);
+    // Créer ou remplacer une tâche administrateur demande la confirmation de Windows.
+    let admin = s.admin || find(&s.task).is_some_and(|o| o.admin);
+    backend::create(&s.task, &xml, s, admin)?;
     let state = backend::query(&s.task).ok_or("Windows n'a pas enregistré la planification (vérification après création échouée).")?;
     store(s)?;
     Ok(state)
@@ -286,7 +299,7 @@ pub fn apply(s: &Schedule) -> Result<WinState, String> {
 pub fn remove(task: &str) -> Result<bool, String> {
     let existed = backend::query(task).is_some();
     if existed {
-        backend::delete(task)?;
+        backend::delete(task, find(task).is_some_and(|o| o.admin))?;
         if backend::query(task).is_some() {
             return Err("l'entrée existe toujours dans le Planificateur de tâches Windows (droits insuffisants ?)".into());
         }
@@ -339,7 +352,27 @@ mod backend {
         }
     }
 
-    pub fn create(task: &str, xml: &str, _s: &Schedule) -> Result<(), String> {
+    /// Exécute schtasks en administrateur (Windows demande la confirmation). Son texte n'est pas récupérable.
+    fn schtasks_admin(args: &[&str]) -> Result<(), String> {
+        let dir = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let exe = PathBuf::from(dir).join("System32").join("schtasks.exe");
+        let p = crate::elevate::run_as_admin(&exe, args)?;
+        match p.exited(60_000) {
+            Some(0) => Ok(()),
+            Some(c) => Err(format!("le Planificateur de tâches Windows a refusé (code {c})")),
+            None => Err("le Planificateur de tâches Windows ne répond pas".into()),
+        }
+    }
+
+    fn call(args: &[&str], admin: bool) -> Result<(), String> {
+        if admin && !crate::elevate::is_elevated() {
+            schtasks_admin(args)
+        } else {
+            schtasks(args).map(|_| ())
+        }
+    }
+
+    pub fn create(task: &str, xml: &str, _s: &Schedule, admin: bool) -> Result<(), String> {
         // Fichier XML en UTF-16 avec BOM, comme l'attend schtasks.
         let f = std::env::temp_dir().join(format!("fidelis-plan-{}.xml", std::process::id()));
         let mut bytes = vec![0xFF, 0xFE];
@@ -347,13 +380,13 @@ mod backend {
             bytes.extend_from_slice(&u.to_le_bytes());
         }
         std::fs::write(&f, bytes).map_err(|e| e.to_string())?;
-        let r = schtasks(&["/Create", "/TN", &entry_name(task), "/XML", &f.display().to_string(), "/F"]);
+        let r = call(&["/Create", "/TN", &entry_name(task), "/XML", &f.display().to_string(), "/F"], admin);
         let _ = std::fs::remove_file(&f);
-        r.map(|_| ())
+        r
     }
 
-    pub fn delete(task: &str) -> Result<(), String> {
-        schtasks(&["/Delete", "/TN", &entry_name(task), "/F"]).map(|_| ())
+    pub fn delete(task: &str, admin: bool) -> Result<(), String> {
+        call(&["/Delete", "/TN", &entry_name(task), "/F"], admin)
     }
 
     pub fn run(task: &str) -> Result<(), String> {
@@ -403,13 +436,13 @@ mod backend {
         let _ = std::fs::create_dir_all(config_dir());
         std::fs::write(path(), serde_json::to_vec(v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
     }
-    pub fn create(task: &str, _xml: &str, s: &Schedule) -> Result<(), String> {
+    pub fn create(task: &str, _xml: &str, s: &Schedule, _admin: bool) -> Result<(), String> {
         let mut v = all();
         v.retain(|x| x.task != task);
         v.push(s.clone());
         save(&v)
     }
-    pub fn delete(task: &str) -> Result<(), String> {
+    pub fn delete(task: &str, _admin: bool) -> Result<(), String> {
         let mut v = all();
         v.retain(|x| x.task != task);
         save(&v)
@@ -474,7 +507,7 @@ mod tests {
         s.freq = Freq::Weekly;
         s.days = [true, false, true, false, false, false, true];
         s.enabled = false;
-        let x = s.to_xml(Path::new("C:\\Program Files\\Fidelis Copy\\fidelisc.exe"), Some("PC\\Labo"), "2026-12-20");
+        let x = s.to_xml(Path::new("C:\\Program Files\\Fidelis Copy\\fidelisc.exe"), Some("PC\\Labo"), None, "2026-12-20");
         assert!(x.contains("<StartBoundary>2026-12-20T20:00:00</StartBoundary>"));
         assert!(x.contains("<Monday /><Wednesday /><Sunday />"));
         assert!(x.contains("<Enabled>false</Enabled>"));
@@ -484,7 +517,11 @@ mod tests {
         assert!(!x.contains("<A&B>"));
         s.freq = Freq::Monthly;
         s.day_of_month = 15;
-        let x = s.to_xml(Path::new("f.exe"), None, "2026-12-20");
+        let x = s.to_xml(Path::new("f.exe"), None, Some("S-1-5-21-1"), "2026-12-20");
+        assert!(x.contains("<RunLevel>LeastPrivilege</RunLevel>") && !x.contains("SecurityDescriptor"));
+        s.admin = true;
+        let x = s.to_xml(Path::new("f.exe"), None, Some("S-1-5-21-1"), "2026-12-20");
+        assert!(x.contains("<RunLevel>HighestAvailable</RunLevel>") && x.contains("(A;;FRFX;;;S-1-5-21-1)"));
         assert!(x.contains("<Day>15</Day>") && x.contains("<December />"));
         assert!(!x.contains("<UserId>"));
     }
@@ -497,7 +534,7 @@ mod tests {
         apply(&s).unwrap();
         assert!(matches!(status("Tâche test"), Status::Active(..)));
         // Supprimée dans Windows à la main : détectée comme absente.
-        backend::delete("Tâche test").unwrap();
+        backend::delete("Tâche test", false).unwrap();
         assert!(matches!(status("Tâche test"), Status::Missing(_)));
         apply(&s).unwrap();
         assert!(remove("Tâche test").unwrap());

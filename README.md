@@ -14,7 +14,7 @@ Chaque fichier copié est relu sur la destination (sans le cache Windows) et son
 **SHA-256, SHA-512 ou BLAKE3** est comparée à celle de l'original. Journal complet, rapports
 HTML/CSV, manifeste standard et archive `.zip` scellée.
 
-© S.BAILLEUL - ver 1.7.2 - Dec. 2026
+© S.BAILLEUL - ver 1.8.0 - Dec. 2026
 
 | Copie terminée et prouvée fidèle | Thème clair |
 |---|---|
@@ -35,6 +35,7 @@ HTML/CSV, manifeste standard et archive `.zip` scellée.
 - Simulation signalée par un bouton bleu clair ; durée de chaque tâche affichée et inscrite au rapport
 - Infobulles sur les boutons et options
 - Écriture atomique (nom temporaire, vérification, puis renommage), nouvelles tentatives sur fichiers verrouillés
+- Copie des fichiers ouverts dans un autre programme depuis un cliché instantané Windows (VSS)
 - Tâches nommées et enregistrées, planification réglée entièrement depuis Fidelis Copy (fréquence, heure, jours, activation, test, suppression) et exécutée par le Planificateur de tâches Windows, avec détection des écarts et rattrapage des exécutions manquées
 - Historique, revérification ultérieure, archive scellée (`SCEAU.txt`)
 - Interface bleu nuit / orange foncé, thème clair, aide intégrée
@@ -80,7 +81,7 @@ HTML/CSV, manifeste standard et archive `.zip` scellée.
 
 - `Tout-Compiler.cmd` : enchaîne les trois étapes ci-dessous et ouvre `dist\`.
 - `1-Compiler-EXE.cmd` : tests puis `fidelis.exe` et `fidelisc.exe` dans `dist\` (Rust requis : https://rustup.rs).
-- `2-Compiler-Setup.cmd` : `dist\FidelisCopy-1.7.2-setup.exe` avec Inno Setup 7.1 (ISCC.exe trouvé automatiquement).
+- `2-Compiler-Setup.cmd` : `dist\FidelisCopy-1.8.0-setup.exe` avec Inno Setup 7.1 (ISCC.exe trouvé automatiquement).
 - `3-Generer-Manuel-PDF.cmd` : régénère le manuel PDF avec Microsoft Edge.
 
 ## Compiler (détail)

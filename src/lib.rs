@@ -1,5 +1,6 @@
 //! Fidelis Copy : copie de fichiers rapide, multi-thread et vérifiée par empreinte.
 pub mod cli;
+pub mod elevate;
 pub mod engine;
 pub mod mail;
 pub mod portable;

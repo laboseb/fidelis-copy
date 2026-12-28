@@ -77,6 +77,9 @@ fn idx<T: PartialEq + Copy>(arr: &[T], v: T) -> i32 {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = fidelis_copy::engine::vss::helper_main(&args) {
+        std::process::exit(code);
+    }
     if let Some(first) = args.first() {
         let f = first.to_lowercase();
         if ["copy", "run", "list", "history", "verify", "help", "--help", "-h", "/?"].contains(&f.as_str()) {
@@ -508,8 +511,9 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
             let st = schedule::status(&name);
             let s = match &st {
                 schedule::Status::Active(s, _) | schedule::Status::Missing(s) => s.clone(),
-                _ => schedule::Schedule::new(&name),
+                _ => schedule::Schedule { admin: settings::find_task(&name).is_some_and(|t| t.open_files), ..schedule::Schedule::new(&name) },
             };
+            ui.set_sched_admin(s.admin);
             ui.set_sched_task(name.clone());
             ui.set_sched_enabled(s.enabled);
             ui.set_sched_freq(match s.freq {
@@ -547,6 +551,7 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
                 day_of_month: ui.get_sched_dom().trim().parse().unwrap_or(0),
                 enabled: ui.get_sched_enabled(),
                 catch_up: ui.get_sched_catchup(),
+                admin: ui.get_sched_admin(),
             };
             match schedule::apply(&s) {
                 Ok(_) => {
@@ -716,6 +721,7 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
             s.verify = t.verify;
             s.flush = t.flush;
             s.copy_acl = t.copy_acl;
+            s.open_files = t.open_files;
             s.archive = t.archive;
             s.excludes = t.excludes.clone();
             s.bandwidth_mbs = t.bandwidth_mbs;
@@ -1087,6 +1093,7 @@ fn apply_settings_ui(ui: &AppWindow, s: &Settings) {
     ui.set_threads_text(s.threads.to_string().into());
     ui.set_verify(s.verify);
     ui.set_acl(s.copy_acl);
+    ui.set_open_files(s.open_files);
     ui.set_flush(s.flush);
     ui.set_archive(s.archive);
     ui.set_dry_run(false);
@@ -1099,6 +1106,7 @@ fn apply_policy_ui(ui: &AppWindow, p: &Policy) {
     ui.set_lock_verify(p.force_verify.is_some());
     ui.set_lock_cpu(p.cpu.is_some());
     ui.set_lock_archive(p.force_archive.is_some() || p.archive_dir.is_some());
+    ui.set_lock_open_files(p.open_files.is_some());
     ui.set_no_mirror(p.disable_mirror);
     ui.set_no_move(p.disable_move);
     if p.any() {
@@ -1139,6 +1147,9 @@ fn apply_policy_ui(ui: &AppWindow, p: &Policy) {
         if p.disable_update_check {
             parts.push("recherche des mises à jour désactivée".into());
         }
+        if let Some(o) = p.open_files {
+            parts.push(if o { "copie des fichiers ouverts imposée".into() } else { "copie des fichiers ouverts interdite".into() });
+        }
         ui.set_policy_note(format!("Réglages imposés par votre administrateur : {}.", parts.join(", ")).into());
     }
 }
@@ -1152,6 +1163,7 @@ pub(crate) fn load_task_ui(ui: &AppWindow, app: &Rc<RefCell<App>>, t: &TaskSpec)
     ui.set_threads_text(t.threads.to_string().into());
     ui.set_verify(t.verify);
     ui.set_acl(t.copy_acl);
+    ui.set_open_files(t.open_files);
     ui.set_flush(t.flush);
     ui.set_archive(t.archive);
     ui.set_dry_run(t.dry_run);
@@ -1187,6 +1199,8 @@ pub(crate) fn task_from_ui(ui: &AppWindow, app: &Rc<RefCell<App>>) -> TaskSpec {
         preserve_times: true,
         preserve_attrs: true,
         copy_acl: ui.get_acl(),
+        open_files: ui.get_open_files(),
+        vss: None,
         flush: ui.get_flush(),
         dry_run: ui.get_dry_run(),
         bandwidth_mbs: ui.get_limit_text().trim().parse().unwrap_or(0),

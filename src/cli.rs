@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-pub const USAGE: &str = "Fidelis Copy 1.7.2 - copie de fichiers rapide et vérifiée
+pub const USAGE: &str = "Fidelis Copy 1.8.0 - copie de fichiers rapide et vérifiée
 
 UTILISATION
   fidelisc copy <source>... --to <destination> [options]
@@ -28,6 +28,9 @@ OPTIONS DE COPIE
   --limit <Mo/s>        Limite de débit
   --no-verify           Ne relit pas la destination
   --acl                 Copie les droits NTFS
+  --open-files          Copie aussi les fichiers ouverts dans un autre programme, depuis un
+                        cliché instantané du disque (droits administrateur)
+  --no-open-files       Ne copie pas les fichiers verrouillés : ils sont notés en erreur
   --dry-run             Simulation : n'écrit rien
   --no-archive          Ne crée pas l'archive .zip
   --save                Enregistre aussi la tâche sous son nom
@@ -182,6 +185,8 @@ fn parse_copy(a: &[String]) -> Result<(engine::TaskSpec, bool), String> {
             "--limit" => t.bandwidth_mbs = val(&mut i)?.parse().map_err(|_| "Limite invalide")?,
             "--no-verify" => t.verify = false,
             "--acl" => t.copy_acl = true,
+            "--open-files" => t.open_files = true,
+            "--no-open-files" => t.open_files = false,
             "--dry-run" => t.dry_run = true,
             "--no-archive" => t.archive = false,
             "--save" => save = true,
@@ -265,6 +270,9 @@ fn execute(mut t: engine::TaskSpec) -> i32 {
                     report::human_duration(sum.seconds),
                     sum.speed_mbs()
                 );
+                if sum.files_snapshot > 0 {
+                    println!("Dont {} fichier(s) ouvert(s), copié(s) depuis un cliché instantané du disque", sum.files_snapshot);
+                }
                 if let Some(sp) = &sum.space {
                     println!("{}", sp.line());
                 }

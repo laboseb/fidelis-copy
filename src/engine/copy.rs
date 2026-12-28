@@ -5,6 +5,7 @@ use super::report::{self, RunLog};
 use super::scan::{self, Item, TMP_SUFFIX};
 use super::space;
 use super::speed;
+use super::vss;
 use super::{FileRecord, HashAlgo, Mode, Progress, RunSummary, Status, TaskSpec};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -24,6 +25,8 @@ const FLAG_NOBUF: u32 = 0x2000_0000; // FILE_FLAG_NO_BUFFERING
 
 pub enum CopyErr {
     Io(io::Error),
+    /// La source est verrouillée par un autre programme.
+    Locked(io::Error),
     Mismatch { src: String, dst: String },
     Cancelled,
 }
@@ -32,6 +35,7 @@ impl CopyErr {
     fn retryable(&self) -> bool {
         match self {
             CopyErr::Io(e) => matches!(e.raw_os_error(), Some(32) | Some(33) | Some(59) | Some(64) | Some(121) | Some(1450)),
+            CopyErr::Locked(_) => true,
             CopyErr::Mismatch { .. } => true,
             CopyErr::Cancelled => false,
         }
@@ -39,6 +43,7 @@ impl CopyErr {
     fn message(&self) -> String {
         match self {
             CopyErr::Io(e) => e.to_string(),
+            CopyErr::Locked(_) => vss::LOCKED.into(),
             CopyErr::Mismatch { src, dst } => format!("empreintes différentes (source {}, destination {})", short(src), short(dst)),
             CopyErr::Cancelled => "annulé".into(),
         }
@@ -47,6 +52,15 @@ impl CopyErr {
 
 impl From<io::Error> for CopyErr {
     fn from(e: io::Error) -> Self {
+        CopyErr::Io(e)
+    }
+}
+
+/// Erreur de lecture de la source : un verrou se traite à part, par le cliché instantané.
+fn src_err(e: io::Error) -> CopyErr {
+    if vss::is_lock(&e) {
+        CopyErr::Locked(e)
+    } else {
         CopyErr::Io(e)
     }
 }
@@ -92,6 +106,7 @@ impl Limiter {
 }
 
 pub(super) fn open_src(p: &Path) -> io::Result<File> {
+    vss::demo_lock(p)?;
     let mut o = OpenOptions::new();
     o.read(true);
     #[cfg(windows)]
@@ -172,11 +187,15 @@ struct Ctx<'a> {
     spec: &'a TaskSpec,
     progress: &'a Progress,
     limiter: Option<&'a Limiter>,
+    vss: &'a vss::Session,
 }
 
 /// Copie src → tmp en calculant l'empreinte de ce qui est lu. Renvoie (empreinte, octets).
 fn copy_data(ctx: &Ctx, item: &Item, tmp: &Path, slot: usize, buf: &mut AlignedBuf) -> Result<(String, u64), CopyErr> {
-    let mut src = open_src(&item.src)?;
+    let mut src = match &item.shadow {
+        Some(s) => File::open(&s.path)?,
+        None => open_src(&item.src).map_err(src_err)?,
+    };
     let mut out = OpenOptions::new().write(true).create(true).truncate(true).open(tmp)?;
     if item.size > 0 {
         let _ = out.set_len(item.size); // pré-allocation : moins de fragmentation
@@ -202,7 +221,7 @@ fn copy_data(ctx: &Ctx, item: &Item, tmp: &Path, slot: usize, buf: &mut AlignedB
                 break Err(CopyErr::Cancelled);
             }
             p.wait_if_paused();
-            let n = read_full(&mut src, buf.as_mut())?;
+            let n = read_full(&mut src, buf.as_mut()).map_err(src_err)?;
             if n == 0 {
                 break Ok(());
             }
@@ -256,7 +275,7 @@ fn copy_data(ctx: &Ctx, item: &Item, tmp: &Path, slot: usize, buf: &mut AlignedB
             let r = reader.join().unwrap_or_else(|_| Err(io::Error::other("lecture interrompue")));
             match (w, r) {
                 (Err(e), _) => Err(e),
-                (Ok(()), Err(e)) => Err(CopyErr::Io(e)),
+                (Ok(()), Err(e)) => Err(src_err(e)),
                 (Ok(()), Ok(())) => Ok(()),
             }
         })
@@ -398,20 +417,26 @@ fn process(ctx: &Ctx, item: &Item, slot: usize, buf: &mut AlignedBuf) -> Option<
         status: Status::Ok,
         retries: 0,
         created: false,
+            snapshot: String::new(),
     };
     if matches!(spec.mode, Mode::Differential | Mode::Mirror) && same_file(item) {
         rec.status = Status::Same;
         return Some(rec);
     }
     if spec.dry_run {
+        if vss::probe(&item.src).is_err_and(|e| vss::is_lock(&e)) {
+            rec.status = Status::Planned(ctx.vss.plan(&item.src));
+            return Some(rec);
+        }
         let what = if item.dst.exists() { "remplacer" } else { "copier" };
         rec.status = Status::Planned(if spec.mode == Mode::Move { format!("{what} puis supprimer la source") } else { what.into() });
         return Some(rec);
     }
     let existed = item.dst.exists();
     let mut attempt = 0;
+    let mut shadow: Option<Item> = None;
     loop {
-        match copy_one(ctx, item, slot, buf) {
+        match copy_one(ctx, shadow.as_ref().unwrap_or(item), slot, buf) {
             Ok(h) => {
                 rec.hash = h;
                 rec.created = !existed;
@@ -419,6 +444,32 @@ fn process(ctx: &Ctx, item: &Item, slot: usize, buf: &mut AlignedBuf) -> Option<
                 break;
             }
             Err(CopyErr::Cancelled) => return None,
+            // Fichier ouvert ailleurs : une seconde chance pour un verrou bref (antivirus…), puis le cliché instantané.
+            Err(CopyErr::Locked(_)) if shadow.is_none() => {
+                let mut why = String::new();
+                if !ctx.vss.enabled() || attempt > 0 || spec.retries == 0 || ctx.vss.ready(&item.src) {
+                    ctx.progress.set_slot(slot, &rec.src, "cliché du disque", 0.0);
+                    match ctx.vss.shadow_item(item) {
+                        Ok(it) => {
+                            rec.size = it.size;
+                            rec.snapshot = it.shadow.as_ref().map(|s| s.time.clone()).unwrap_or_default();
+                            ctx.progress.log(format!("Fichier ouvert, {} : {}", rec.snapshot_note(), rec.src));
+                            shadow = Some(it);
+                            continue;
+                        }
+                        Err(e) => why = e,
+                    }
+                }
+                if attempt >= spec.retries {
+                    rec.status = Status::Error(format!("{} : {why}", vss::LOCKED));
+                    return Some(rec);
+                }
+                attempt += 1;
+                rec.retries = attempt;
+                ctx.progress.log(format!("Nouvelle tentative {attempt} pour {} : {}", rec.src, vss::LOCKED));
+                ctx.progress.set_slot(slot, &rec.src, "attente", 0.0);
+                std::thread::sleep(Duration::from_millis(800 * attempt as u64));
+            }
             Err(e) if e.retryable() && attempt < spec.retries => {
                 attempt += 1;
                 rec.retries = attempt;
@@ -431,6 +482,11 @@ fn process(ctx: &Ctx, item: &Item, slot: usize, buf: &mut AlignedBuf) -> Option<
                 return Some(rec);
             }
         }
+    }
+    if spec.mode == Mode::Move && !rec.snapshot.is_empty() {
+        // Le programme qui l'utilise a pu le modifier depuis le cliché : l'original n'est jamais supprimé.
+        rec.status = Status::Error("copié depuis le cliché du disque, mais source conservée : elle est ouverte dans un autre programme".into());
+        return Some(rec);
     }
     if spec.mode == Mode::Move && rec.status == Status::Ok {
         fsutil::clear_readonly(&item.src);
@@ -484,7 +540,7 @@ fn mirror_delete(spec: &TaskSpec, scan: &scan::ScanResult, records: &Mutex<Vec<F
             }
         }
         for (p, size) in files {
-            let mut rec = FileRecord { src: String::new(), dst: display(&p), size, hash: String::new(), status: Status::Deleted, retries: 0, created: false };
+            let mut rec = FileRecord { src: String::new(), dst: display(&p), size, hash: String::new(), status: Status::Deleted, retries: 0, created: false, snapshot: String::new() };
             if spec.dry_run {
                 rec.status = Status::Planned("supprimer de la destination".into());
             } else {
@@ -521,6 +577,17 @@ pub(super) fn new_run_dir(spec: &TaskSpec, started: &chrono::DateTime<chrono::Lo
 
 /// Exécute une tâche complète. `data_dir` reçoit le dossier de l'exécution (journal, rapports).
 pub fn run_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path, archive_dir: &Path) -> io::Result<RunSummary> {
+    let mut spec = spec.clone();
+    spec.vss = Some(vss::Session::of(&spec));
+    let mut r = run_one(&spec, progress, data_dir, archive_dir);
+    if let Ok(s) = &mut r {
+        // Le résumé reste en mémoire dans l'interface : il ne doit pas garder les clichés en vie.
+        s.task.vss = None;
+    }
+    r
+}
+
+fn run_one(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path, archive_dir: &Path) -> io::Result<RunSummary> {
     // L'archive passe en premier : vers un serveur, elle est créée sur le PC puis envoyée.
     if let Some(p) = &spec.pack {
         return super::pack::run_pack_task(spec, p, progress, data_dir, archive_dir);
@@ -547,7 +614,7 @@ pub fn run_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path, archi
     progress.scanning.store(false, Ordering::Relaxed);
     let records: Mutex<Vec<FileRecord>> = Mutex::new(vec![]);
     for (p, e) in &scan.errors {
-        let rec = FileRecord { src: p.clone(), dst: String::new(), size: 0, hash: String::new(), status: Status::Error(format!("lecture source : {e}")), retries: 0, created: false };
+        let rec = FileRecord { src: p.clone(), dst: String::new(), size: 0, hash: String::new(), status: Status::Error(format!("lecture source : {e}")), retries: 0, created: false, snapshot: String::new() };
         progress.errors.fetch_add(1, Ordering::Relaxed);
         log.record(&rec);
         records.lock().unwrap().push(rec);
@@ -671,7 +738,8 @@ pub fn run_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path, archi
 
     let restore_priority = fsutil::apply_priority(spec.cpu);
     let limiter = Limiter::new(spec.bandwidth_mbs);
-    let ctx = Ctx { spec, progress: &progress, limiter: limiter.as_ref() };
+    let session = vss::Session::of(spec);
+    let ctx = Ctx { spec, progress: &progress, limiter: limiter.as_ref(), vss: &session };
     // Les gros fichiers partent en premier : ils ne finissent pas seuls à la fin pendant que les autres threads attendent.
     let mut order: Vec<&Item> = scan.items.iter().collect();
     order.sort_by(|a, b| b.size.cmp(&a.size));
@@ -757,6 +825,9 @@ pub fn run_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path, archi
     if cancelled && !spec.dry_run && progress.rollback.load(Ordering::Relaxed) {
         rolled_back = rollback(&mut records, &new_dirs, &log);
     }
+    for l in session.events() {
+        log.line(&l);
+    }
     let ended = chrono::Local::now();
     let count = |f: &dyn Fn(&Status) -> bool| records.iter().filter(|r| f(&r.status)).count() as u64;
     let mut summary = RunSummary {
@@ -780,10 +851,16 @@ pub fn run_task(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path, archi
         mail_status: String::new(),
         space: Some(space),
         estimate,
+        files_snapshot: snapshots(&records),
     };
     report::finalize(&mut summary, &records, &log, archive_dir)?;
     progress.finished.store(true, Ordering::Relaxed);
     Ok(summary)
+}
+
+/// Fichiers réellement copiés depuis un cliché.
+pub(super) fn snapshots(records: &[FileRecord]) -> u64 {
+    records.iter().filter(|r| !r.snapshot.is_empty() && matches!(r.status, Status::Ok | Status::Copied)).count() as u64
 }
 
 /// Après un arrêt d'urgence : efface les fichiers et dossiers que cette copie a créés.

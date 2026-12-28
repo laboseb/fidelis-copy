@@ -12,6 +12,15 @@ pub struct Item {
     pub dst: PathBuf,
     pub size: u64,
     pub md: Metadata,
+    /// Fichier ouvert ailleurs : où le lire dans le cliché instantané du disque.
+    pub shadow: Option<super::vss::Shadow>,
+}
+
+impl Item {
+    /// Chemin réellement lu : la source, ou sa photo dans le cliché.
+    pub fn reader(&self) -> &Path {
+        self.shadow.as_ref().map_or(&self.src, |s| &s.path)
+    }
 }
 
 #[derive(Default)]
@@ -101,7 +110,7 @@ fn add_file(r: &mut ScanResult, progress: &Progress, src: PathBuf, dst: PathBuf,
     let size = md.len();
     progress.total_files.fetch_add(1, Ordering::Relaxed);
     progress.total_bytes.fetch_add(size, Ordering::Relaxed);
-    r.items.push(Item { src, dst, size, md });
+    r.items.push(Item { src, dst, size, md, shadow: None });
 }
 
 fn walk(src_root: &Path, dst_root: &Path, excludes: &[String], progress: &Progress, r: &mut ScanResult) {

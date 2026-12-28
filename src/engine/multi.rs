@@ -92,6 +92,9 @@ pub fn run_all(spec: &TaskSpec, progress: Arc<Progress>, data_dir: &Path, archiv
     if spec.more_dests.is_empty() {
         return run_task(&spec, progress, data_dir, archive_dir).map(|s| vec![s]);
     }
+    // Un seul cliché (et une seule demande de droits) pour toutes les destinations.
+    let mut spec = spec;
+    spec.vss = Some(super::vss::Session::of(&spec));
     let tasks = split(&spec);
     let keys: Vec<HashSet<String>> = tasks.iter().map(write_keys).collect();
     let res = run_parallel(tasks, keys, progress, data_dir, archive_dir, &|_| {}, &|_, _| {});

@@ -12,7 +12,7 @@
 @page {
   size: A4;
   margin: 20mm 18mm 20mm 18mm;
-  @bottom-left { content: "© S.BAILLEUL - ver 1.7.2 - Dec. 2026"; font-family: Inter; font-size: 8pt; color: #4C5875; }
+  @bottom-left { content: "© S.BAILLEUL - ver 1.8.0 - Dec. 2026"; font-family: Inter; font-size: 8pt; color: #4C5875; }
   @bottom-right { content: "Fidelis Copy · page " counter(page); font-family: Inter; font-size: 8pt; color: #4C5875; }
 }
 @page cover { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
@@ -92,7 +92,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <div class="desc">La copie de fichiers rapide, multi-thread et vérifiée octet par octet. Chaque fichier est relu sur la destination et son empreinte SHA est comparée à l'original, avec un journal complet et une archive scellée comme preuve.</div>
   </div>
   <div class="shot"><img src="img/m_done.png" alt="Fenêtre principale de Fidelis Copy après une copie fidèle"></div>
-  <div class="foot"><span>© S.BAILLEUL - ver 1.7.2 - Dec. 2026</span><span>Windows 10 · Windows 11 · Windows Server</span></div>
+  <div class="foot"><span>© S.BAILLEUL - ver 1.8.0 - Dec. 2026</span><span>Windows 10 · Windows 11 · Windows Server</span></div>
 </section>
 
 <!-- ───────── Sommaire ───────── -->
@@ -143,7 +143,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <tr><td>Ne recopier que ce qui a changé</td><td class="n">Non (questions fichier par fichier)</td><td class="y">Mode Différentielle</td></tr>
     <tr><td>Destination miroir exacte de la source</td><td class="n">Non</td><td class="y">Mode Synchroniser, avec simulation</td></tr>
     <tr><td>Déplacer sans risque de perdre l'original</td><td>Supprime après copie, sans vérifier</td><td class="y">Supprime seulement après vérification réussie</td></tr>
-    <tr><td>Comportement sur un fichier ouvert ou une erreur</td><td>S'arrête et attend une réponse</td><td class="y">Réessaie, continue, signale à la fin</td></tr>
+    <tr><td>Comportement sur un fichier ouvert ou une erreur</td><td>S'arrête et attend une réponse</td><td class="y">Copie le fichier ouvert depuis un cliché du disque, continue, signale les erreurs à la fin</td></tr>
     <tr><td>Copie interrompue</td><td>Fichier partiel possible, tout à refaire</td><td class="y">Aucun fichier partiel, reprise en Différentielle</td></tr>
     <tr><td>Annuler une copie et retirer ce qui a déjà été copié</td><td class="n">Non, les fichiers copiés restent</td><td class="y">Arrêt d'urgence avec effacement de la copie partielle</td></tr>
     <tr><td>Savoir combien de temps a pris la copie</td><td class="n">Non</td><td class="y">Durée affichée et inscrite au rapport</td></tr>
@@ -175,7 +175,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
   <div class="kicker">Chapitre 2</div>
   <h1><span class="num">2</span>Installer Fidelis Copy</h1>
   <ol class="steps">
-    <li>Double-cliquez sur <b>FidelisCopy-1.7.2-setup.exe</b>.</li>
+    <li>Double-cliquez sur <b>FidelisCopy-1.8.0-setup.exe</b>.</li>
     <li>Choisissez <span class="ui">Installer pour tous les utilisateurs</span> (droits administrateur) ou <span class="ui">pour moi uniquement</span> (aucun droit particulier).</li>
     <li>Acceptez la licence (GNU GPL v3), puis gardez les options proposées :
       <br>• <b>Intégrer à l'Explorateur Windows</b> : ajoute « Coller avec Fidelis Copy » au clic droit et Fidelis Copy au menu <i>Envoyer vers</i>.
@@ -430,6 +430,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <tr><td>Relire et vérifier la destination</td><td>Le cœur de la fidélité. À laisser coché.</td></tr>
     <tr><td>Écriture garantie sur disque</td><td>Oblige Windows à écrire physiquement chaque fichier avant de continuer. Protège d'une coupure de courant ou d'un retrait de clé USB.</td></tr>
     <tr><td>Copier les droits NTFS (ACL)</td><td>Reproduit les autorisations d'accès des fichiers. Utile entre serveurs d'un même domaine.</td></tr>
+    <tr><td>Copier les fichiers ouverts</td><td>Copie aussi les fichiers verrouillés par un autre programme, grâce à un cliché instantané de Windows (voir ci-dessous).</td></tr>
     <tr><td>Simulation</td><td>Ne copie rien : le journal indique ce qui serait copié, ignoré ou supprimé, et la durée réelle est estimée par un test de vitesse.</td></tr>
     <tr><td>Archiver le rapport</td><td>Crée l'archive .zip scellée en fin de copie.</td></tr>
     <tr><td>Listes d'exclusion</td><td>Listes cochées pour la tâche (voir chapitre 8).</td></tr>
@@ -437,6 +438,15 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <tr><td>Limite Mo/s</td><td>Plafonne le débit pour ne pas saturer le réseau pendant les heures de bureau. 0 = sans limite.</td></tr>
   </table>
   <p>La page <span class="ui">Paramètres</span> permet de choisir le dossier des archives et d'enregistrer les options actuelles comme valeurs par défaut.</p>
+  <h2>Copier les fichiers ouverts</h2>
+  <p>Outlook (.pst, .ost), une base de données ou certains classeurs <b>verrouillent</b> leur fichier : l'Explorateur refuse alors de le copier. Fidelis Copy demande à Windows un <b>cliché instantané</b>, une photo du disque à cet instant, et copie le fichier depuis cette photo. La copie est vérifiée par empreinte, comme les autres.</p>
+  <ul>
+    <li><b>Confirmation d'administrateur :</b> Windows la demande une seule fois par copie, et seulement si un fichier verrouillé est rencontré. Si vous refusez, tout le reste est copié et le fichier est signalé en erreur.</li>
+    <li><b>Quelle version est copiée ?</b> Celle du moment du cliché. Le journal et le rapport l'indiquent : « copié depuis le cliché de 22:41:07 ». Ce que le programme enregistre ensuite n'y est pas.</li>
+    <li><b>Après la copie :</b> le cliché est supprimé. En mode Déplacer, un fichier ouvert est copié, mais jamais supprimé de la source.</li>
+    <li><b>Limites :</b> la source doit être sur un disque local en NTFS, pas sur un partage réseau ni sur une clé en FAT32 ou exFAT. Une archive .rar ne peut pas contenir de fichier verrouillé : choisissez .zip ou .7z.</li>
+  </ul>
+  <div class="note"><b>Base de données en activité :</b> le cliché copie le fichier tel qu'il est sur le disque à cet instant. Pour une base importante, gardez aussi la sauvegarde prévue par son logiciel.</div>
 </section>
 
 <!-- ───────── 6. Journal ───────── -->
@@ -482,6 +492,7 @@ td.y { color: var(--ok); font-weight: 600; } td.n { color: #B3261E; font-weight:
     <tr><td><b>Fréquence</b></td><td>Chaque jour ; certains jours de la semaine (cochez les jours) ; chaque mois (jour 1 à 28, pour exister dans tous les mois).</td></tr>
     <tr><td><b>Heure</b></td><td>Heure de départ au format HH:MM (« 7:30 » est accepté et devient « 07:30 »).</td></tr>
     <tr><td><b>Rattraper une copie manquée</b></td><td>Si le PC était éteint ou en veille à l'heure prévue, Windows lance la copie dès qu'il redevient disponible.</td></tr>
+    <tr><td><b>Droits administrateur</b></td><td>À cocher pour que la tâche planifiée copie les fichiers ouverts. Windows demande la confirmation une seule fois, à l'enregistrement. Votre compte doit être administrateur du PC.</td></tr>
     <tr><td><b>Enregistrer</b></td><td>Transmet les réglages à Windows, puis relit Windows pour confirmer qu'ils y sont bien enregistrés. En cas de refus, le message de Windows s'affiche dans la fenêtre et rien n'est modifié.</td></tr>
     <tr><td><b>Tester maintenant</b></td><td>Demande à Windows de lancer la tâche tout de suite. Le résultat apparaît dans <span class="ui">Historique &amp; rapports</span>.</td></tr>
     <tr><td><b>Supprimer la planification</b></td><td>Retire l'entrée de Windows, vérifie qu'elle a disparu. La tâche enregistrée est conservée.</td></tr>
@@ -665,6 +676,7 @@ fidelisc verify &lt;dossier d'exécution&gt;   revérifie une copie passée
 --name &lt;nom&gt;        --mode all|diff|sync|move     --hash sha256|sha512|blake3
 --cpu discret|equilibre|maximal     --threads &lt;n&gt;     --exclude &lt;motif&gt; (répétable)
 --to &lt;dossier&gt; (répétable : plusieurs destinations)    --exclude-list &lt;nom&gt; (répétable)
+--open-files | --no-open-files (fichiers verrouillés : cliché instantané ou erreur)
 --limit &lt;Mo/s&gt;      --no-verify   --acl   --dry-run   --no-archive   --save
 --oui-je-veux-deplacer   obligatoire avec --mode move (sauf --dry-run)</pre>
   <h2>Exemples</h2>
@@ -689,12 +701,12 @@ fidelisc run "Sauvegarde Projets"</pre>
   <h1><span class="num">12</span>Déploiement en entreprise par stratégie de groupe</h1>
   <p class="lead">Cette partie s'adresse à l'administrateur du domaine Active Directory.</p>
   <h2>Installation silencieuse</h2>
-<pre>FidelisCopy-1.7.2-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS /TASKS="explorer,addpath" /LOG="C:\Windows\Temp\FidelisCopy-install.log"</pre>
+<pre>FidelisCopy-1.8.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS /TASKS="explorer,addpath" /LOG="C:\Windows\Temp\FidelisCopy-install.log"</pre>
   <p><code>/TASKS</code> choisit les options : <code>explorer</code> (intégration à l'Explorateur), <code>addpath</code> (fidelisc dans le PATH), <code>desktopicon</code> (icône sur le Bureau). Désinstallation silencieuse : <code>"C:\Program Files\Fidelis Copy\unins000.exe" /VERYSILENT</code>.</p>
   <h2>Déployer sur les postes</h2>
   <p>L'installeur produit par Inno Setup est un .exe et non un .msi : on le déploie par <b>script de démarrage ordinateur</b>, ce qui fonctionne avec toutes les versions de Windows Server.</p>
   <ol class="steps">
-    <li>Copiez <code>FidelisCopy-1.7.2-setup.exe</code> et <code>Installer-FidelisCopy.cmd</code> (dossier <i>Deploiement</i> de l'installation) dans un partage accessible en lecture aux <i>Ordinateurs du domaine</i>, par exemple <code>\\domaine\NETLOGON\FidelisCopy\</code>.</li>
+    <li>Copiez <code>FidelisCopy-1.8.0-setup.exe</code> et <code>Installer-FidelisCopy.cmd</code> (dossier <i>Deploiement</i> de l'installation) dans un partage accessible en lecture aux <i>Ordinateurs du domaine</i>, par exemple <code>\\domaine\NETLOGON\FidelisCopy\</code>.</li>
     <li>Dans la console Gestion des stratégies de groupe, créez une GPO liée à l'unité d'organisation des postes.</li>
     <li>Configuration ordinateur › Stratégies › Paramètres Windows › Scripts › <span class="ui">Démarrage</span> › Ajouter › <code>\\domaine\NETLOGON\FidelisCopy\Installer-FidelisCopy.cmd</code>.</li>
     <li>Au démarrage suivant, le script installe Fidelis Copy s'il est absent ou dans une autre version, puis ne fait plus rien. Journal : <code>C:\Windows\Temp\FidelisCopy-install.log</code>.</li>
@@ -739,7 +751,7 @@ fidelisc run "Sauvegarde Projets"</pre>
   <div class="kicker">Chapitre 13</div>
   <h1><span class="num">13</span>Questions fréquentes et dépannage</h1>
   <h3>Un fichier est « utilisé par un autre processus ».</h3>
-  <p>Fidelis Copy réessaie 3 fois avec un délai croissant. S'il reste verrouillé, il est signalé en erreur et la copie continue. Fermez le programme qui l'utilise (Outlook pour un .pst, par exemple) et relancez la tâche en mode Différentielle : seuls les fichiers manquants seront copiés.</p>
+  <p>Fidelis Copy réessaie 3 fois avec un délai croissant. Si l'option <span class="ui">Copier les fichiers ouverts</span> est cochée, il est alors copié depuis un cliché instantané du disque (voir chapitre 5). Sinon, il est signalé en erreur et la copie continue : fermez le programme qui l'utilise (Outlook pour un .pst, par exemple) et relancez la tâche en mode Différentielle : seuls les fichiers manquants seront copiés.</p>
   <h3>La copie a été interrompue (coupure, réseau, arrêt du PC).</h3>
   <p>Relancez la même tâche en mode Différentielle. Les fichiers déjà copiés sont ignorés. Aucun fichier à moitié copié n'existe en destination : un fichier interrompu porte l'extension <code>.fidelis-tmp</code> et est remplacé à la copie suivante.</p>
   <h3>« Empreintes différentes » dans le journal.</h3>

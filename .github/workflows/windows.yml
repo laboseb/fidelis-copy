@@ -56,6 +56,33 @@ jobs:
           dist\fidelisc.exe verify $run.FullName
           if ($LASTEXITCODE -ne 0) { throw "revérification en échec ($LASTEXITCODE)" }
 
+      - name: Essai réel d'un fichier ouvert (verrou exclusif, cliché instantané par fidelisc.exe)
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $t = Join-Path $env:RUNNER_TEMP 'ouvert'
+          New-Item -ItemType Directory "$t\source" | Out-Null
+          $f = "$t\source\boite.pst"
+          $data = New-Object byte[] 20000000
+          (New-Object Random 7).NextBytes($data)
+          [IO.File]::WriteAllBytes($f, $data)
+          $before = (Get-FileHash $f).Hash
+          $avant = @(Get-CimInstance Win32_ShadowCopy).Count
+          $lock = [IO.File]::Open($f, 'Open', 'ReadWrite', 'None')
+          try {
+            dist\fidelisc.exe copy "$t\source" --to "$t\sans" --name "Sans cliche" --mode all --no-open-files
+            if ($LASTEXITCODE -ne 1) { throw "une erreur était attendue ($LASTEXITCODE)" }
+            # La demande d'administrateur n'est permise que dans une console : le fichier est noté en erreur sinon.
+            dist\fidelisc.exe copy "$t\source" --to "$t\avec" --name "Avec cliche" --mode all --open-files
+            $code = $LASTEXITCODE
+          } finally { $lock.Close() }
+          $run = Get-ChildItem "$env:LOCALAPPDATA\FidelisCopy\runs" -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          Get-Content "$($run.FullName)\journal.log" -Encoding UTF8
+          if ($code -ne 0) { throw "copie du fichier ouvert en échec ($code)" }
+          if ((Get-FileHash "$t\avec\source\boite.pst").Hash -ne $before) { throw 'copie différente' }
+          Start-Sleep 3
+          if (@(Get-CimInstance Win32_ShadowCopy).Count -ne $avant) { throw 'un cliché est resté sur le disque' }
+
       - name: Inno Setup 7 (même version que sur le poste de l'auteur)
         shell: pwsh
         run: |

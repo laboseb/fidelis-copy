@@ -424,14 +424,56 @@ pub fn run_pack_task(spec: &TaskSpec, opts: &PackOptions, progress: Arc<Progress
 
     progress.scanning.store(true, Ordering::Relaxed);
     // Les chemins de destination servent seulement à nommer les entrées de l'archive.
-    let scan = scan::scan(&spec.sources, &local_dest, &spec.excludes, &progress);
+    let mut scan = scan::scan(&spec.sources, &local_dest, &spec.excludes, &progress);
     progress.scanning.store(false, Ordering::Relaxed);
     let mut records: Vec<FileRecord> = vec![];
     for (p, e) in &scan.errors {
-        let rec = FileRecord { src: p.clone(), dst: String::new(), size: 0, hash: String::new(), status: Status::Error(format!("lecture source : {e}")), retries: 0, created: false };
+        let rec = FileRecord { src: p.clone(), dst: String::new(), size: 0, hash: String::new(), status: Status::Error(format!("lecture source : {e}")), retries: 0, created: false, snapshot: String::new() };
         progress.errors.fetch_add(1, Ordering::Relaxed);
         log.record(&rec);
         records.push(rec);
+    }
+    // Fichiers ouverts ailleurs : lus dans un cliché instantané. Sans cliché, le fichier est signalé en erreur
+    // et le reste de l'archive est créé normalement.
+    let files_total = scan.items.len() as u64;
+    let session = super::vss::Session::of(spec);
+    let mut locked: Vec<PathBuf> = vec![];
+    let mut items = vec![];
+    for it in std::mem::take(&mut scan.items) {
+        use super::vss;
+        if progress.cancelled() || !vss::probe(&it.src).is_err_and(|e| vss::is_lock(&e)) {
+            items.push(it);
+            continue;
+        }
+        let mut rec = FileRecord { src: display(&it.src), dst: format!("{} › {}", shown_target, entry_name(&it, &local_dest)), size: it.size, hash: String::new(), status: Status::Ok, retries: 0, created: false, snapshot: String::new() };
+        let r = if opts.format == PackFormat::Rar && session.enabled() {
+            Err("WinRAR ne peut pas lire le cliché instantané, choisissez le format ZIP ou 7z".to_string())
+        } else if spec.dry_run {
+            Err(session.plan(&it.src))
+        } else {
+            session.shadow_item(&it)
+        };
+        match r {
+            Ok(s) => items.push(s),
+            Err(e) => {
+                progress.done_files.fetch_add(1, Ordering::Relaxed);
+                progress.copied_bytes.fetch_add(it.size, Ordering::Relaxed);
+                progress.verified_bytes.fetch_add(it.size, Ordering::Relaxed);
+                rec.status = if spec.dry_run {
+                    Status::Planned(e)
+                } else {
+                    progress.errors.fetch_add(1, Ordering::Relaxed);
+                    Status::Error(format!("{} : {e}", vss::LOCKED))
+                };
+                log.record(&rec);
+                records.push(rec);
+                locked.push(it.src);
+            }
+        }
+    }
+    scan.items = items;
+    for l in session.events() {
+        log.line(&l);
     }
     let total: u64 = scan.items.iter().map(|i| i.size).sum();
     log.line(&format!("ANALYSE {} fichiers, {}", scan.items.len(), report::human_bytes(total)));
@@ -450,7 +492,7 @@ pub fn run_pack_task(spec: &TaskSpec, opts: &PackOptions, progress: Arc<Progress
     let mut archive_info: Option<String> = None;
     if spec.dry_run {
         for it in &scan.items {
-            let rec = FileRecord { src: display(&it.src), dst: dst_of(it), size: it.size, hash: String::new(), status: Status::Planned("ajout à l'archive".into()), retries: 0, created: false };
+            let rec = FileRecord { src: display(&it.src), dst: dst_of(it), size: it.size, hash: String::new(), status: Status::Planned("ajout à l'archive".into()), retries: 0, created: false, snapshot: String::new() };
             progress.done_files.fetch_add(1, Ordering::Relaxed);
             progress.copied_bytes.fetch_add(it.size, Ordering::Relaxed);
             progress.verified_bytes.fetch_add(it.size, Ordering::Relaxed);
@@ -467,7 +509,9 @@ pub fn run_pack_task(spec: &TaskSpec, opts: &PackOptions, progress: Arc<Progress
         }
         let restore_priority = fsutil::apply_priority(spec.cpu);
         // Les noms des entrées sont calculés par rapport au dossier où l'archive est réellement créée.
-        let wspec = TaskSpec { dest: local_dest.clone(), remote: String::new(), ..spec.clone() };
+        let mut wspec = TaskSpec { dest: local_dest.clone(), remote: String::new(), ..spec.clone() };
+        // WinRAR parcourt lui-même les sources : les fichiers verrouillés lui sont retirés, sinon il échouerait.
+        wspec.excludes.extend(locked.iter().map(|p| display(p)));
         let res = match opts.format {
             PackFormat::Zip => write_zip(&wspec, opts, &target, &scan.items, &progress),
             PackFormat::SevenZ => write_7z(&wspec, opts, &target, &scan.items, &progress),
@@ -522,7 +566,7 @@ pub fn run_pack_task(spec: &TaskSpec, opts: &PackOptions, progress: Arc<Progress
                         progress.errors.fetch_add(1, Ordering::Relaxed);
                     }
                     progress.done_files.fetch_add(1, Ordering::Relaxed);
-                    let rec = FileRecord { src: display(&it.src), dst: dst_of(it), size: it.size, hash: h.unwrap_or_default(), status, retries: 0, created: true };
+                    let rec = FileRecord { src: display(&it.src), dst: dst_of(it), size: it.size, hash: h.unwrap_or_default(), status, retries: 0, created: true, snapshot: it.shadow.as_ref().map(|s| s.time.clone()).unwrap_or_default() };
                     log.record(&rec);
                     records.push(rec);
                 }
@@ -530,7 +574,7 @@ pub fn run_pack_task(spec: &TaskSpec, opts: &PackOptions, progress: Arc<Progress
             Err(e) => {
                 log.line(&format!("ERREUR création de l'archive : {e}"));
                 for it in &scan.items {
-                    let rec = FileRecord { src: display(&it.src), dst: dst_of(it), size: it.size, hash: String::new(), status: Status::Error(format!("archive : {e}")), retries: 0, created: false };
+                    let rec = FileRecord { src: display(&it.src), dst: dst_of(it), size: it.size, hash: String::new(), status: Status::Error(format!("archive : {e}")), retries: 0, created: false, snapshot: String::new() };
                     progress.errors.fetch_add(1, Ordering::Relaxed);
                     progress.done_files.fetch_add(1, Ordering::Relaxed);
                     records.push(rec);
@@ -558,7 +602,7 @@ pub fn run_pack_task(spec: &TaskSpec, opts: &PackOptions, progress: Arc<Progress
         started: started.format("%d/%m/%Y %H:%M:%S").to_string(),
         ended: ended.format("%d/%m/%Y %H:%M:%S").to_string(),
         seconds: t0.elapsed().as_secs_f64(),
-        files_total: scan.items.len() as u64,
+        files_total,
         files_ok: count(&|s| matches!(s, Status::Ok | Status::Copied)),
         files_same: 0,
         files_deleted: 0,
@@ -573,6 +617,7 @@ pub fn run_pack_task(spec: &TaskSpec, opts: &PackOptions, progress: Arc<Progress
         mail_status: String::new(),
         space: Some(space),
         estimate: None,
+        files_snapshot: super::copy::snapshots(&records),
     };
     let _ = archive_info;
     report::finalize(&mut summary, &records, &log, archive_dir)?;
@@ -616,7 +661,7 @@ fn incompressible(it: &Item) -> bool {
         return true;
     }
     let mut buf = vec![0u8; 256 * 1024];
-    let Ok(mut f) = File::open(fsutil::long_path(&it.src)) else { return false };
+    let Ok(mut f) = File::open(fsutil::long_path(it.reader())) else { return false };
     let mut n = 0;
     while n < buf.len() {
         match f.read(&mut buf[n..]) {
@@ -632,7 +677,7 @@ fn incompressible(it: &Item) -> bool {
 }
 
 fn open_source(it: &Item) -> io::Result<File> {
-    File::open(fsutil::long_path(&it.src))
+    File::open(fsutil::long_path(it.reader()))
 }
 
 fn write_zip(spec: &TaskSpec, opts: &PackOptions, target: &Path, items: &[Item], progress: &Progress) -> io::Result<Vec<Option<String>>> {
@@ -726,7 +771,7 @@ fn write_7z(spec: &TaskSpec, opts: &PackOptions, target: &Path, items: &[Item], 
         }
         let name = entry_name(it, &spec.dest);
         w.set_content_methods(methods(if incompressible(it) { &copy } else { &lz }));
-        let entry = ArchiveEntry::from_path(fsutil::long_path(&it.src), name.clone());
+        let entry = ArchiveEntry::from_path(fsutil::long_path(it.reader()), name.clone());
         let mut r = HashingReader { inner: open_source(it)?, hasher: Some(spec.algo.hasher()), progress, done: 0, size: it.size, name };
         match w.push_archive_entry(entry, Some(&mut r)) {
             Ok(_) => hashes.push(Some(r.hasher.take().unwrap().finish_hex())),

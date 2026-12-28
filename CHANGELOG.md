@@ -1,5 +1,15 @@
 # Historique des versions
 
+## 1.8.0 (28/12/2026), copier les fichiers ouverts
+
+- Carte MODE : option « Copier les fichiers ouverts ». Un fichier verrouillé par un autre programme (Outlook, base de données…) est copié depuis un cliché instantané Windows (VSS) du disque source, puis vérifié par empreinte. Le cliché est supprimé à la fin.
+- Droits administrateur demandés une seule fois par copie, et seulement si un fichier verrouillé est rencontré. Fidelis Copy lui-même continue avec les droits ordinaires.
+- Fonctionne vers une ou plusieurs destinations, vers un serveur (SFTP, WebDAV, FTPS, FTP) et dans une archive .zip ou .7z. Journal, rapport et CSV indiquent l'heure du cliché.
+- Un fichier verrouillé ne fait plus échouer toute une archive : il est signalé et le reste est archivé.
+- Mode Déplacer : un fichier ouvert est copié, mais sa source est toujours conservée.
+- Planification : option « Droits administrateur ». Ligne de commande : --open-files et --no-open-files. Stratégie de groupe : imposer ou interdire la fonction.
+- Limites : disques locaux NTFS uniquement (ni partage réseau, ni FAT32 ou exFAT).
+
 ## 1.7.2 (27/12/2026), installer la mise à jour depuis les Paramètres
 
 - Paramètres, carte MISES À JOUR : quand « Vérifier maintenant » trouve une version plus récente, les boutons « Oui, installer la version X » (téléchargement avec progression, empreinte SHA-256 contrôlée, puis installation) et « Nouveautés » apparaissent à côté. Jusqu'ici, la carte annonçait seulement la version ; l'installation n'était possible que depuis le bandeau de l'écran principal.
