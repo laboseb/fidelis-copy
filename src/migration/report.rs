@@ -18,7 +18,7 @@ fn cell(s: &str) -> String {
 }
 fn page(cfg: &Config, title: &str, body: &str) -> String {
     format!(
-        r#"<!doctype html><html lang="fr"><meta charset="utf-8"><title>{t}</title><style>body{{font:15px Segoe UI,Arial,sans-serif;color:#0E1A3A;background:#F4F2EE;margin:32px auto;max-width:1100px;padding:0 20px}}h1{{font-size:26px}}h2{{font-size:18px;margin-top:28px}}table{{border-collapse:collapse;width:100%;background:#fff}}td,th{{border:1px solid #D8DDE8;padding:7px 10px;text-align:left;vertical-align:top;overflow-wrap:anywhere}}th{{background:#FFF6CC}}.ok{{color:#1C7A4F;font-weight:700}}.ko{{color:#B3261E;font-weight:700}}.d{{font-size:12px}}</style><h1>{t}</h1><p>De <b>{a}</b> vers <b>{b}</b> · Fidelis Copy {v}</p>{body}</html>"#,
+        r#"<!doctype html><html lang="fr"><meta charset="utf-8"><title>{t}</title><style>body{{font:15px Segoe UI,Arial,sans-serif;color:#0E1A3A;background:#F4F2EE;margin:32px auto;max-width:1100px;padding:0 20px}}h1{{font-size:26px}}h2{{font-size:18px;margin-top:28px}}table{{border-collapse:collapse;width:100%;background:#fff}}td,th{{border:1px solid #D8DDE8;padding:7px 10px;text-align:left;vertical-align:top;overflow-wrap:anywhere}}th{{background:#FFF6CC}}.ok{{color:#1C7A4F;font-weight:700}}.ko{{color:#B3261E;font-weight:700}}.d{{font-size:12px}}.d td:first-child,.d th:first-child{{white-space:nowrap}}.s td,.s th{{overflow-wrap:normal}}</style><h1>{t}</h1><p>De <b>{a}</b> vers <b>{b}</b> · Fidelis Copy {v}</p>{body}</html>"#,
         t = esc(title), a = esc(&cfg.source), b = esc(&cfg.target), v = env!("CARGO_PKG_VERSION")
     )
 }
@@ -182,7 +182,7 @@ impl Journal {
         f.log.flush();
 
         let mut b = format!(
-            "<p class={}>{}</p><table><tr><th>Début<th>Durée<th>Copiés et vérifiés<th>Volume<th>Droits ou dates mis à jour<th>Déjà identiques<th>Supprimés de la cible<th>Partages créés ou corrigés<tr><td>{}<td>{}<td>{}<td>{}<td>{}<td>{}<td>{}<td>{}</table><p>Chaque fichier copié est relu sur la cible (SHA-256), et ses droits NTFS y sont relus et comparés à ceux de la source.</p><p>Documents : journal complet {} · tableau pour Excel {} · <a href={MANIFEST}>manifeste SHA-256</a> · <a href=SCEAU.txt>sceau</a></p>",
+            "<p class={}>{}</p><table class=s><tr><th>Début<th>Durée<th>Copiés et vérifiés<th>Volume<th>Droits ou dates mis à jour<th>Déjà identiques<th>Supprimés de la cible<th>Partages créés ou corrigés<tr><td>{}<td>{}<td>{}<td>{}<td>{}<td>{}<td>{}<td>{}</table><p>Chaque fichier copié est relu sur la cible (SHA-256), et ses droits NTFS y sont relus et comparés à ceux de la source.</p><p>Documents : journal complet {} · tableau pour Excel {} · <a href={MANIFEST}>manifeste SHA-256</a> · <a href=SCEAU.txt>sceau</a></p>",
             if r.clean() { "ok" } else { "ko" },
             if r.clean() { "Copie fidèle, terminée sans erreur." } else if r.cancelled { "Arrêtée avant la fin." } else { "Terminée avec des éléments à reprendre." },
             r.started, hms(r.seconds as f64), r.copied, human_bytes(r.bytes), r.fixed, r.same, r.deleted, r.shares, links(&f.logs), links(&f.csvs)
@@ -200,7 +200,7 @@ impl Journal {
             }
             b.push_str("<table class=d><tr><th>Résultat<th>Source<th>Destination<th>Taille<th>Droits NTFS<th>Empreinte SHA-256");
             for l in &f.rows {
-                let d = if l.detail.is_empty() { String::new() } else { format!("<br>{}", esc(&l.detail)) };
+                let d = if l.detail.is_empty() { String::new() } else { format!("<br><span style=white-space:normal>{}</span>", esc(&l.detail)) };
                 let _ = write!(b, "<tr><td class={}>{}{d}<td>{}<td>{}<td>{}<td>{}<td>{}", if ["ERREUR", "REPRISE"].contains(&l.code) { "ko" } else { "ok" }, l.code, esc(&l.src), esc(&l.dst), if l.size > 0 { human_bytes(l.size) } else { String::new() }, esc(l.rights), l.hash);
             }
             b.push_str("</table>");

@@ -900,7 +900,7 @@ component MigPage inherits VerticalLayout {
                 HorizontalLayout {
                     spacing: 10px;
                     alignment: start;
-                    Text { width: Mig.slots.length > 0 ? 214px : 120px; text: Mig.slots.length > 0 ? "Le reste du temps" : "Toute la journée"; color: Theme.tx; font-size: 13.5px; vertical-alignment: center; }
+                    Text { width: Mig.slots.length > 0 ? 222px : 120px; text: Mig.slots.length > 0 ? "Le reste du temps" : "Toute la journée"; color: Theme.tx; font-size: 13.5px; vertical-alignment: center; }
                     MigRate { line: -1; slot: Mig.rest; }
                 }
                 if Mig.slot-err != "": Text { text: Mig.slot-err; color: Theme.err; font-size: 13px; wrap: word-wrap; }
