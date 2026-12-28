@@ -416,6 +416,9 @@ export struct MigBar { name: string, detail: string, pct: float }
 // state : 0 validée, 1 à faire maintenant, 2 en attente.
 export struct MigStep { title: string, detail: string, state: int, badge: string, go: string, how: bool }
 
+// Ligne d'explication, ou commande à copier.
+export struct MigLine { text: string, cmd: bool }
+
 export global Mig {
     in-out property <bool> unlocked;
     in-out property <bool> code-open;
@@ -529,7 +532,7 @@ export global Mig {
     // Liste détaillée
     in-out property <bool> list-open;
     in property <string> list-title;
-    in property <[string]> list;
+    in property <[MigLine]> list;
 }
 
 component MigPill inherits Rectangle {
@@ -949,7 +952,14 @@ component MigOverlay inherits Rectangle {
                     padding-right: 12px;
                     alignment: start;
                     spacing: 9px;
-                    for l in Mig.list: Text { text: l; color: Theme.tx; font-size: 13.5px; wrap: word-wrap; }
+                    for l in Mig.list: VerticalLayout {
+                        if !l.cmd: Text { text: l.text; color: Theme.tx; font-size: 13.5px; wrap: word-wrap; }
+                        if l.cmd: HorizontalLayout {
+                            spacing: 10px;
+                            le := LineEdit { text: l.text; read-only: true; font-size: 12.5px; horizontal-stretch: 1; }
+                            Btn { tip: "Copier cette commande, pour la coller sur le serveur."; text: "Copier"; min-height: 32px; fsize: 13px; clicked => { le.select-all(); le.copy(); } }
+                        }
+                    }
                 }
             }
         }

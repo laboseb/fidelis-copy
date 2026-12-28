@@ -267,6 +267,32 @@ pub fn under(path: &str, base: &str) -> bool {
     p == b || p.strip_prefix(&b).is_some_and(|r| r.starts_with('\\'))
 }
 
+/// Nom de la règle de pare-feu proposée pour couper les accès pendant la bascule.
+pub const FIREWALL_RULE: &str = "Fidelis-bascule";
+
+/// Commande à taper sur la source : ferme le partage de fichiers à tout le monde, sauf à l'adresse de ce serveur.
+/// Une règle de blocage l'emporte sur toutes les autorisations du pare-feu Windows.
+pub fn block_command(me: std::net::Ipv4Addr) -> String {
+    let n = u32::from(me);
+    let ip = |n: u32| std::net::Ipv4Addr::from(n).to_string();
+    format!("netsh advfirewall firewall add rule name={FIREWALL_RULE} dir=in action=block protocol=TCP localport=139,445 remoteip=1.0.0.0-{},{}-255.255.255.255,::/0", ip(n - 1), ip(n + 1))
+}
+pub fn unblock_command() -> String {
+    format!("netsh advfirewall firewall delete rule name={FIREWALL_RULE}")
+}
+/// Adresse par laquelle ce serveur joint l'autre.
+pub fn my_address(host: &str) -> Option<std::net::Ipv4Addr> {
+    use std::net::{IpAddr, ToSocketAddrs, UdpSocket};
+    let to = (host, 445).to_socket_addrs().ok()?.find(|a| a.is_ipv4())?;
+    let s = UdpSocket::bind("0.0.0.0:0").ok()?;
+    // Aucun paquet n'est envoyé : Windows choisit seulement la carte réseau.
+    s.connect(to).ok()?;
+    match s.local_addr().ok()?.ip() {
+        IpAddr::V4(a) if !a.is_unspecified() => Some(a),
+        _ => None,
+    }
+}
+
 /// Dossiers de Windows à la racine d'un disque, jamais copiés ni supprimés.
 pub fn system_entry(name: &str) -> bool {
     ["$recycle.bin", "system volume information", "recycler", "recycled", "pagefile.sys", "hiberfil.sys", "swapfile.sys", "$windows.~bt", "$windows.~ws", "dfsrprivate"].contains(&name.to_lowercase().as_str())

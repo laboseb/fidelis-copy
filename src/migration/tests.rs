@@ -178,6 +178,13 @@ mod passes {
     }
 }
 
+#[test]
+fn firewall_leaves_only_this_server() {
+    let c = block_command("192.168.1.20".parse().unwrap());
+    assert!(c.ends_with("remoteip=1.0.0.0-192.168.1.19,192.168.1.21-255.255.255.255,::/0"), "{c}");
+    assert_eq!(my_address("127.0.0.1").unwrap().to_string(), "127.0.0.1");
+}
+
 /// Essai réel sous Windows, préparé par le workflow GitHub : disques S: (source) et T: (cible), vrais partages.
 /// La source est lue par le réseau (\\\\127.0.0.1\\S$), comme pour un autre serveur.
 #[cfg(windows)]

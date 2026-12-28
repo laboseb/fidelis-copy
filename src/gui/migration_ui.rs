@@ -1,7 +1,7 @@
 //! Volet « Migration de serveur », masqué et ouvert par un code.
 //! Chaque action est d'abord expliquée, puis validée par l'utilisateur, puis exécutée et vérifiée dans un fil séparé.
 //! L'état est relu sur le disque avant et après chaque action : la passe de nuit utilise les mêmes fichiers.
-use crate::{AppWindow, Mig, MigBar, MigCmp, MigDiff, MigPass, MigPoint, MigShare, MigStep, MigTrial, MigVol};
+use crate::{AppWindow, Mig, MigBar, MigCmp, MigDiff, MigLine, MigPass, MigPoint, MigShare, MigStep, MigTrial, MigVol};
 use fidelis_copy::engine::report::{human_bytes, human_duration};
 use fidelis_copy::migration::{self as m, compare, inventory, pass, sys, Config, Prog, Stage, State};
 use fidelis_copy::{elevate, portable, schedule, shell};
@@ -321,7 +321,8 @@ fn tell(g: &Mig, kind: i32, text: String) {
 }
 fn open_list(g: &Mig, title: &str, l: Vec<String>) {
     g.set_list_title(title.into());
-    g.set_list(list(l));
+    // « > » marque une commande à copier.
+    g.set_list(model(l.iter().map(|x| MigLine { text: x.trim_start_matches("> ").into(), cmd: x.starts_with("> ") }).collect()));
     g.set_list_open(true);
 }
 /// Enregistre ce que l'interface vient de changer. Jamais pendant une action : c'est elle qui écrit l'état.
@@ -607,19 +608,23 @@ fn steps(cfg: &Config, st: &State) -> Vec<(String, String, &'static str)> {
 fn how(cfg: &Config, i: i32) -> (String, Vec<String>) {
     let (s, t, sa, ta) = (&cfg.source, &cfg.target, &cfg.source_after, &cfg.target_after);
     let v = |l: &[String]| l.to_vec();
+    let me = if i == 1 { m::my_address(s) } else { None };
     match i {
         1 => (
             format!("Couper les accès des utilisateurs sur {s}"),
             v(&[
                 format!("1. Prévenez les utilisateurs, puis ouvrez une session sur {s} avec un compte administrateur."),
                 "2. Ouvrez une invite de commandes en administrateur (clic droit, « Exécuter en tant qu'administrateur »).".into(),
-                "3. Tapez :  net pause lanmanserver".into(),
-                "    Le partage de fichiers est suspendu : seuls les administrateurs peuvent encore se connecter, dont Fidelis.".into(),
-                "4. Tapez :  net session /delete /y".into(),
-                "    Les connexions encore ouvertes sont fermées. Un document non enregistré serait perdu : prévenez avant.".into(),
-                "5. Revenez ici et cliquez sur « C'est fait, vérifier… ».".into(),
-                "Pour rouvrir les accès à tout moment :  net continue lanmanserver".into(),
-                "Attention : un utilisateur qui est lui-même administrateur du serveur garde son accès. Demandez-lui de ne rien ouvrir.".into(),
+                "3. Vérifiez que le pare-feu Windows est actif, sinon la commande suivante n'aurait aucun effet :".into(),
+                "> netsh advfirewall show currentprofile state".into(),
+                format!("4. Fermez le partage de fichiers à tout le monde, sauf à ce serveur ({}) :", me.map_or("adresse introuvable".into(), |a| a.to_string())),
+                me.map_or_else(|| format!("Fidelis n'a pas pu déterminer l'adresse de ce serveur vers {s}. Vérifiez que {s} répond, puis rouvrez cette fenêtre."), |a| format!("> {}", m::block_command(a))),
+                "5. Fermez les connexions encore ouvertes. Un document non enregistré serait perdu : prévenez avant.".into(),
+                "> net session /delete /y".into(),
+                "6. Revenez ici et cliquez sur « C'est fait, vérifier… ». Vérifiez aussi, depuis un poste, qu'un partage ne s'ouvre plus.".into(),
+                "Pour rouvrir les accès à tout moment :".into(),
+                format!("> {}", m::unblock_command()),
+                "Si le pare-feu est désactivé, ne l'activez pas en pleine production : fermez alors les sessions et demandez que personne ne se reconnecte. La comparaison qui suit détecte tout fichier modifié avant elle.".into(),
             ]),
         ),
         3 => (
@@ -628,17 +633,20 @@ fn how(cfg: &Config, i: i32) -> (String, Vec<String>) {
                 format!("1. Sur {s}, ouvrez Panneau de configuration, Système, puis « Modifier les paramètres »."),
                 format!("2. Cliquez sur « Modifier… », tapez {sa} comme nom d'ordinateur, sans toucher au domaine, validez, puis redémarrez."),
                 "    Windows demande un compte qui a le droit de renommer un ordinateur du domaine.".into(),
-                format!("    Autre façon, si les outils Active Directory sont installés :  netdom renamecomputer {s} /newname:{sa} /userd:DOMAINE\\compte /passwordd:* /reboot:10"),
-                format!("3. Attendez la fin du redémarrage, puis vérifiez depuis un poste que \\\\{sa} s'ouvre."),
+                format!("    Autre façon, si les outils Active Directory sont installés, avec votre compte à la place de DOMAINE\\compte :"),
+                format!("> netdom renamecomputer {s} /newname:{sa} /userd:DOMAINE\\compte /passwordd:* /reboot:10"),
+                format!("3. Attendez la fin du redémarrage, puis vérifiez depuis ce serveur que \\\\{sa} s'ouvre. Les postes n'y ont plus accès : la règle de pare-feu reste en place."),
                 "4. Revenez ici et cliquez sur « C'est fait, vérifier… ».".into(),
-                "Si le nouveau nom n'est pas trouvé, attendez quelques minutes (Active Directory et DNS), ou tapez :  ipconfig /flushdns".into(),
+                "Si le nouveau nom n'est pas trouvé, attendez quelques minutes (Active Directory et DNS), ou tapez sur ce serveur :".into(),
+                "> ipconfig /flushdns".into(),
             ]),
         ),
         4 => (
             format!("Renommer {t} en {ta}"),
             v(&[
                 format!("1. Attendez que l'étape précédente soit validée : le nom {ta} doit être libre dans tout le domaine."),
-                format!("2. Sur {t}, ouvrez PowerShell en administrateur et tapez :  Rename-Computer -NewName {ta} -DomainCredential DOMAINE\\votre-compte -Restart"),
+                format!("2. Sur {t}, ouvrez PowerShell en administrateur et tapez, avec votre compte à la place de DOMAINE\\compte :"),
+                format!("> Rename-Computer -NewName {ta} -DomainCredential DOMAINE\\compte -Restart"),
                 "    Le serveur redémarre. Si Windows répond que le nom existe déjà, attendez quelques minutes que les contrôleurs de domaine se mettent à jour.".into(),
                 "3. Rouvrez Fidelis en administrateur, puis ce volet avec son code : il reprend à cette étape.".into(),
                 "4. Cliquez sur « C'est fait, vérifier… ».".into(),
@@ -747,7 +755,7 @@ fn explain(p: &Panel, k: i32, g: &Mig) -> Ask {
             "Valider la copie",
         ),
         11 => a("Contrôler la dernière passe".into(), vec!["Fidelis relit le résultat de la dernière passe et sa date.".into(), "Il vérifie que les deux serveurs répondent et que les noms prévus après la bascule sont corrects.".into()], "Rien n'est modifié.", "Une passe sans erreur dans les dernières 36 heures, pour que la coupure soit la plus courte possible.", "Contrôler"),
-        12 => a(format!("Vérifier que plus personne n'utilise {s}"), vec![format!("Vous avez coupé les accès sur {s} (bouton « Voir comment »)."), format!("Fidelis demande à {s} la liste des sessions ouvertes.")], &format!("Fidelis ne coupe rien lui-même. Les accès se rouvrent à tout moment sur {s} avec : net continue lanmanserver"), "Aucune session d'utilisateur. L'heure de début de la coupure est notée.", "Vérifier"),
+        12 => a(format!("Vérifier que plus personne n'utilise {s}"), vec![format!("Vous avez coupé les accès sur {s} (bouton « Voir comment »)."), format!("Fidelis demande à {s} la liste des sessions ouvertes.")], &format!("Fidelis ne coupe rien lui-même. Les accès se rouvrent à tout moment sur {s} avec la commande donnée par « Voir comment »."), "Aucune session d'utilisateur. L'heure de début de la coupure est notée.", "Vérifier"),
         13 => a(
             "Dernière passe et comparaison".into(),
             vec![format!("Fidelis vérifie encore qu'aucun utilisateur n'est connecté à {s}."), "Il reprend les derniers changements, à pleine vitesse, et contrôle chaque fichier copié (SHA-256).".into(), "Il compare tous les fichiers (taille et date exacte), tous les droits et tous les partages.".into()],
@@ -765,6 +773,7 @@ fn explain(p: &Panel, k: i32, g: &Mig) -> Ask {
                 "Listez d'abord les changements des utilisateurs (bouton « Lister les changements… ») et mettez ces fichiers de côté.".into(),
                 format!("Renommez {ta} en {t}, puis redémarrez-le."),
                 format!("Renommez {sa} en {s}, puis redémarrez-le : les utilisateurs retrouvent l'ancien serveur."),
+                format!("Sur {s}, rouvrez les accès en tapant en administrateur : {}", m::unblock_command()),
                 "Rouvrez ce volet et validez ici : Fidelis vérifie les deux noms et revient à l'étape Copie.".into(),
             ],
             &format!("Fidelis ne renomme rien et ne copie rien. Attention : un rattrapage lancé après ce retour remettra {t} à l'image de {s} et effacera les changements faits depuis la bascule."),
@@ -773,7 +782,7 @@ fn explain(p: &Panel, k: i32, g: &Mig) -> Ask {
         ),
         ROLLBACK => a(
             "Annuler la bascule".into(),
-            vec![format!("Sur {s}, dans une invite de commandes en administrateur, tapez : net continue lanmanserver"), "Les utilisateurs retrouvent aussitôt leurs partages habituels.".into(), "Fidelis revient à l'étape Copie et rattrapage. Pensez à reprogrammer le rattrapage de nuit.".into()],
+            vec![format!("Sur {s}, si vous aviez coupé les accès, tapez en administrateur : {}", m::unblock_command()), "Les utilisateurs retrouvent aussitôt leurs partages habituels.".into(), "Fidelis revient à l'étape Copie et rattrapage. Pensez à reprogrammer le rattrapage de nuit.".into()],
             "Aucune donnée n'est modifiée, d'un côté comme de l'autre.",
             &format!("{s} répond toujours sous son nom."),
             "Annuler la bascule",

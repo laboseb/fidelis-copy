@@ -95,24 +95,36 @@ jobs:
           if (Test-Path 'T:\Prive') { throw 'un dossier non partagé a été copié' }
           if ((Get-Content 'T:\Data\Plans\plan.txt' -Stream Zone.Identifier) -ne '[ZoneTransfer]') { throw 'flux perdu' }
           exit 0
-      - name: Coupure des accès (marche à suivre donnée par le volet)
+
+  coupure:
+    # La règle de pare-feu donnée par le volet, essayée depuis une autre machine (un conteneur).
+    runs-on: windows-2022
+    steps:
+      - name: Seule l'adresse prévue entre encore
         shell: pwsh
         run: |
-          $pw = "Essai-$(Get-Random)-Zz!"
-          Set-LocalUser mig_rh -Password (ConvertTo-SecureString $pw -AsPlainText -Force)
-          net use \\localhost\Compta $pw /user:mig_rh
-          if ($LASTEXITCODE) { throw "l'utilisateur devrait entrer avant la coupure" }
-          net use \\localhost\Compta /delete /y
-          net pause lanmanserver
-          net session /delete /y
-          Start-Sleep 2
-          net use \\localhost\Compta $pw /user:mig_rh
-          if (-not $LASTEXITCODE) { throw "l'utilisateur entre encore pendant la coupure" }
-          if (-not (Test-Path '\\127.0.0.1\S$\Data\commun.txt')) { throw "l'administrateur n'entre plus" }
-          net view \\127.0.0.1 /all
-          if ($LASTEXITCODE) { throw 'la liste des partages est illisible pendant la coupure' }
-          net continue lanmanserver
-          net use \\localhost\Compta $pw /user:mig_rh
+          $img = 'mcr.microsoft.com/windows/nanoserver:ltsc2022'
+          docker pull -q $img
+          $id = docker run -d $img ping -t 127.0.0.1
+          $c = docker inspect -f '{{.NetworkSettings.Networks.nat.IPAddress}}' $id
+          $g = docker inspect -f '{{.NetworkSettings.Networks.nat.Gateway}}' $id
+          Write-Host "conteneur $c, serveur $g"
+          netsh advfirewall set allprofiles state on
+          netsh advfirewall firewall add rule name=Partage dir=in action=allow protocol=TCP localport=139,445 | Out-Null
+          function Teste($n) { docker exec $id curl.exe -s -v --connect-timeout 5 -m 6 "telnet://${g}:445" 2>&1 | Out-String | ForEach-Object { Write-Host "$n : $_"; $_ -match 'Connected to|Established connection' } }
+          function Regle([string]$ip) {
+            $b = ([Net.IPAddress]$ip).GetAddressBytes(); [Array]::Reverse($b); $n = [BitConverter]::ToUInt32($b, 0)
+            $t = { param($x) $y = [BitConverter]::GetBytes([uint32]$x); [Array]::Reverse($y); ([Net.IPAddress]$y).ToString() }
+            netsh advfirewall firewall add rule name=Fidelis-bascule dir=in action=block protocol=TCP localport=139,445 "remoteip=1.0.0.0-$(& $t ($n - 1)),$(& $t ($n + 1))-255.255.255.255,::/0"
+            if ($LASTEXITCODE) { throw 'règle refusée par Windows' }
+          }
+          if (-not (Teste 'avant')) { throw 'le conteneur devrait entrer avant la coupure' }
+          Regle '10.99.99.99'
+          if (Teste 'coupé') { throw 'une autre machine entre encore' }
+          netsh advfirewall firewall delete rule name=Fidelis-bascule
+          Regle $c
+          if (-not (Teste 'serveur autorisé')) { throw "l'adresse autorisée n'entre plus" }
+          netsh advfirewall firewall delete rule name=Fidelis-bascule
           exit $LASTEXITCODE
 
   windows:
