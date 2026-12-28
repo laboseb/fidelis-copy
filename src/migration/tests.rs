@@ -61,6 +61,19 @@ fn hosts_and_paths() {
 }
 
 #[test]
+fn time_slots() {
+    let s = |a: &str, b: &str, m| Slot { from: a.into(), to: b.into(), mbs: m };
+    let c = Config { rest_mbs: 40, slots: vec![s("23:00", "05:00", 80), s("12:00", "13:30", 0), s("04:00", "07:00", -1)], ..Default::default() };
+    let at = |h, m| c.rate_at(chrono::NaiveTime::from_hms_opt(h, m, 0).unwrap());
+    assert_eq!([at(22, 59), at(23, 0), at(0, 0), at(4, 30)], [(40, None), (80, Some("05:00")), (80, Some("05:00")), (80, Some("05:00"))]);
+    assert_eq!([at(5, 0), at(7, 0), at(12, 0), at(13, 30)], [(-1, Some("07:00")), (40, None), (0, Some("13:30")), (40, None)]);
+    assert!(s("23:00", "5:00", 1).check().is_ok() && s("23h", "05:00", 1).check().is_err() && s("05:00", "05:00", 1).check().is_err());
+    // Réglages d'un essai précédent : relus, avec les créneaux par défaut.
+    let old: Config = serde_json::from_str(r#"{"source":"LIS3","target":"NAS_LIS3","day_mbs":20,"night_mbs":0}"#).unwrap();
+    assert_eq!((old.source.as_str(), old.rest_mbs, old.slots.len()), ("LIS3", 40, 1));
+}
+
+#[test]
 fn throttle_and_stop() {
     let p = Prog::default();
     p.rate.store(20, Relaxed);
@@ -87,7 +100,7 @@ fn pause_suspends_inventory() {
     p.paused.store(true, Relaxed);
     let nap = || std::thread::sleep(Duration::from_millis(300));
     std::thread::scope(|s| {
-        let h = s.spawn(|| inventory::scan(d.clone(), false, &p));
+        let h = s.spawn(|| inventory::scan(d.clone(), false, None, &p));
         nap();
         assert_eq!(p.files.load(Relaxed), 0);
         p.paused.store(false, Relaxed);
@@ -108,7 +121,7 @@ fn pause_suspends_inventory() {
     let p = Prog::default();
     p.paused.store(true, Relaxed);
     p.cancelled.store(true, Relaxed);
-    inventory::scan(d.clone(), false, &p);
+    inventory::scan(d.clone(), false, None, &p);
     assert_eq!(p.files.load(Relaxed), 0);
     let _ = std::fs::remove_dir_all(&d);
 }
@@ -154,6 +167,34 @@ mod passes {
         st.inventory = Some(inv);
         let all = migrated_shares(&c, &st);
         assert_eq!(all.len(), 2);
+
+        // Destination changée : la source n'est pas relue, seule la cible l'est.
+        assert_eq!(inventory::how(&c, &st), inventory::How::Changes);
+        st.target_changed();
+        assert_eq!(inventory::how(&c, &st), inventory::How::Target);
+        let first = st.inventory.clone().unwrap();
+        put(&a.join("E/Data/recycler/nouveau.txt"), "nouveau");
+        let p = Prog::default();
+        let inv = inventory::run(&mut c, &st, &p).unwrap();
+        assert_eq!((p.files.load(Relaxed), inv.files, inv.stale), (0, 5, false));
+        let texts = |i: &inventory::Inventory| i.points.iter().map(|p| p.text.clone()).collect::<Vec<_>>();
+        assert_eq!(texts(&inv), texts(&first));
+        c.volumes[0].dest = String::new();
+        let bad = inventory::run(&mut c, &st, &p).unwrap();
+        assert_eq!(bad.blocking(), 1, "{:?}", texts(&bad));
+        c.volumes[0].dest = "E:\\".into();
+        // Actualisé : le nouveau fichier est compté.
+        st.inventory = Some(inv);
+        let inv = inventory::run(&mut c, &st, &Prog::default()).unwrap();
+        assert_eq!(inv.files, 6);
+        fs::remove_file(a.join("E/Data/recycler/nouveau.txt")).unwrap();
+        // Nom de la source mal retapé, puis corrigé : l'inventaire revient.
+        st.inventory = Some(inv);
+        st.renamed_servers("SRV-A", "SRV-");
+        assert!(st.inventory.is_none());
+        st.renamed_servers("SRV-", "srv-a");
+        assert!(st.inventory.as_ref().is_some_and(|i| i.stale && i.files == 6));
+        st.inventory.as_mut().unwrap().stale = false;
 
         // Test sur un seul partage.
         let r = pass::run(&c, &mut st, &all[..1], Kind::Test, &Prog::default()).unwrap();

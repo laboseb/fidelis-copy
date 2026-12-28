@@ -39,7 +39,45 @@ pub struct Inventory {
     pub files: u64,
     pub bytes: u64,
     pub points: Vec<Point>,
+    /// Serveur décrit par cet inventaire.
+    pub source: String,
+    /// Une destination ou la cible a changé depuis : la partie « cible » est à revérifier.
+    pub stale: bool,
+    /// De quoi ne relire que les variations la fois suivante.
+    pub scan: Option<Scan>,
 }
+
+/// Ce que la lecture des droits a trouvé, gardé pour l'inventaire suivant.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Scan {
+    /// Horloge de la source au début de la lecture.
+    begin: i64,
+    /// Dossiers lus en entier, en minuscules.
+    roots: Vec<String>,
+    sids: HashMap<String, (bool, String, u64)>,
+    closed: Few,
+    no_audit: bool,
+}
+
+/// Étendue de la prochaine vérification.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum How {
+    /// Tous les fichiers et tous les droits.
+    Full,
+    /// Tous les dossiers, mais seulement les droits de ce qui a changé.
+    Changes,
+    /// La cible seule : l'inventaire de la source est gardé.
+    Target,
+}
+pub fn how(cfg: &Config, st: &State) -> How {
+    match &st.inventory {
+        Some(i) if i.source.eq_ignore_ascii_case(&cfg.source) && i.stale => How::Target,
+        Some(i) if i.source.eq_ignore_ascii_case(&cfg.source) && i.scan.is_some() => How::Changes,
+        _ => How::Full,
+    }
+}
+
 impl Inventory {
     pub fn blocking(&self) -> usize {
         self.points.iter().filter(|p| p.level == Level::Bloquant).count()
@@ -60,8 +98,8 @@ pub(super) fn os_name(v: (u32, u32)) -> String {
 }
 
 /// Liste dont on garde le nombre exact et les premiers exemples : sur des millions de fichiers, tout garder remplirait la mémoire.
-#[derive(Default)]
-struct Few {
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Few {
     n: u64,
     v: Vec<String>,
 }
@@ -131,12 +169,16 @@ impl Stats {
     }
 }
 
-pub(super) fn scan(root: PathBuf, disk: bool, prog: &Prog) -> Stats {
+/// `since` : seuls les droits changés après cette date (horloge de la source) sont relus.
+pub(super) fn scan(root: PathBuf, disk: bool, since: Option<i64>, prog: &Prog) -> Stats {
+    let old = |e: &sys::Entry| since.is_some_and(|t| e.changed > 0 && e.changed < t - MARGIN);
     let total = Mutex::new(Stats::default());
-    crawl(crate::engine::fsutil::cpu_cores().clamp(4, 8), vec![(root, disk)], prog, |(d, top), subs| {
+    crawl(crate::engine::fsutil::cpu_cores().clamp(4, 8), vec![(root, disk, false)], prog, |(d, top, known), subs| {
         let mut st = Stats::default();
         prog.set_current(display(&d));
-        st.rights(&d);
+        if !known {
+            st.rights(&d);
+        }
         match sys::list_dir(&d) {
             Ok(l) => {
                 for e in l {
@@ -151,7 +193,7 @@ pub(super) fn scan(root: PathBuf, disk: bool, prog: &Prog) -> Stats {
                     if e.link {
                         st.links.push(display(&p));
                     } else if e.is_dir() {
-                        subs.push((p, false));
+                        subs.push((p, false, old(&e)));
                     } else {
                         st.files += 1;
                         st.bytes += e.size;
@@ -160,7 +202,9 @@ pub(super) fn scan(root: PathBuf, disk: bool, prog: &Prog) -> Stats {
                         if e.attrs & sys::ATTR_ENCRYPTED != 0 {
                             st.encrypted.push(display(&p));
                         }
-                        st.rights(&p);
+                        if !old(&e) {
+                            st.rights(&p);
+                        }
                     }
                 }
             }
@@ -184,6 +228,9 @@ fn default_map(cfg: &mut Config, st: &State, letters: &[String]) {
     cfg.volumes.sort_by_key(|v| v.letter.to_uppercase());
 }
 
+/// Points qui dépendent de la cible : refaits quand elle change, sans relire la source.
+const TARGET_POINTS: [&str; 7] = ["n'a pas de destination sur la cible", "de la cible est introuvable", "Place insuffisante", "La cible contient déjà", "de même nom existent déjà sur la cible", "groupes intégrés", "Fidelis tourne sur"];
+
 /// Fait l'inventaire et complète la configuration (correspondance des disques).
 pub fn run(cfg: &mut Config, st: &State, prog: &Prog) -> Result<Inventory, String> {
     cfg.validate()?;
@@ -191,18 +238,45 @@ pub fn run(cfg: &mut Config, st: &State, prog: &Prog) -> Result<Inventory, Strin
     if !missing.is_empty() {
         return Err(format!("Relancez Fidelis en administrateur : Windows refuse {}.", missing.join(", ")));
     }
-    prog.set_phase("Lecture des partages");
     let (sh, th) = (cfg.source_host(st), cfg.target_host(st));
     let os = |h: &str, n: &str| sys::server_name(h).map(|(_, a, b)| os_name((a, b))).map_err(|e| connect::why(&e, n));
-    let (source_os, target_os) = (os(&sh, &cfg.source)?, os(&th, &cfg.target)?);
+    let mode = how(cfg, st);
+    let mut inv = match (&st.inventory, mode) {
+        (Some(i), How::Target) => {
+            let mut i = i.clone();
+            i.points.retain(|p| !TARGET_POINTS.iter().any(|t| p.text.contains(t)));
+            i
+        }
+        (last, _) => {
+            prog.set_phase("Lecture des partages");
+            let source_os = os(&sh, &cfg.source)?;
+            source(cfg, st, last.as_ref().filter(|_| mode == How::Changes).and_then(|i| i.scan.clone()), source_os, prog)?
+        }
+    };
+    prog.set_phase("Vérification de la cible");
+    inv.target_os = os(&th, &cfg.target)?;
+    target(cfg, st, &mut inv)?;
+    inv.source = cfg.source.clone();
+    inv.stale = false;
+    // Ce qui demande une décision d'abord.
+    inv.points.sort_by_key(|p| p.level as u8);
+    for p in &mut inv.points {
+        p.list.truncate(1000);
+    }
+    report::inventory(cfg, &inv)?;
+    Ok(inv)
+}
+
+/// Lecture de la source : partages, fichiers, droits.
+fn source(cfg: &Config, st: &State, last: Option<Scan>, source_os: String, prog: &Prog) -> Result<Inventory, String> {
+    let sh = cfg.source_host(st);
     let all = sys::shares(&sh).map_err(|e| connect::why(&e, &cfg.source))?;
-    let there = sys::shares(&th).map_err(|e| connect::why(&e, &cfg.target))?;
+    let begin = sys::clock(&sh).unwrap_or(0);
     let (on_c, shares): (Vec<Share>, Vec<Share>) = all.into_iter().partition(|s| is_system(&s.path));
     let mut letters: Vec<String> = shares.iter().filter_map(|s| letter(&s.path)).collect();
     letters.sort();
     letters.dedup();
-    default_map(cfg, st, &letters);
-    let mut inv = Inventory { date: chrono::Local::now().format("%d/%m/%Y %H:%M").to_string(), source_os, target_os, ..Default::default() };
+    let mut inv = Inventory { date: chrono::Local::now().format("%d/%m/%Y %H:%M").to_string(), source_os, ..Default::default() };
     let mut pts: Vec<Point> = vec![];
     let mut push = |level, text: String, list: Vec<String>| pts.push(Point { level, text, list });
 
@@ -223,12 +297,11 @@ pub fn run(cfg: &mut Config, st: &State, prog: &Prog) -> Result<Inventory, Strin
 
     // Lecture de tous les fichiers et de leurs droits, dossier partagé par dossier partagé.
     prog.set_phase("Lecture des fichiers et des droits");
-    let mut wide_cfg = cfg.clone();
-    for v in &mut wide_cfg.volumes {
-        // Pour regrouper les partages, la destination n'a pas d'importance.
-        v.dest = format!("{}:\\", if v.letter == "C" { "X" } else { &v.letter });
-    }
-    let mut all = Stats::default();
+    // Pour regrouper les partages, la destination n'a pas d'importance.
+    let wide_cfg = Config { volumes: letters.iter().map(|l| VolMap { letter: l.clone(), dest: format!("{l}:\\") }).collect(), ..cfg.clone() };
+    let last = last.unwrap_or_default();
+    let mut all = Stats { sids: last.sids, closed: last.closed, no_audit: last.no_audit, ..Default::default() };
+    let mut roots = vec![];
     let mut vols: BTreeMap<String, Volume> = letters.iter().map(|l| (l.clone(), Volume { letter: l.clone(), ..Default::default() })).collect();
     for s in &live {
         if let Some(v) = letter(&s.path).and_then(|l| vols.get_mut(&l)) {
@@ -236,7 +309,11 @@ pub fn run(cfg: &mut Config, st: &State, prog: &Prog) -> Result<Inventory, Strin
         }
     }
     for r in plan(&wide_cfg, &live) {
-        let st1 = scan(cfg.source_path(st, &r.src_local), r.on_disk(), prog);
+        // Un dossier déjà lu en entier : seulement ses variations.
+        let root = r.src_local.to_lowercase();
+        let since = last.roots.contains(&root).then_some(last.begin);
+        roots.push(root);
+        let st1 = scan(cfg.source_path(st, &r.src_local), r.on_disk(), since, prog);
         if prog.stopped() {
             return Err("Inventaire arrêté.".into());
         }
@@ -247,9 +324,85 @@ pub fn run(cfg: &mut Config, st: &State, prog: &Prog) -> Result<Inventory, Strin
         all.merge(st1);
     }
 
+    // Avec une erreur ou sans horloge, l'inventaire suivant relira tout.
+    let keep = all.errors.n == 0 && begin > 0;
+    inv.scan = keep.then(|| Scan { begin, roots, sids: all.sids.clone(), closed: all.closed.clone(), no_audit: all.no_audit });
+    if all.errors.n > 0 {
+        push(Level::Bloquant, format!("{} élément(s) illisibles sur la source", all.errors.n), std::mem::take(&mut all.errors.v));
+    }
+
+    // Comptes présents dans les droits.
+    prog.set_phase("Vérification des comptes");
+    let own = sys::machine_sid(&sh);
+    let (mut local, mut gone, mut people) = (vec![], vec![], vec![]);
+    let mut sids: Vec<_> = all.sids.into_iter().collect();
+    sids.sort_by(|a, b| b.1 .2.cmp(&a.1 .2));
+    for (sid, (explicit, ex, n)) in sids {
+        if !prog.go() {
+            return Err("Inventaire arrêté.".into());
+        }
+        let a = sys::account(&sh, &sid);
+        let line = format!("{} · {n} élément(s), par exemple {ex}", a.name);
+        if own.as_ref().is_some_and(|o| sid.starts_with(&format!("{o}-"))) {
+            local.push(line);
+        } else if a.kind == AccountKind::Unknown {
+            gone.push(line);
+        } else if a.kind == AccountKind::User && explicit {
+            people.push(line);
+        }
+    }
+    if local.is_empty() {
+        push(Level::Ok, "Aucun compte local de la source dans les droits".into(), vec![]);
+    } else {
+        push(Level::AVoir, format!("{} compte(s) local(aux) de la source ont des droits : la cible ne les connaît pas", local.len()), local);
+    }
+    if !lost.is_empty() {
+        push(Level::AVoir, format!("{} partage(s) visent un dossier qui n'existe plus : ils ne seront pas repris", lost.len()), lost.iter().map(|s| format!("{} → {}", s.name, s.path)).collect());
+    }
+    if all.links.n > 0 {
+        push(Level::AVoir, format!("{} lien(s) vers d'autres dossiers : ils ne sont ni suivis ni copiés", all.links.n), all.links.v);
+    }
+    if all.encrypted.n > 0 {
+        push(Level::AVoir, format!("{} fichier(s) chiffrés par Windows (EFS) : seul leur propriétaire peut les lire", all.encrypted.n), all.encrypted.v);
+    }
+    if !on_c.is_empty() {
+        push(Level::Info, format!("{} partage(s) sur C: ignorés, comme prévu", on_c.len()), on_c.iter().map(|s| format!("{} → {}", s.name, s.path)).collect());
+    }
+    if !people.is_empty() {
+        push(Level::Info, format!("{} personne(s) ont des droits nominatifs : repris à l'identique", people.len()), people);
+    }
+    if !gone.is_empty() {
+        push(Level::Info, format!("{} compte(s) supprimés du domaine restent dans les droits : repris à l'identique", gone.len()), gone);
+    }
+    if all.closed.n > 0 {
+        push(Level::Info, format!("{} élément(s) fermés aux administrateurs : lus en mode sauvegarde", all.closed.n), all.closed.v);
+    }
+    if all.no_audit && cfg!(windows) {
+        push(Level::AVoir, "Les réglages d'audit ne sont pas lisibles avec votre compte : ils ne seront pas repris".into(), vec![]);
+    }
+    if live.is_empty() {
+        push(Level::Bloquant, "Aucun partage à reprendre en dehors de C:".into(), vec![]);
+    }
+    inv.shares = shares;
+    inv.files = all.files;
+    inv.bytes = all.bytes;
+    inv.volumes = vols.into_values().collect();
+    inv.points = pts;
+    Ok(inv)
+}
+
+/// Contrôle de la cible : disques, place, conflits, groupes. Quelques secondes, sans relire les fichiers de la source.
+fn target(cfg: &mut Config, st: &State, inv: &mut Inventory) -> Result<(), String> {
+    let (sh, th) = (cfg.source_host(st), cfg.target_host(st));
+    let there = sys::shares(&th).map_err(|e| connect::why(&e, &cfg.target))?;
+    let letters: Vec<String> = inv.volumes.iter().map(|v| v.letter.clone()).collect();
+    default_map(cfg, st, &letters);
+    let live: Vec<Share> = inv.shares.iter().filter(|s| !inv.missing.contains(&s.name)).cloned().collect();
+    let mut pts: Vec<Point> = vec![];
+    let mut push = |level, text: String, list: Vec<String>| pts.push(Point { level, text, list });
     // Points bloquants.
     let mut need: BTreeMap<String, u64> = BTreeMap::new();
-    for v in vols.values_mut() {
+    for v in &mut inv.volumes {
         match cfg.map(&format!("{}:\\", v.letter)) {
             None => push(Level::Bloquant, format!("Le disque {}: n'a pas de destination sur la cible", v.letter), vec!["Indiquez un disque ou un dossier dans le tableau DISQUES, par exemple E:\\Disque-F, puis refaites l'inventaire.".into()]),
             Some(d) => {
@@ -281,35 +434,7 @@ pub fn run(cfg: &mut Config, st: &State, prog: &Prog) -> Result<Inventory, Strin
     if !clash.is_empty() {
         push(Level::Bloquant, format!("{} partage(s) de même nom existent déjà sur la cible", clash.len()), clash);
     }
-    if all.errors.n > 0 {
-        push(Level::Bloquant, format!("{} élément(s) illisibles sur la source", all.errors.n), std::mem::take(&mut all.errors.v));
-    }
-
-    // Comptes présents dans les droits.
-    prog.set_phase("Vérification des comptes");
     let own = sys::machine_sid(&sh);
-    let (mut local, mut gone, mut people) = (vec![], vec![], vec![]);
-    let mut sids: Vec<_> = all.sids.into_iter().collect();
-    sids.sort_by(|a, b| b.1 .2.cmp(&a.1 .2));
-    for (sid, (explicit, ex, n)) in sids {
-        if !prog.go() {
-            return Err("Inventaire arrêté.".into());
-        }
-        let a = sys::account(&sh, &sid);
-        let line = format!("{} · {n} élément(s), par exemple {ex}", a.name);
-        if own.as_ref().is_some_and(|o| sid.starts_with(&format!("{o}-"))) {
-            local.push(line);
-        } else if a.kind == AccountKind::Unknown {
-            gone.push(line);
-        } else if a.kind == AccountKind::User && explicit {
-            people.push(line);
-        }
-    }
-    if local.is_empty() {
-        push(Level::Ok, "Aucun compte local de la source dans les droits".into(), vec![]);
-    } else {
-        push(Level::AVoir, format!("{} compte(s) local(aux) de la source ont des droits : la cible ne les connaît pas", local.len()), local);
-    }
     // Membres des groupes intégrés : mêmes groupes partout, mais membres propres à chaque serveur.
     if let (Ok(a), Ok(b)) = (sys::group_members(&sh), sys::group_members(&th)) {
         let mut l = vec![];
@@ -328,30 +453,6 @@ pub fn run(cfg: &mut Config, st: &State, prog: &Prog) -> Result<Inventory, Strin
             push(Level::AVoir, format!("{} membre(s) de groupes intégrés à ajouter sur la cible", l.len()), l);
         }
     }
-    if !lost.is_empty() {
-        push(Level::AVoir, format!("{} partage(s) visent un dossier qui n'existe plus : ils ne seront pas repris", lost.len()), lost.iter().map(|s| format!("{} → {}", s.name, s.path)).collect());
-    }
-    if all.links.n > 0 {
-        push(Level::AVoir, format!("{} lien(s) vers d'autres dossiers : ils ne sont ni suivis ni copiés", all.links.n), all.links.v);
-    }
-    if all.encrypted.n > 0 {
-        push(Level::AVoir, format!("{} fichier(s) chiffrés par Windows (EFS) : seul leur propriétaire peut les lire", all.encrypted.n), all.encrypted.v);
-    }
-    if !on_c.is_empty() {
-        push(Level::Info, format!("{} partage(s) sur C: ignorés, comme prévu", on_c.len()), on_c.iter().map(|s| format!("{} → {}", s.name, s.path)).collect());
-    }
-    if !people.is_empty() {
-        push(Level::Info, format!("{} personne(s) ont des droits nominatifs : repris à l'identique", people.len()), people);
-    }
-    if !gone.is_empty() {
-        push(Level::Info, format!("{} compte(s) supprimés du domaine restent dans les droits : repris à l'identique", gone.len()), gone);
-    }
-    if all.closed.n > 0 {
-        push(Level::Info, format!("{} élément(s) fermés aux administrateurs : lus en mode sauvegarde", all.closed.n), all.closed.v);
-    }
-    if all.no_audit && cfg!(windows) {
-        push(Level::AVoir, "Les réglages d'audit ne sont pas lisibles avec votre compte : ils ne seront pas repris".into(), vec![]);
-    }
     if !sh.is_empty() && !th.is_empty() && cfg.test_roots.is_none() {
         push(
             Level::AVoir,
@@ -362,19 +463,6 @@ pub fn run(cfg: &mut Config, st: &State, prog: &Prog) -> Result<Inventory, Strin
             ],
         );
     }
-    if live.is_empty() {
-        push(Level::Bloquant, "Aucun partage à reprendre en dehors de C:".into(), vec![]);
-    }
-    // Ce qui demande une décision d'abord.
-    pts.sort_by_key(|p| p.level as u8);
-    for p in &mut pts {
-        p.list.truncate(1000);
-    }
-    inv.shares = shares;
-    inv.files = all.files;
-    inv.bytes = all.bytes;
-    inv.volumes = vols.into_values().collect();
-    inv.points = pts;
-    report::inventory(cfg, &inv)?;
-    Ok(inv)
+    inv.points.extend(pts);
+    Ok(())
 }

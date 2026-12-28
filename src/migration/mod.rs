@@ -54,9 +54,10 @@ pub struct Config {
     pub volumes: Vec<VolMap>,
     /// Partages choisis pour le test.
     pub test: Vec<String>,
-    /// Débit en Mo/s le jour (7 h à 20 h) et la nuit : 0 = sans limite, -1 = pause.
-    pub day_mbs: i64,
-    pub night_mbs: i64,
+    /// Débit en Mo/s hors des créneaux : 0 = sans limite, -1 = pause.
+    pub rest_mbs: i64,
+    /// Créneaux horaires où le débit est différent. S'ils se chevauchent, le premier de la liste l'emporte.
+    pub slots: Vec<Slot>,
     /// Comptes utilisés pour joindre la source et la cible (vide = session Windows). Jamais les mots de passe.
     pub accounts: [String; 2],
     /// Heure de la passe de nuit.
@@ -76,13 +77,37 @@ impl Default for Config {
             target_after: String::new(),
             volumes: vec![],
             test: vec![],
-            day_mbs: 40,
-            night_mbs: 0,
+            rest_mbs: 40,
+            slots: vec![Slot { from: "23:00".into(), to: "05:00".into(), mbs: 80 }],
             accounts: Default::default(),
             nightly: "22:00".into(),
             test_roots: None,
             share_suffix: String::new(),
         }
+    }
+}
+
+/// Créneau horaire, qui peut passer minuit, avec son débit.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Slot {
+    pub from: String,
+    pub to: String,
+    pub mbs: i64,
+}
+impl Slot {
+    pub fn check(&self) -> Result<(), String> {
+        match (crate::schedule::parse_time(&self.from), crate::schedule::parse_time(&self.to)) {
+            (Some(a), Some(b)) if a != b => Ok(()),
+            (Some(_), Some(_)) => Err("Le début et la fin d'un créneau doivent être différents.".into()),
+            _ => Err(format!("Heure invalide dans le créneau « {} – {} » : écrivez par exemple 23:00.", self.from, self.to)),
+        }
+    }
+    fn covers(&self, t: chrono::NaiveTime) -> bool {
+        use chrono::Timelike;
+        let m = |s: &str| crate::schedule::parse_time(s).map(|(h, m)| h * 60 + m);
+        let (Some(a), Some(b)) = (m(&self.from), m(&self.to)) else { return false };
+        let t = t.hour() * 60 + t.minute();
+        if a < b { (a..b).contains(&t) } else { a != b && (t >= a || t < b) }
     }
 }
 
@@ -109,6 +134,8 @@ pub struct State {
     /// Étape ouverte ; les précédentes ont été validées.
     pub stage: Stage,
     pub inventory: Option<inventory::Inventory>,
+    /// Inventaire d'une autre source, gardé si son nom est ressaisi (une faute de frappe ne coûte pas des heures).
+    pub kept: Option<inventory::Inventory>,
     pub last_test: Option<compare::Comparison>,
     pub last_full: Option<compare::Comparison>,
     pub passes: Vec<pass::PassResult>,
@@ -198,6 +225,26 @@ fn crawl<T: Send>(threads: usize, first: Vec<T>, prog: &Prog, f: impl Fn(T, &mut
 }
 
 impl State {
+    /// Un nom de serveur a changé : garde l'inventaire s'il décrit toujours la source.
+    pub fn renamed_servers(&mut self, before: &str, source: &str) {
+        if !before.eq_ignore_ascii_case(source) {
+            if let Some(mut i) = self.inventory.take() {
+                if i.source.is_empty() {
+                    i.source = before.to_string();
+                }
+                self.kept = Some(i);
+            }
+            if self.kept.as_ref().is_some_and(|k| k.source.eq_ignore_ascii_case(source)) {
+                self.inventory = self.kept.take();
+            }
+        }
+        self.target_changed();
+    }
+    pub fn target_changed(&mut self) {
+        if let Some(i) = &mut self.inventory {
+            i.stale = true;
+        }
+    }
     fn must_redo(&self, src: &Path) -> bool {
         !self.again.is_empty() && self.again.contains(&again_key(src))
     }
@@ -244,7 +291,12 @@ pub fn save_config(c: &Config) -> Result<(), String> {
     save("config.json", c)
 }
 pub fn load_state() -> Result<State, String> {
-    load("etat.json")
+    let mut s: State = load("etat.json")?;
+    // Les premiers essais n'écrivaient pas le nom de la source dans l'inventaire.
+    if let Some(i) = s.inventory.as_mut().filter(|i| i.source.is_empty()) {
+        i.source = load_config()?.source;
+    }
+    Ok(s)
 }
 pub fn save_state(s: &State) -> Result<(), String> {
     save("etat.json", s)
@@ -336,8 +388,11 @@ impl Config {
         (!is_system(&r)).then_some(r)
     }
     pub fn rate_now(&self) -> i64 {
-        use chrono::Timelike;
-        if (7..20).contains(&chrono::Local::now().hour()) { self.day_mbs } else { self.night_mbs }
+        self.rate_at(chrono::Local::now().time()).0
+    }
+    /// Débit à cette heure, et heure de fin du créneau en cours.
+    pub fn rate_at(&self, t: chrono::NaiveTime) -> (i64, Option<&str>) {
+        self.slots.iter().find(|s| s.covers(t)).map_or((self.rest_mbs, None), |s| (s.mbs, Some(&s.to)))
     }
 }
 
@@ -569,8 +624,15 @@ pub fn nightly() -> i32 {
         let end = AtomicBool::new(false);
         let r = std::thread::scope(|s| {
             s.spawn(|| {
+                let mut now = cfg.clone();
+                let mut n = 0;
                 while !end.load(Relaxed) {
-                    prog.rate.store(cfg.rate_now(), Relaxed);
+                    // Des créneaux modifiés dans la fenêtre pendant la passe sont pris en compte.
+                    n += 1;
+                    if n % 20 == 0 {
+                        now = load_config().unwrap_or(now);
+                    }
+                    prog.rate.store(now.rate_now(), Relaxed);
                     std::thread::sleep(Duration::from_millis(500));
                 }
             });

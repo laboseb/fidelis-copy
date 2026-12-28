@@ -1,7 +1,7 @@
 //! Volet « Migration de serveur », masqué et ouvert par un code.
 //! Chaque action est d'abord expliquée, puis validée par l'utilisateur, puis exécutée et vérifiée dans un fil séparé.
 //! L'état est relu sur le disque avant et après chaque action : la passe de nuit utilise les mêmes fichiers.
-use crate::{AppWindow, Mig, MigAccess, MigBar, MigCmp, MigDiff, MigLine, MigPass, MigPoint, MigShare, MigStep, MigTrial, MigVol};
+use crate::{AppWindow, Mig, MigAccess, MigBar, MigCmp, MigDiff, MigLine, MigPass, MigPoint, MigShare, MigSlot, MigStep, MigTrial, MigVol};
 use fidelis_copy::engine::report::{human_bytes, human_duration};
 use fidelis_copy::migration::{self as m, compare, connect, inventory, pass, sys, Config, Prog, Stage, State};
 use fidelis_copy::{elevate, portable, schedule, shell};
@@ -33,7 +33,6 @@ const ADMIN: i32 = 21;
 const PORTABLE: i32 = 22;
 const CONNECT: i32 = 23;
 
-const RATES: [i64; 4] = [-1, 20, 40, 0];
 
 /// Bilan d'une action : (1 réussie, 2 à voir, 3 échec), phrase, rapport.
 type Outcome = (i32, String, PathBuf);
@@ -150,13 +149,13 @@ pub fn install(ui: &AppWindow) {
             let mut p = s.borrow_mut();
             let (a, b) = (connect::clean_host(&g.get_src()), connect::clean_host(&g.get_tgt()));
             if g.get_editable() && (a != p.cfg.source || b != p.cfg.target) {
-                p.cfg.source = a;
+                let before = std::mem::replace(&mut p.cfg.source, a.clone());
+                p.st.renamed_servers(&before, &a);
                 p.cfg.target = b;
                 p.cfg.source_after = String::new();
                 p.cfg.target_after = String::new();
                 p.cfg.volumes.clear();
                 p.cfg.test.clear();
-                p.st.inventory = None;
                 p.access.lock().unwrap().clear();
                 g.set_vols(model(vec![]));
             } else if g.get_names_editable() {
@@ -175,24 +174,59 @@ pub fn install(ui: &AppWindow) {
             let mut p = s.borrow_mut();
             let Some(v) = p.cfg.volumes.get_mut(i as usize) else { return };
             v.dest = t.trim().to_string();
-            // L'inventaire a contrôlé l'ancienne destination : il est à refaire.
-            p.st.inventory = None;
+            // La cible est à revérifier ; ce qui a été lu sur la source reste valable.
+            p.st.target_changed();
             store(&g, &p);
         }
         // Le tableau n'est pas reconstruit, pour garder le curseur dans le champ.
         show(&ui, &s, false);
     });
+    // Créneaux : ligne -1 = le reste du temps ; champ 0 début, 1 fin, 2 type (pause, limité, sans limite), 3 débit.
     let (w, s) = (ui.as_weak(), p.clone());
-    g.on_rates(move || {
+    g.on_slot_edited(move |i, field, text, n| {
         let ui = w.unwrap();
         let g = ui.global::<Mig>();
         let mut p = s.borrow_mut();
-        p.cfg.day_mbs = RATES[g.get_day().clamp(0, 3) as usize];
-        p.cfg.night_mbs = RATES[g.get_night().clamp(0, 3) as usize];
+        let mut c = p.cfg.clone();
+        let speed = |t: &str| t.trim().parse::<i64>().ok().filter(|v| (1..=10_000).contains(v)).ok_or_else(|| "Débit invalide : écrivez un nombre de Mo/s, par exemple 80.".to_string());
+        let kind = |n: i32| [-1, 40, 0][n.clamp(0, 2) as usize];
+        let r = (|| match (usize::try_from(i).ok(), field) {
+            (None, 2) => Ok(c.rest_mbs = kind(n)),
+            (None, _) => speed(&text).map(|v| c.rest_mbs = v),
+            (Some(i), f) => {
+                let x = c.slots.get_mut(i).ok_or("Créneau introuvable.")?;
+                match f {
+                    0 => x.from = text.trim().into(),
+                    1 => x.to = text.trim().into(),
+                    2 => x.mbs = kind(n),
+                    _ => x.mbs = speed(&text)?,
+                }
+                x.check()
+            }
+        })();
         // Pendant une action, seule la configuration change : le fil de copie n'écrit que l'état.
-        if let Err(e) = m::save_config(&p.cfg) {
-            tell(&g, 3, e);
+        // Une saisie incomplète n'est pas enregistrée : le réglage précédent reste en vigueur.
+        let r = r.and_then(|_| m::save_config(&c));
+        if r.is_ok() {
+            p.cfg = c;
+            if field == 2 {
+                show_slots(&g, &p.cfg);
+            }
         }
+        g.set_slot_err(r.err().map(|e| format!("{e} Le réglage précédent reste en vigueur.")).unwrap_or_default().into());
+    });
+    let (w, s) = (ui.as_weak(), p.clone());
+    g.on_slot_count(move |del| {
+        let ui = w.unwrap();
+        let g = ui.global::<Mig>();
+        let mut p = s.borrow_mut();
+        if del < 0 {
+            p.cfg.slots.push(m::Slot { from: "12:00".into(), to: "13:00".into(), mbs: 60 });
+        } else if (del as usize) < p.cfg.slots.len() {
+            p.cfg.slots.remove(del as usize);
+        }
+        g.set_slot_err(m::save_config(&p.cfg).err().unwrap_or_default().into());
+        show_slots(&g, &p.cfg);
     });
 
     let (w, s) = (ui.as_weak(), p.clone());
@@ -444,9 +478,7 @@ fn show(ui: &AppWindow, s: &Shared, all: bool) {
         g.set_src_after(cfg.source_after.as_str().into());
         g.set_tgt_after(cfg.target_after.as_str().into());
         g.set_nightly(cfg.nightly.as_str().into());
-        let idx = |r: i64| RATES.iter().position(|x| *x == r).unwrap_or(2) as i32;
-        g.set_day(idx(cfg.day_mbs));
-        g.set_night(idx(cfg.night_mbs));
+        show_slots(&g, cfg);
         let sched = schedule::status(m::TASK);
         g.set_planned(!matches!(sched, schedule::Status::None));
         g.set_plan_text(
@@ -469,8 +501,8 @@ fn show(ui: &AppWindow, s: &Shared, all: bool) {
                         files: i.map(|x| num(x.files)).unwrap_or_default().into(),
                         size: i.map(|x| human_bytes(x.bytes)).unwrap_or_default().into(),
                         dest: v.dest.as_str().into(),
-                        place: free.map(|f| format!("{} libres", human_bytes(f))).unwrap_or_else(|| "à vérifier par l'inventaire".into()).into(),
-                        ok: free.is_some(),
+                        place: free.filter(|_| !inv.is_some_and(|i| i.stale)).map(|f| format!("{} libres", human_bytes(f))).unwrap_or_else(|| "à vérifier".into()).into(),
+                        ok: free.is_some() && !inv.is_some_and(|i| i.stale),
                     }
                 })
                 .collect(),
@@ -488,6 +520,7 @@ fn show(ui: &AppWindow, s: &Shared, all: bool) {
         .into(),
     );
     g.set_inv(inv.is_some());
+    g.set_inv_stale(inv.is_some_and(|i| i.stale));
     if let Some(i) = inv {
         g.set_inv_date(i.date.as_str().into());
         g.set_src_os(i.source_os.as_str().into());
@@ -609,6 +642,17 @@ fn show(ui: &AppWindow, s: &Shared, all: bool) {
     );
 }
 
+fn show_slots(g: &Mig, cfg: &Config) {
+    let row = |from: &str, to: &str, mbs: i64| MigSlot {
+        from: from.into(),
+        to: to.into(),
+        kind: if mbs < 0 { 0 } else if mbs == 0 { 2 } else { 1 },
+        mbs: if mbs > 0 { mbs.to_string() } else { String::new() }.into(),
+    };
+    g.set_slots(model(cfg.slots.iter().map(|s| row(&s.from, &s.to, s.mbs)).collect()));
+    g.set_rest(row("", "", cfg.rest_mbs));
+}
+
 fn full_done(st: &State) -> bool {
     st.passes.iter().any(|p| p.kind == pass::Kind::Complete && !p.cancelled)
 }
@@ -620,7 +664,8 @@ fn gate(cfg: &Config, st: &State, view: i32) -> (&'static str, String) {
             "Valider l'inventaire",
             match &st.inventory {
                 None => "Faites d'abord l'inventaire.".into(),
-                Some(i) if i.blocking() > 0 => format!("{} point(s) à régler, puis refaites l'inventaire.", i.blocking()),
+                Some(i) if i.stale => "Vérifiez d'abord la cible : un serveur ou une destination a changé.".into(),
+                Some(i) if i.blocking() > 0 => format!("{} point(s) à régler, puis relancez la vérification.", i.blocking()),
                 _ => String::new(),
             },
         ),
@@ -743,6 +788,20 @@ fn explain(p: &Panel, k: i32, g: &Mig) -> Ask {
     let read_only = format!("{s} est seulement lu : aucun fichier, aucun droit, aucun partage n'y est modifié. Les disques C: ne sont pas concernés.");
     let a = |title: String, does: Vec<String>, safe: &str, check: &str, go| Ask { title, does, safe: safe.into(), check: check.into(), go };
     match k {
+        INVENTORY if inventory::how(cfg, st) == inventory::How::Target => a(
+            format!("Vérifier la cible {t}"),
+            vec![presents(cfg, g), format!("Il contrôle sur {t} les disques, la place disponible et les partages de même nom."), format!("L'inventaire de {s} est gardé : ses fichiers ne sont pas relus. Quelques secondes suffisent.")],
+            &format!("{read_only} Rien n'est écrit non plus sur {t}."),
+            "Destination de chaque disque, place disponible, partages en double, membres des groupes.",
+            "Vérifier la cible",
+        ),
+        INVENTORY if inventory::how(cfg, st) == inventory::How::Changes => a(
+            format!("Actualiser l'inventaire de {s}"),
+            vec![presents(cfg, g), format!("Il relit la liste des partages de {s} et parcourt tous les dossiers pour recompter les fichiers."), "Il ne relit que les droits changés depuis le dernier inventaire : c'est bien plus court que la première fois.".into(), "Il revérifie ensuite la cible.".into()],
+            &format!("{read_only} Rien n'est écrit non plus sur {t}. Le rapport est rangé dans le dossier de Fidelis."),
+            "Les mêmes points que le premier inventaire.",
+            "Actualiser",
+        ),
         INVENTORY => a(
             format!("Faire l'inventaire de {s}"),
             vec![presents(cfg, g), format!("Il lit la liste des partages de {s}, sauf ceux de C:."), "Il parcourt leurs dossiers pour compter les fichiers et lire les droits. Cela peut durer sur un gros serveur.".into(), "Il propose une destination pour chaque disque et liste les points à régler.".into()],
@@ -779,7 +838,7 @@ fn explain(p: &Panel, k: i32, g: &Mig) -> Ask {
             vec![
                 format!("Fidelis copie {} partages, {} fichiers, {}.", m::migrated_shares(cfg, st).len(), num(st.inventory.as_ref().map_or(0, |i| i.files)), human_bytes(st.inventory.as_ref().map_or(0, |i| i.bytes))),
                 "Chaque fichier est relu et contrôlé (SHA-256), avec ses droits, son propriétaire et ses dates.".into(),
-                "Le débit suit vos réglages de jour et de nuit, que vous pouvez changer pendant la copie.".into(),
+                "Le débit suit vos créneaux horaires, que vous pouvez changer pendant la copie.".into(),
                 "Les fichiers ouverts par les utilisateurs sont notés et repris au rattrapage suivant.".into(),
             ],
             &format!("{read_only} Les utilisateurs continuent de travailler sur {s}. Laissez Fidelis ouvert pendant la copie."),
@@ -1003,12 +1062,18 @@ fn tick(ui: &AppWindow, s: &Shared) -> bool {
     let paused = prog.paused.load(Relaxed);
     let speed = if paused { 0.0 } else { speed };
     g.set_rate_text(format!("{}/s", human_bytes(speed as u64)).into());
-    g.set_rate_sub(match rate {
+    let sub = match rate {
         _ if paused => "en pause".to_string(),
         r if r < 0 => "en pause selon vos horaires".to_string(),
         0 => "sans limite".into(),
         r => format!("copie limitée à {r} Mo/s"),
-    }.into());
+    };
+    // Fin du créneau en cours, sauf quand les créneaux ne s'appliquent pas.
+    let sub = match p.cfg.rate_at(chrono::Local::now().time()).1 {
+        Some(t) if !paused && k != 13 && k != INVENTORY => format!("{sub} jusqu'à {t}"),
+        _ => sub,
+    };
+    g.set_rate_sub(sub.into());
     let eta = if total > done && speed > 1000.0 { human_duration((total - done) as f64 / speed) } else { "–".into() };
     g.set_eta(eta.into());
     g.set_eta_sub(format!("écoulé : {}", human_duration(t0.elapsed().as_secs_f64())).into());
@@ -1092,7 +1157,9 @@ fn work(k: i32, prog: &Prog, shown: &Mutex<Option<compare::Comparison>>, time: &
                 st.owned.clear();
                 st.owned_source = key;
             }
+            let how = inventory::how(&cfg, &st);
             let i = inventory::run(&mut cfg, &st, prog)?;
+            let what = if how == inventory::How::Target { "Cible vérifiée" } else { "Inventaire terminé" };
             let (n, b) = (i.shares.len(), i.blocking());
             cfg.test.retain(|t| i.shares.iter().any(|s| s.name == *t));
             st.inventory = Some(i);
@@ -1102,7 +1169,7 @@ fn work(k: i32, prog: &Prog, shown: &Mutex<Option<compare::Comparison>>, time: &
             }
             m::save_config(&cfg)?;
             m::save_state(&st)?;
-            Ok(if b == 0 { (1, format!("Inventaire terminé : {n} partage(s) hors C:, aucun point bloquant."), PathBuf::new()) } else { (2, format!("Inventaire terminé : {n} partage(s) hors C:, {b} point(s) à régler avant de continuer."), PathBuf::new()) })
+            Ok(if b == 0 { (1, format!("{what} : {n} partage(s) hors C:, aucun point bloquant."), PathBuf::new()) } else { (2, format!("{what} : {n} partage(s) hors C:, {b} point(s) à régler avant de continuer."), PathBuf::new()) })
         }
         INVENTORY_OK | TEST_OK | COPY_OK => {
             let (from, to) = match k {

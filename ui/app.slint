@@ -415,6 +415,8 @@ export struct MigCmp { name: string, files: string, content: int, rights: int, s
 export struct MigDiff { path: string, source: string, target: string }
 export struct MigTrial { user: string, share: string, result: string, ok: bool }
 export struct MigPass { date: string, what: string, detail: string, state: int, state-text: string }
+// kind : 0 pause, 1 débit limité, 2 sans limite.
+export struct MigSlot { from: string, to: string, kind: int, mbs: string }
 export struct MigBar { name: string, detail: string, pct: float }
 // Accès à un serveur avec le compte choisi.
 export struct MigAccess { server: string, ok: bool, text: string }
@@ -519,9 +521,14 @@ export global Mig {
     callback trial-add();
     callback trial-del(int);
     // Copie
-    in-out property <int> day: 2;
-    in-out property <int> night: 3;
-    callback rates();
+    in property <[MigSlot]> slots;
+    in property <MigSlot> rest;
+    in-out property <string> slot-err;
+    // Ligne (-1 : le reste du temps), champ, texte, choix.
+    callback slot-edited(int, int, string, int);
+    // Ligne à retirer, ou -1 pour en ajouter une.
+    callback slot-count(int);
+    in property <bool> inv-stale;
     in-out property <string> nightly: "22:00";
     in property <bool> planned;
     in property <string> plan-text;
@@ -570,6 +577,17 @@ component MigPill inherits Rectangle {
 }
 
 // Carte avec bandeau de titre et contenu libre.
+// Débit d'un créneau.
+component MigRate inherits HorizontalLayout {
+    in property <int> line;
+    in property <MigSlot> slot;
+    spacing: 10px;
+    alignment: start;
+    Seg { items: ["Pause", "Limité à", "Sans limite"]; selected: root.slot.kind; changed(k) => { Mig.slot-edited(root.line, 2, "", k); } }
+    if root.slot.kind == 1: LineEdit { width: 70px; text: root.slot.mbs; edited(t) => { Mig.slot-edited(root.line, 3, t, 0); } }
+    if root.slot.kind == 1: Text { text: "Mo/s"; color: Theme.tx; font-size: 13.5px; vertical-alignment: center; }
+}
+
 component MigCard inherits Card {
     in property <string> title;
     in property <length> pad: 18px;
@@ -739,7 +757,7 @@ component MigPage inherits VerticalLayout {
                     spacing: 12px;
                     Text { text: Mig.inv ? "Inventaire du " + Mig.inv-date + ". Le disque C: est exclu des deux côtés." : "Écrivez juste le nom d'hôte ou l'adresse IP de chaque machine, sans \\\\ ni nom de partage. L'inventaire lit la source sans rien y changer. Le disque C: est exclu des deux côtés."; color: Theme.mu; font-size: 13px; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
                     if !Mig.editable && Mig.stage < 3: Btn { tip: "Revenir à l'inventaire pour changer un serveur ou une destination."; text: "Rouvrir l'inventaire…"; enabled: !Mig.busy; clicked => { Mig.ask(20); } }
-                    if Mig.stage < 3: Btn { tip: "Lire les partages, les fichiers et les droits de la source."; text: Mig.inv ? "Refaire l'inventaire…" : "Faire l'inventaire…"; primary: !Mig.inv || Mig.n-block > 0; enabled: !Mig.busy && Mig.src != "" && Mig.tgt != ""; clicked => { Mig.ask(1); } }
+                    if Mig.stage < 3: Btn { tip: "Lire les partages, les fichiers et les droits de la source."; text: Mig.inv-stale ? "Vérifier la cible…" : Mig.inv ? "Actualiser l'inventaire…" : "Faire l'inventaire…"; primary: !Mig.inv || Mig.inv-stale || Mig.n-block > 0; enabled: !Mig.busy && Mig.src != "" && Mig.tgt != ""; clicked => { Mig.ask(1); } }
                 }
             }
             // Comptes utilisés pour joindre les serveurs
@@ -868,11 +886,27 @@ component MigPage inherits VerticalLayout {
 
             if Mig.view == 2: MigCard {
                 title: "MÉNAGER LA SOURCE PENDANT LA PRODUCTION";
-                HorizontalLayout {
-                    spacing: 32px;
+                Text { text: "Débit maximal de lecture sur la source. Vous pouvez le changer à tout moment, même pendant une copie."; color: Theme.mu; font-size: 13px; wrap: word-wrap; }
+                for sl[i] in Mig.slots: HorizontalLayout {
+                    spacing: 10px;
                     alignment: start;
-                    Field { label: "EN JOURNÉE (7 H – 20 H)"; Seg { items: ["Pause", "20 Mo/s", "40 Mo/s", "Sans limite"]; selected <=> Mig.day; changed => { Mig.rates(); } } }
-                    Field { label: "LA NUIT"; Seg { items: ["Pause", "20 Mo/s", "40 Mo/s", "Sans limite"]; selected <=> Mig.night; changed => { Mig.rates(); } } }
+                    Text { width: 24px; text: "De"; color: Theme.tx; font-size: 13.5px; vertical-alignment: center; }
+                    LineEdit { width: 80px; text: sl.from; edited(t) => { Mig.slot-edited(i, 0, t, 0); } }
+                    Text { text: "à"; color: Theme.tx; font-size: 13.5px; vertical-alignment: center; }
+                    LineEdit { width: 80px; text: sl.to; edited(t) => { Mig.slot-edited(i, 1, t, 0); } }
+                    MigRate { line: i; slot: sl; }
+                    LinkBtn { text: "Retirer"; vertical-alignment: center; clicked => { Mig.slot-count(i); } }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    Text { width: Mig.slots.length > 0 ? 214px : 120px; text: Mig.slots.length > 0 ? "Le reste du temps" : "Toute la journée"; color: Theme.tx; font-size: 13.5px; vertical-alignment: center; }
+                    MigRate { line: -1; slot: Mig.rest; }
+                }
+                if Mig.slot-err != "": Text { text: Mig.slot-err; color: Theme.err; font-size: 13px; wrap: word-wrap; }
+                HorizontalLayout {
+                    alignment: start;
+                    Btn { text: "Ajouter un créneau"; enabled: Mig.slots.length < 6; clicked => { Mig.slot-count(-1); } }
                 }
             }
             if Mig.view == 2: MigCard {
