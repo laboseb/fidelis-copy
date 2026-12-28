@@ -788,7 +788,7 @@ fn explain(p: &Panel, k: i32, g: &Mig) -> Ask {
         ),
         CATCH_UP => a(
             "Rattraper les changements maintenant".into(),
-            vec![format!("Fidelis relit {s} et copie ce qui a changé depuis la dernière passe."), "Il met à jour les droits, les dates et les partages.".into(), format!("Il supprime de {t} ce qui a été supprimé de {s}, uniquement dans les dossiers de la migration.")],
+            vec![format!("Fidelis parcourt tous les dossiers de {s} et copie ce qui a changé depuis la dernière passe."), "Windows date chaque changement, droits compris : seuls les fichiers changés sont rouverts, ce qui rend la passe bien plus courte.".into(), "Il met à jour les droits, les dates et les partages.".into(), format!("Il supprime de {t} ce qui a été supprimé de {s}, uniquement dans les dossiers de la migration.")],
             &read_only,
             "Chaque fichier repris est relu et contrôlé (SHA-256). Si un dossier de la source est illisible, rien n'y est supprimé sur la cible.",
             "Rattraper",
@@ -822,7 +822,7 @@ fn explain(p: &Panel, k: i32, g: &Mig) -> Ask {
         12 => a(format!("Vérifier que plus personne n'utilise {s}"), vec![format!("Vous avez coupé les accès sur {s} (bouton « Voir comment »)."), format!("Fidelis demande à {s} la liste des sessions ouvertes.")], &format!("Fidelis ne coupe rien lui-même. Les accès se rouvrent à tout moment sur {s} avec la commande donnée par « Voir comment »."), "Aucune session d'utilisateur. L'heure de début de la coupure est notée.", "Vérifier"),
         13 => a(
             "Dernière passe et comparaison".into(),
-            vec![format!("Fidelis vérifie encore qu'aucun utilisateur n'est connecté à {s}."), "Il reprend les derniers changements, à pleine vitesse, et contrôle chaque fichier copié (SHA-256).".into(), "Il compare tous les fichiers (taille et date exacte), tous les droits et tous les partages.".into()],
+            vec![format!("Fidelis vérifie encore qu'aucun utilisateur n'est connecté à {s}."), "Il reprend les derniers changements, à pleine vitesse, et contrôle chaque fichier copié (SHA-256).".into(), "Il compare ensuite tous les fichiers (présence, taille et date exacte), tous les partages, et relit les droits de tout ce qui a changé depuis le dernier contrôle.".into()],
             &read_only,
             "0 erreur, 0 fichier en attente et 0 écart. Sinon la bascule n'avance pas.",
             "Lancer la dernière passe",
@@ -1156,11 +1156,8 @@ fn work(k: i32, prog: &Prog, shown: &Mutex<Option<compare::Comparison>>, time: &
         }
         COMPARE => {
             need(Stage::Copie)?;
-            let c = compare::run(&cfg, &st, &all, true, None, prog)?;
-            // Un écart remet en cause le dernier contrôle : le rattrapage suivant rouvrira tout.
-            if c.total > 0 {
-                st.mark = None;
-            }
+            let mut c = compare::run(&cfg, &st, &all, true, None, prog)?;
+            st.redo(&mut c);
             let o = (if c.ok() { 1 } else { 2 }, compared(&c), c.report.clone());
             if c.cancelled {
                 return done("Comparaison");
@@ -1300,7 +1297,9 @@ fn cutover(step: i32, cfg: &Config, st: &mut State, prog: &Prog, shown: &Mutex<O
                 return Ok((3, format!("{}. La bascule n'avance pas tant que cette passe n'est pas parfaite.", r.summary()), r.report));
             }
             prog.done_bytes.store(0, Relaxed);
-            let c = compare::run(cfg, st, &shares, false, st.mark.as_ref(), prog)?;
+            let mut c = compare::run(cfg, st, &shares, false, st.mark.as_ref(), prog)?;
+            st.redo(&mut c);
+            m::save_state(st)?;
             let o = (if c.ok() { 1 } else { 3 }, compared(&c), c.report.clone());
             *shown.lock().unwrap() = Some(c);
             Ok(o)

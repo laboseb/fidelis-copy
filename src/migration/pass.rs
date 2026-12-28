@@ -73,6 +73,8 @@ struct Job {
     dst: PathBuf,
     e: Entry,
     old: Option<Entry>,
+    /// À recopier même si taille et date sont identiques.
+    force: bool,
     vol: String,
 }
 
@@ -175,7 +177,7 @@ enum Done {
 /// Résultat, audit lisible, droits relus identiques.
 fn one(j: &Job, tmp_no: usize, prog: &Prog, buf: &mut AlignedBuf) -> io::Result<(Done, bool, bool)> {
     let m = sys::read_meta(&j.src)?;
-    if let Some(old) = &j.old {
+    if let Some(old) = j.old.as_ref().filter(|_| !j.force) {
         if same_data(&j.e, old) {
             let d = sys::read_meta(&j.dst)?;
             if d.streams == m.streams {
@@ -304,6 +306,7 @@ struct Ctx<'a> {
     /// Dossiers où un élément a été ajouté, remplacé ou supprimé : Windows en a changé la date.
     touched: &'a Mutex<HashSet<PathBuf>>,
     mark: Option<&'a Mark>,
+    st: &'a State,
 }
 
 struct Folder {
@@ -369,7 +372,7 @@ fn walk(c: &Ctx, threads: usize, first: Vec<Folder>, tx: &crossbeam_channel::Sen
                 c.acc.lock().unwrap().r.deleted += n;
                 touched = true;
             }
-            let known = prev.as_ref().is_some_and(|p| c.mark.is_some_and(|m| m.unchanged(&s, &e, p)));
+            let known = prev.as_ref().is_some_and(|p| c.mark.is_some_and(|m| m.unchanged(&e, p))) && !c.st.must_redo(&s);
             if e.is_dir() {
                 if known {
                     c.dirs.lock().unwrap().push((d.clone(), e, false));
@@ -399,7 +402,7 @@ fn walk(c: &Ctx, threads: usize, first: Vec<Folder>, tx: &crossbeam_channel::Sen
                 skipped += 1;
                 bytes += e.size;
             } else {
-                files.push(Job { src: s, dst: d, e, old: prev, vol: vol.clone() });
+                files.push(Job { force: c.st.must_redo(&s), src: s, dst: d, e, old: prev, vol: vol.clone() });
             }
         }
         // Ce qui reste n'existe plus sur la source.
@@ -663,7 +666,7 @@ pub fn run(cfg: &Config, st: &mut State, shares: &[Share], kind: Kind, prog: &Pr
             });
         }
         drop(rx);
-        let c = Ctx { prog, acc: &acc, log: &log, dirs: &dirs, touched: &touched, mark: mark.as_ref() };
+        let c = Ctx { prog, acc: &acc, log: &log, dirs: &dirs, touched: &touched, mark: mark.as_ref(), st };
         let first = ready.iter().map(|r| Folder { src: cfg.source_path(st, &r.src_local), dst: cfg.target_path(st, &r.dst_local), vol: letter(&r.src_local).unwrap_or_default(), disk: r.on_disk(), top: true }).collect();
         walk(&c, threads, first, &tx);
         drop(tx);
@@ -737,9 +740,9 @@ pub fn run(cfg: &Config, st: &mut State, shares: &[Share], kind: Kind, prog: &Pr
         Kind::Complete | Kind::Nuit => {
             let clocks = begin.and_then(|a| Ok((a, sys::clock(&cfg.target_host(st))?)));
             st.mark = match clocks {
-                Ok((a, b)) if !acc.r.cancelled && acc.r.errors.is_empty() && acc.r.busy.len() < 20_000 => {
+                Ok((a, b)) if !acc.r.cancelled && acc.r.errors.is_empty() && acc.r.busy.len() < AGAIN => {
                     // Horloge à la seconde : la fin de la passe est comprise.
-                    Some(Mark { scope, source: a, target: b + 10_000_000, date: started.format("%d/%m/%Y à %H:%M").to_string(), again: acc.r.busy.iter().map(|p| p.to_lowercase()).collect() })
+                    Some(Mark { scope, source: a, target: b + 10_000_000, date: started.format("%d/%m/%Y à %H:%M").to_string() })
                 }
                 // Une passe arrêtée n'efface pas le repère précédent : il reste vrai. Une erreur, si.
                 _ if acc.r.cancelled && acc.r.errors.is_empty() => mark,
@@ -747,6 +750,13 @@ pub fn run(cfg: &Config, st: &mut State, shares: &[Share], kind: Kind, prog: &Pr
             };
         }
         Kind::Test | Kind::Finale => {}
+    }
+    if kind != Kind::Test && !acc.r.cancelled {
+        // Après une erreur, on ne sait pas lesquels ont été corrigés : ils restent à revoir.
+        if acc.r.errors.is_empty() {
+            st.again.clear();
+        }
+        st.again.extend(acc.r.busy.iter().take(AGAIN).map(|p| p.to_lowercase()));
     }
     acc.r.seconds = t0.elapsed().as_secs();
     acc.r.report = log.finish(cfg, &mut acc.r)?;

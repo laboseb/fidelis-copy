@@ -119,6 +119,9 @@ pub struct State {
     pub owned_source: String,
     /// Dernier contrôle complet : ce qui n'a pas changé depuis n'est pas rouvert.
     pub mark: Option<Mark>,
+    /// Éléments à recopier à la prochaine passe, même s'ils paraissent identiques : ouverts pendant la copie,
+    /// ou trouvés différents par une comparaison. Chemins de la source, en minuscules.
+    pub again: std::collections::HashSet<String>,
     /// Étapes de la bascule validées.
     pub cutover: u8,
     pub cutover_start: String,
@@ -138,8 +141,11 @@ pub struct Mark {
     pub source: i64,
     pub target: i64,
     pub date: String,
-    /// Fichiers à revoir de toute façon (ouverts pendant la passe).
-    pub again: std::collections::HashSet<String>,
+}
+/// Au-delà, retenir chaque élément à revoir n'a plus de sens : la passe suivante contrôle tout.
+const AGAIN: usize = 50_000;
+fn again_key(p: &Path) -> String {
+    crate::engine::fsutil::display(p).to_lowercase()
 }
 /// Marge si l'horloge de la source a été corrigée entre-temps.
 const MARGIN: i64 = if cfg!(test) { 0 } else { 600 * 10_000_000 };
@@ -150,10 +156,9 @@ impl Mark {
         format!("{}>{}|{}", cfg.source, cfg.target, v.join("|")).to_lowercase()
     }
     /// Rien n'a changé depuis le repère, ni sur la source ni sur la cible.
-    fn unchanged(&self, src: &Path, a: &sys::Entry, b: &sys::Entry) -> bool {
+    fn unchanged(&self, a: &sys::Entry, b: &sys::Entry) -> bool {
         a.changed > 0 && b.changed > 0 && a.changed < self.source - MARGIN && b.changed <= self.target && a.is_dir() == b.is_dir() && !a.link && !b.link
             && (a.is_dir() || pass::same_data(a, b)) && a.created == b.created && (a.attrs ^ b.attrs) & sys::ATTR_KEEP == 0
-            && (self.again.is_empty() || !self.again.contains(&crate::engine::fsutil::display(src).to_lowercase()))
     }
 }
 
@@ -190,6 +195,20 @@ fn crawl<T: Send>(threads: usize, first: Vec<T>, prog: &Prog, f: impl Fn(T, &mut
             });
         }
     });
+}
+
+impl State {
+    fn must_redo(&self, src: &Path) -> bool {
+        !self.again.is_empty() && self.again.contains(&again_key(src))
+    }
+    /// Retient les écarts d'une comparaison : la prochaine passe les corrigera tous, même invisibles par la taille et la date.
+    pub fn redo(&mut self, c: &mut compare::Comparison) {
+        if self.again.len() + c.redo.len() > AGAIN {
+            self.mark = None;
+        }
+        let room = AGAIN.saturating_sub(self.again.len());
+        self.again.extend(std::mem::take(&mut c.redo).into_iter().take(room));
+    }
 }
 
 pub fn dir() -> PathBuf {

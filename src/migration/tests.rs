@@ -245,7 +245,13 @@ mod passes {
         fs::write(&g, d).unwrap();
         fs::File::open(&g).unwrap().set_modified(t).unwrap();
         assert!(compare::run(&c, &st, &all, false, st.mark.as_ref(), &Prog::default()).unwrap().ok());
-        assert_eq!(compare::run(&c, &st, &all, true, None, &Prog::default()).unwrap().total, 1);
+        let mut k = compare::run(&c, &st, &all, true, None, &Prog::default()).unwrap();
+        assert_eq!(k.total, 1);
+        // Retenu : la passe suivante le recopie, alors que rien ne le distingue par la taille et la date.
+        st.redo(&mut k);
+        let r = pass::run(&c, &mut st, &all, Kind::Nuit, &Prog::default()).unwrap();
+        assert!(r.clean() && r.copied == 1 && st.again.is_empty(), "{r:?}");
+        assert!(compare::run(&c, &st, &all, true, None, &Prog::default()).unwrap().ok());
 
         // Disque de la source vidé ou démonté : rien n'est supprimé sur la cible.
         fs::rename(a.join("E/Data"), a.join("E/Data-ailleurs")).unwrap();

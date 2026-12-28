@@ -47,6 +47,9 @@ pub struct Comparison {
     pub diffs: Vec<Diff>,
     pub cancelled: bool,
     pub report: PathBuf,
+    /// Tous les éléments différents, à recopier (voir State::redo).
+    #[serde(skip)]
+    pub redo: Vec<String>,
 }
 impl Comparison {
     pub fn ok(&self) -> bool {
@@ -215,7 +218,7 @@ pub fn run(cfg: &Config, st: &State, shares: &[Share], deep: bool, mark: Option<
                     let (p, q) = (s.join(&a.name), d.join(&a.name));
                     match have.remove(&key(&a.name)) {
                         Some(b) if b.is_dir() == a.is_dir() => {
-                            let known = mark.is_some_and(|m| m.unchanged(&p, &a, &b));
+                            let known = mark.is_some_and(|m| m.unchanged(&a, &b)) && !st.must_redo(&p);
                             if a.is_dir() {
                                 let c = format!("{}\\{n}", local.trim_end_matches('\\'));
                                 let mut w2 = w.clone();
@@ -292,7 +295,12 @@ pub fn run(cfg: &Config, st: &State, shares: &[Share], deep: bool, mark: Option<
         diffs,
         cancelled: prog.stopped(),
         report: PathBuf::new(),
+        redo: vec![],
     };
+    // Le contenu d'abord : lui seul peut différer sans que rien ne le montre.
+    c.diffs.sort_by_key(|d| d.what != What::Contenu);
+    c.redo = c.diffs.iter().filter(|d| d.what != What::Partage).map(|d| d.path.to_lowercase()).collect();
+    c.redo.dedup();
     c.report = report::comparison(cfg, &now, &c)?;
     c.diffs.truncate(200);
     Ok(c)
