@@ -35,14 +35,16 @@ impl Rules {
     fn wanted(&self, freeze: bool) -> Rules {
         let protected = self.protected || freeze;
         let aces = self.aces.as_ref().map(|v| {
-            v.iter()
-                .filter(|a| protected || a[1] & INHERITED == 0)
-                .map(|a| {
-                    let mut a = a.clone();
-                    a[1] &= !INHERITED;
-                    a
-                })
-                .collect()
+            let mut out: Vec<Vec<u8>> = vec![];
+            for a in v.iter().filter(|a| protected || a[1] & INHERITED == 0) {
+                let mut a = a.clone();
+                a[1] &= !INHERITED;
+                // Une règle propre et une règle héritée identiques n'en font plus qu'une : la seconde n'a aucun effet.
+                if !out.contains(&a) {
+                    out.push(a);
+                }
+            }
+            out
         });
         Rules { protected, revision: self.revision, aces }
     }
@@ -383,6 +385,9 @@ mod tests {
         // Premier niveau : tout est figé, l'héritage est bloqué.
         let w = r.wanted(true);
         assert!(w.protected && w.own().unwrap().len() == 2);
+        // Une règle à la fois propre et héritée n'est écrite qu'une fois.
+        let r2 = Rules { protected: false, revision: 2, aces: Some(vec![allow(&users, 3), allow(&users, 3 | INHERITED)]) };
+        assert_eq!(r2.wanted(true).own().unwrap().len(), 1);
         // Aller-retour par le format de Windows.
         let b: Vec<u8> = w.bytes().unwrap().iter().flat_map(|x| x.to_le_bytes()).collect();
         assert_eq!(Rules::parse(&b).unwrap().aces, w.aces);
@@ -438,6 +443,8 @@ mod tests {
                 let r = run_all(&spec, Progress::new(), &root.join("data"), &root.join("arch")).unwrap().remove(0);
                 let j = fs::read_to_string(r.run_dir.join("journal.log")).unwrap();
                 assert_eq!(r.errors, 0, "{j}");
+                let top = dest.join("Partage");
+                println!("source {}\ncopie  {}\nlu {:?}\nécrit {:?}", sddl(&src), sddl(&top), sys::read(&src), sys::read(&top));
                 assert!(!j.contains("ATTENTION"), "{j}");
                 assert!(j.contains("DROITS NTFS reproduits sur 4 dossier(s) et 5 fichier(s)"), "{j}");
                 r
