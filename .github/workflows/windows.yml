@@ -32,7 +32,7 @@ jobs:
           icacls $d /grant 'ordinaire:(OI)(CI)F' | Out-Null
           @('@echo off', "set TEMP=$d\tmp", "set TMP=$d\tmp", "cd /d $d", 'whoami /groups > groupes.txt', 'essai.exe > sortie.txt 2>&1', 'echo %errorlevel%> code.txt') | Set-Content "$d\essai.cmd"
           $cred = [pscredential]::new('ordinaire', (ConvertTo-SecureString $mdp -AsPlainText -Force))
-          $p = Start-Process cmd.exe -ArgumentList '/c', "$d\essai.cmd" -Credential $cred -LoadUserProfile -WorkingDirectory $d -PassThru
+          $p = Start-Process cmd.exe -ArgumentList '/c', "$d\essai.cmd" -Credential $cred -LoadUserProfile -UseNewEnvironment -WorkingDirectory $d -PassThru
           $fini = $p.WaitForExit(300000)
           Get-Content "$d\sortie.txt"
           if (-not $fini) { throw 'les tests restent bloqués' }
