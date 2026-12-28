@@ -54,8 +54,13 @@ jobs:
       - name: Tests du moteur sous Windows (dont planification réelle)
         run: cargo test --release --lib -- --test-threads=1
 
-      - name: Compilation de fidelis.exe et fidelisc.exe
-        run: cargo build --release
+      - name: Compilation de fidelis.exe et fidelisc.exe, sans aucun avertissement
+        shell: pwsh
+        run: |
+          cargo build --release 2>&1 | ForEach-Object { "$_" } | Tee-Object compilation.txt
+          if ($LASTEXITCODE) { throw 'compilation en échec' }
+          if (Select-String -Quiet 'warning' compilation.txt) { throw 'la compilation affiche des avertissements' }
+          Remove-Item compilation.txt
 
       - name: Essai réel des boîtes « Ouvrir » (+ Fichiers, + Dossier, Parcourir) sans gel
         shell: pwsh
@@ -133,8 +138,9 @@ jobs:
           $iscc = Join-Path $dir 'ISCC.exe'
           if (-not (Test-Path $iscc)) { throw "ISCC.exe introuvable dans $dir" }
           Get-Item $iscc | Select-Object -ExpandProperty VersionInfo | Format-List ProductVersion
-          & $iscc installer\FidelisCopy.iss
+          & $iscc installer\FidelisCopy.iss 2>&1 | ForEach-Object { "$_" } | Tee-Object -Variable sortie
           if ($LASTEXITCODE -ne 0) { throw "ISCC en échec" }
+          if ($sortie -match '^(Warning|Hint):') { throw "l'installeur affiche des avertissements" }
 
       - name: Empreintes SHA-256
         shell: pwsh

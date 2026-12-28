@@ -31,6 +31,8 @@ MinVersion=10.0
 ; Par défaut pour tous les utilisateurs (administrateur). /CURRENTUSER pour une installation sans droits.
 PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=dialog commandline
+; Le raccourci « Envoyer vers » est volontairement celui de la personne qui installe.
+UsedUserAreasWarning=no
 WizardStyle=modern
 SetupIconFile=..\assets\icon.ico
 UninstallDisplayIcon={app}\{#MyAppExe}
