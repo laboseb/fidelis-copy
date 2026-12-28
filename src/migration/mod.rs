@@ -275,7 +275,7 @@ pub const FIREWALL_RULE: &str = "Fidelis-bascule";
 pub fn block_command(me: std::net::Ipv4Addr) -> String {
     let n = u32::from(me);
     let ip = |n: u32| std::net::Ipv4Addr::from(n).to_string();
-    format!("netsh advfirewall firewall add rule name={FIREWALL_RULE} dir=in action=block protocol=TCP localport=139,445 remoteip=1.0.0.0-{},{}-255.255.255.255,::/0", ip(n - 1), ip(n + 1))
+    format!("netsh advfirewall firewall add rule name={FIREWALL_RULE} dir=in action=block protocol=TCP localport=139,445 remoteip=1.0.0.0-{},{}-255.255.255.255,2000::/3,fc00::/7,fe80::/10", ip(n - 1), ip(n + 1))
 }
 pub fn unblock_command() -> String {
     format!("netsh advfirewall firewall delete rule name={FIREWALL_RULE}")

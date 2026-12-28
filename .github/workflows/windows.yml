@@ -115,8 +115,9 @@ jobs:
           function Regle([string]$ip) {
             $b = ([Net.IPAddress]$ip).GetAddressBytes(); [Array]::Reverse($b); $n = [BitConverter]::ToUInt32($b, 0)
             $t = { param($x) $y = [BitConverter]::GetBytes([uint32]$x); [Array]::Reverse($y); ([Net.IPAddress]$y).ToString() }
-            netsh advfirewall firewall add rule name=Fidelis-bascule dir=in action=block protocol=TCP localport=139,445 "remoteip=1.0.0.0-$(& $t ($n - 1)),$(& $t ($n + 1))-255.255.255.255,::/0"
+            netsh advfirewall firewall add rule name=Fidelis-bascule dir=in action=block protocol=TCP localport=139,445 "remoteip=1.0.0.0-$(& $t ($n - 1)),$(& $t ($n + 1))-255.255.255.255,2000::/3,fc00::/7,fe80::/10"
             if ($LASTEXITCODE) { throw 'règle refusée par Windows' }
+            netsh advfirewall firewall show rule name=Fidelis-bascule
           }
           if (-not (Teste 'avant')) { throw 'le conteneur devrait entrer avant la coupure' }
           Regle '10.99.99.99'
