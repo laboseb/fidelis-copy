@@ -40,6 +40,9 @@ export struct ThreadRow { id: string, file: string, step: string, pct: float }
 // sched-state : 0 aucune, 1 active, 2 absente de Windows, 3 trouvée dans Windows seulement, 4 désactivée
 export struct TaskRow { name: string, detail: string, sched-state: int, sched-text: string, sched-sub: string, sched-ok: int }
 export struct HistRow { name: string, date: string, files: string, volume: string, duration: string, algo: string, result: string, ok: bool, dest: string, origin: int }
+// Recherche dans l'historique : critères reliés par ET dans une ligne, lignes reliées par OU.
+export struct CritRow { column: int, condition: int, conditions: [string], choices: [string], value: string, hint: string, bad: bool }
+export struct FindLine { crits: [CritRow], full: bool }
 export struct LogLine { text: string, kind: int }
 export struct HelpSection { title: string, body: string }
 export struct SourceRow { path: string, dir: bool, detail: string, idx: int }
@@ -403,6 +406,58 @@ component Field inherits VerticalLayout {
     @children
 }
 
+// Liste déroulante compacte.
+component Pick inherits Rectangle {
+    in property <[string]> items;
+    in property <int> index;
+    in property <string> text: root.items[root.index];
+    in property <color> c: Theme.tx;
+    in property <string> tip;
+    callback picked(int);
+    height: 30px;
+    border-radius: 7px;
+    background: ta.has-hover ? Theme.pn2h : transparent;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 7px;
+        spacing: 4px;
+        Text { text: root.text; color: root.c; font-size: 12.5px; font-weight: 600; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        Text { text: "▾"; color: Theme.mu; font-size: 11px; vertical-alignment: center; }
+    }
+    ta := TipArea { tip: root.tip; mouse-cursor: pointer; clicked => { Tip.visible = false; pop.show(); } }
+    pop := PopupWindow {
+        x: 0; y: root.height + 4px;
+        width: Math.max(root.width, 175px);
+        height: root.items.length * 30px + 10px;
+        Rectangle {
+            background: Theme.pn2;
+            border-radius: 9px;
+            border-width: 1px;
+            border-color: Theme.line;
+            VerticalLayout {
+                padding: 5px;
+                for it[i] in root.items: Rectangle {
+                    height: 30px;
+                    border-radius: 6px;
+                    background: pa.has-hover ? Theme.acc.with-alpha(0.22) : transparent;
+                    Text { x: 9px; width: parent.width - 14px; height: parent.height; text: it; overflow: elide; color: it == root.text ? Theme.acc : Theme.tx; font-size: 12.5px; font-weight: it == root.text ? 700 : 500; vertical-alignment: center; }
+                    pa := TouchArea { mouse-cursor: pointer; clicked => { root.picked(i); } }
+                }
+            }
+        }
+    }
+}
+
+// « ET » (turquoise) ou « OU » (orange).
+component Link inherits Rectangle {
+    in property <bool> either;
+    width: 34px;
+    height: 22px;
+    border-radius: 11px;
+    background: (root.either ? Theme.acc : Theme.tq).with-alpha(0.2);
+    Text { text: root.either ? "OU" : "ET"; color: root.either ? Theme.acc : Theme.tq; font-size: 11.5px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; width: parent.width; height: parent.height; }
+}
+
 export component AppWindow inherits Window {
     title: "Fidelis Copy";
     icon: @image-url("../assets/icon-256.png");
@@ -519,6 +574,19 @@ export component AppWindow inherits Window {
     in property <[HistRow]> history;
     in-out property <int> hist-sel: -1;
     in-out property <int> hist-filter: 0;
+    in-out property <string> find-quick;
+    in property <[string]> find-columns;
+    in property <[FindLine]> find-lines;
+    in property <bool> find-full;
+    in property <string> find-sentence;
+    in property <string> find-count;
+    callback find-quick-changed();
+    callback find-clear();
+    callback find-add(int);
+    callback find-remove(int, int);
+    callback find-column(int, int, int);
+    callback find-condition(int, int, int);
+    callback find-value(int, int, string);
     callback queue-report(int);
     in property <[LogLine]> hist-lines;
     in property <string> hist-title;
@@ -1543,6 +1611,76 @@ export component AppWindow inherits Window {
                     Rectangle { width: 12px; }
                     Btn { tip: "Ouvrir le dossier où sont rangées les archives .zip."; text: "Dossier des archives"; clicked => { root.open-archives(); } }
                 }
+                Rectangle {
+                    background: Theme.pn;
+                    border-radius: 14px;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Icon { commands: "M 11 4 A 7 7 0 1 0 11 18 A 7 7 0 1 0 11 4 Z M 16 16 L 21 21"; c: Theme.mu; y: (parent.height - self.height) / 2; }
+                            LineEdit {
+                                height: 34px;
+                                font-size: 13px;
+                                horizontal-stretch: 1;
+                                placeholder-text: "Rechercher dans toutes les colonnes…";
+                                text <=> root.find-quick;
+                                edited => { root.find-quick-changed(); }
+                            }
+                            if root.find-lines.length == 0: Btn { min-height: 34px; fsize: 13px; tip: "Chercher dans une colonne précise : tâche, destination, date, volume, résultat…"; text: "+ Critère"; clicked => { root.find-add(-1); } }
+                            Text { text: root.find-count; min-width: 90px; color: root.find-quick != "" || root.find-sentence != "" || root.hist-filter > 0 ? Theme.acc : Theme.mu; font-size: 13px; font-weight: 700; vertical-alignment: center; horizontal-alignment: right; }
+                            if root.find-quick != "" || root.find-lines.length > 0: LinkBtn { vertical-alignment: center; tip: "Vider la recherche et revoir toutes les copies."; text: "Tout effacer"; clicked => { root.find-clear(); } }
+                        }
+                        for line[li] in root.find-lines: VerticalLayout {
+                            spacing: 6px;
+                            if li > 0: HorizontalLayout {
+                                spacing: 10px;
+                                Link { either: true; }
+                                VerticalLayout { alignment: center; Rectangle { height: 1px; background: Theme.line; } }
+                            }
+                            HorizontalLayout {
+                                spacing: 7px;
+                                for c[ci] in line.crits: HorizontalLayout {
+                                    spacing: 7px;
+                                    horizontal-stretch: 1;
+                                    max-width: 420px;
+                                    if ci > 0: VerticalLayout { alignment: center; Link { } }
+                                    Rectangle {
+                                        height: 38px;
+                                        horizontal-stretch: 1;
+                                        border-radius: 10px;
+                                        background: Theme.pn2;
+                                        border-width: 1px;
+                                        border-color: c.bad ? Theme.err : Theme.line;
+                                        HorizontalLayout {
+                                            padding: 4px;
+                                            spacing: 1px;
+                                            Pick { width: 98px; c: Theme.tq; tip: "Colonne où chercher."; items: root.find-columns; index: c.column; picked(v) => { root.find-column(li, ci, v); } }
+                                            Pick { width: 104px; tip: "Condition à remplir."; items: c.conditions; index: c.condition; picked(v) => { root.find-condition(li, ci, v); } }
+                                            if c.choices.length > 0: Pick { horizontal-stretch: 1; min-width: 60px; tip: "Valeur cherchée."; items: c.choices; index: -1; text: c.value == "" ? "choisir…" : c.value; c: c.value == "" ? Theme.mu : Theme.tx; picked(v) => { root.find-value(li, ci, c.choices[v]); } }
+                                            if c.choices.length == 0: LineEdit { horizontal-stretch: 1; min-width: 60px; height: 30px; font-size: 12.5px; placeholder-text: "ex. : " + c.hint; text: c.value; edited(t) => { root.find-value(li, ci, t); } }
+                                            Rectangle {
+                                                width: 24px;
+                                                Text { text: "✕"; color: xa.has-hover ? Theme.err : Theme.mu; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; width: parent.width; height: parent.height; }
+                                                xa := TipArea { tip: "Retirer ce critère."; mouse-cursor: pointer; clicked => { Tip.visible = false; root.find-remove(li, ci); } }
+                                            }
+                                        }
+                                    }
+                                }
+                                if !line.full: VerticalLayout { alignment: center; Chip { text: "ET"; tip: "Ajouter une condition à cette ligne : toutes les conditions de la ligne doivent être remplies."; clicked => { root.find-add(li); } } }
+                                Rectangle { horizontal-stretch: 0.01; min-width: 0px; }
+                            }
+                        }
+                        if root.find-lines.length > 0: HorizontalLayout {
+                            spacing: 12px;
+                            Chip { text: "OU"; enabled: !root.find-full; tip: "Ajouter une autre ligne : une copie est affichée si elle remplit au moins une des lignes."; clicked => { root.find-add(-1); } }
+                            Text { text: root.find-sentence == "" ? "Complétez un critère : la liste se met à jour pendant la saisie." : "Copies où " + root.find-sentence; color: Theme.mu; font-size: 12px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                        }
+                    }
+                }
                 Card {
                     vertical-stretch: 1;
                     min-height: 200px;
@@ -1608,7 +1746,7 @@ export component AppWindow inherits Window {
                 }
                 HorizontalLayout {
                     spacing: 18px;
-                    height: 360px;
+                    height: 326px;
                     Rectangle {
                         horizontal-stretch: 1;
                         background: Theme.logbg;

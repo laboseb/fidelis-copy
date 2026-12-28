@@ -226,6 +226,7 @@ pub fn install(ui: &AppWindow, app: &Rc<RefCell<App>>) {
             let ui = w.unwrap();
             let run = a.borrow().queue.get(n as usize).and_then(|q| q.runs.first().cloned());
             ui.set_hist_filter(0);
+            super::find_ui::clear(&ui, &a);
             ui.set_page(2);
             super::refresh_history(&ui, &a);
             let Some(run) = run else {
