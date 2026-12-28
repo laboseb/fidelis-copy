@@ -86,6 +86,7 @@ pub fn list_dir(p: &Path) -> io::Result<Vec<Entry>> {
                     created: i.CreationTime,
                     accessed: i.LastAccessTime,
                     modified: i.LastWriteTime,
+                    changed: i.ChangeTime,
                     link,
                 });
             }
@@ -111,6 +112,7 @@ pub fn stat(p: &Path) -> io::Result<Entry> {
         created: ft(i.ftCreationTime),
         accessed: ft(i.ftLastAccessTime),
         modified: ft(i.ftLastWriteTime),
+        changed: i64::MAX,
         link: i.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0,
     })
 }
@@ -483,6 +485,16 @@ pub fn sessions(server: &str) -> io::Result<Vec<String>> {
         .filter(|(u, _)| !u.is_empty() && !u.eq_ignore_ascii_case(&me) && !u.ends_with('$'))
         .map(|(u, c)| format!("{u} ({})", c.trim_start_matches('\\')))
         .collect())
+}
+
+/// Horloge du serveur, dans l'unité des dates de fichiers (à la seconde, par défaut).
+pub fn clock(server: &str) -> io::Result<i64> {
+    let _a = act(server)?;
+    let sw = server_w(server);
+    let mut buf = NetBuf(std::ptr::null_mut());
+    net(unsafe { NetRemoteTOD(server_ptr(&sw), &mut buf.0) })?;
+    let t = unsafe { (*(buf.0 as *const TIME_OF_DAY_INFO)).tod_elapsedt };
+    Ok((t as i64 + 11_644_473_600) * 10_000_000)
 }
 
 /// Nom que le serveur se donne lui-même, et version de Windows.

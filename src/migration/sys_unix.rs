@@ -6,10 +6,13 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
 fn entry(name: OsString, md: &fs::Metadata) -> Entry {
     let t = md.modified().ok().map(to_ft).unwrap_or(0);
-    Entry { name, attrs: if md.is_dir() { ATTR_DIR } else { 0 }, size: if md.is_dir() { 0 } else { md.len() }, created: 0, accessed: 0, modified: t, link: md.file_type().is_symlink() }
+    Entry { name, attrs: if md.is_dir() { ATTR_DIR } else { 0 }, size: if md.is_dir() { 0 } else { md.len() }, created: 0, accessed: 0, modified: t, changed: md.ctime() * 10_000_000 + md.ctime_nsec() / 100, link: md.file_type().is_symlink() }
 }
 fn to_ft(t: std::time::SystemTime) -> i64 {
     t.duration_since(std::time::UNIX_EPOCH).map(|d| (d.as_nanos() / 100) as i64).unwrap_or(0)
+}
+pub fn clock(_server: &str) -> io::Result<i64> {
+    Ok(to_ft(std::time::SystemTime::now()) / 10_000_000 * 10_000_000)
 }
 pub fn list_dir(p: &Path) -> io::Result<Vec<Entry>> {
     let mut v = vec![];

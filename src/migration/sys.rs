@@ -19,6 +19,8 @@ pub struct Entry {
     pub created: i64,
     pub accessed: i64,
     pub modified: i64,
+    /// Dernier changement de toute nature, droits compris (ChangeTime de NTFS). i64::MAX : inconnu.
+    pub changed: i64,
     /// Lien symbolique ou jonction : jamais suivi.
     pub link: bool,
 }

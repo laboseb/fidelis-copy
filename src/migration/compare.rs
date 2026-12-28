@@ -32,12 +32,15 @@ impl ShareResult {
     }
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Comparison {
     pub date: String,
     pub seconds: u64,
     /// Contenu relu octet par octet des deux côtés (sinon : taille et date exacte).
     pub deep: bool,
     pub files: u64,
+    /// Parmi eux, fichiers présents des deux côtés et inchangés depuis le dernier contrôle complet : droits non relus.
+    pub skipped: u64,
     pub shares: Vec<ShareResult>,
     pub total: u64,
     /// Les premiers écarts ; la liste complète est dans le rapport.
@@ -60,12 +63,15 @@ struct Job {
     deep: bool,
 }
 
-pub fn run(cfg: &Config, st: &State, shares: &[Share], deep: bool, prog: &Prog) -> Result<Comparison, String> {
+/// `deep` relit tout le contenu et tous les droits. Sinon, et si `mark` vaut pour ces partages, seuls les éléments
+/// changés depuis ce repère sont rouverts ; les autres sont comparés par leur présence, leur taille et leurs dates.
+pub fn run(cfg: &Config, st: &State, shares: &[Share], deep: bool, mark: Option<&Mark>, prog: &Prog) -> Result<Comparison, String> {
     cfg.validate()?;
     let missing = sys::enable_privileges();
     if !missing.is_empty() {
         return Err(format!("Relancez Fidelis en administrateur : Windows refuse {}.", missing.join(", ")));
     }
+    let mark = mark.filter(|m| !deep && m.scope == Mark::scope(cfg, shares));
     let t0 = Instant::now();
     let now = chrono::Local::now();
     prog.set_phase(if deep { "Comparaison du contenu et des droits" } else { "Comparaison des fichiers et des droits" });
@@ -118,10 +124,11 @@ pub fn run(cfg: &Config, st: &State, shares: &[Share], deep: bool, prog: &Prog) 
             add(What::Contenu, display(s), "attributs ou date de création", "différents", w);
         }
     };
-    let files = AtomicU64::new(0);
+    let (files, skipped) = (AtomicU64::new(0), AtomicU64::new(0));
+    let threads = if deep { 8 } else { 16 };
     let (tx, rx) = crossbeam_channel::bounded::<Job>(2000);
     std::thread::scope(|sc| {
-        for _ in 0..crate::engine::fsutil::cpu_cores().clamp(4, 8) {
+        for _ in 0..threads {
             let (rx, meta, add, res, files) = (rx.clone(), &meta, &add, &res, &files);
             sc.spawn(move || {
                 let mut buf = AlignedBuf::new(2 << 20);
@@ -157,13 +164,24 @@ pub fn run(cfg: &Config, st: &State, shares: &[Share], deep: bool, prog: &Prog) 
             });
         }
         drop(rx);
-        for r in plan(cfg, shares) {
-            let at = |local: &str| r.shares.iter().filter(|(_, p)| p.trim_end_matches('\\').eq_ignore_ascii_case(local.trim_end_matches('\\'))).map(|(i, _)| *i).collect::<Vec<_>>();
-            let mut stack = vec![(r.src_local.clone(), cfg.source_path(st, &r.src_local), cfg.target_path(st, &r.dst_local), at(&r.src_local), true)];
-            while let Some((local, s, d, w, top)) = stack.pop() {
-                if !prog.go() {
-                    break;
-                }
+        struct Folder {
+            root: usize,
+            local: String,
+            s: PathBuf,
+            d: PathBuf,
+            /// Partages concernés.
+            w: Vec<usize>,
+            top: bool,
+            /// Inchangé depuis le repère.
+            known: bool,
+        }
+        let roots = plan(cfg, shares);
+        let at = |root: usize, local: &str| roots[root].shares.iter().filter(|(_, p)| p.trim_end_matches('\\').eq_ignore_ascii_case(local.trim_end_matches('\\'))).map(|(i, _)| *i).collect::<Vec<_>>();
+        let first = roots.iter().enumerate().map(|(i, r)| Folder { root: i, local: r.src_local.clone(), s: cfg.source_path(st, &r.src_local), d: cfg.target_path(st, &r.dst_local), w: at(i, &r.src_local), top: true, known: false }).collect();
+        crawl(threads, first, prog, |Folder { root, local, s, d, w, top, known }, subs| {
+            let r = &roots[root];
+            let mut same = 0u64;
+            if !known {
                 match (sys::stat(&s), sys::stat(&d)) {
                     (Ok(a), Ok(b)) => {
                         // La date de création de la racine d'un disque ne peut pas être reproduite.
@@ -172,18 +190,19 @@ pub fn run(cfg: &Config, st: &State, shares: &[Share], deep: bool, prog: &Prog) 
                     }
                     (Err(e), _) => {
                         add(What::Contenu, display(&s), &format!("illisible : {e}"), "", &w);
-                        continue;
+                        return;
                     }
                     (_, Err(e)) => {
                         add(What::Contenu, display(&s), "présent", &format!("absent : {e}"), &w);
-                        continue;
+                        return;
                     }
                 }
+            }
                 let (l, m) = match (sys::list_dir(&s), sys::list_dir(&d)) {
                     (Ok(l), Ok(m)) => (l, m),
                     (Err(e), _) | (_, Err(e)) => {
                         add(What::Contenu, display(&s), &format!("dossier illisible : {e}"), "", &w);
-                        continue;
+                        return;
                     }
                 };
                 let mut have: HashMap<String, Entry> = m.into_iter().map(|e| (key(&e.name), e)).collect();
@@ -196,11 +215,15 @@ pub fn run(cfg: &Config, st: &State, shares: &[Share], deep: bool, prog: &Prog) 
                     let (p, q) = (s.join(&a.name), d.join(&a.name));
                     match have.remove(&key(&a.name)) {
                         Some(b) if b.is_dir() == a.is_dir() => {
+                            let known = mark.is_some_and(|m| m.unchanged(&p, &a, &b));
                             if a.is_dir() {
                                 let c = format!("{}\\{n}", local.trim_end_matches('\\'));
                                 let mut w2 = w.clone();
-                                w2.extend(at(&c));
-                                stack.push((c, p, q, w2, false));
+                                w2.extend(at(root, &c));
+                                subs.push(Folder { root, local: c, s: p, d: q, w: w2, top: false, known });
+                            } else if known {
+                                same += 1;
+                                prog.done_bytes.fetch_add(a.size, Relaxed);
                             } else {
                                 let _ = tx.send(Job { s: p, d: q, a, b, in_shares: w.clone(), deep });
                             }
@@ -215,8 +238,15 @@ pub fn run(cfg: &Config, st: &State, shares: &[Share], deep: bool, prog: &Prog) 
                         add(What::Contenu, display(&p), "absent", "présent", &w);
                     }
                 }
+            if same > 0 {
+                prog.set_current(display(&s));
+                prog.files.fetch_add(same, Relaxed);
+                files.fetch_add(same, Relaxed);
+                skipped.fetch_add(same, Relaxed);
+                let mut r = res.lock().unwrap();
+                w.iter().for_each(|i| r[*i].files += same);
             }
-        }
+        });
         drop(tx);
     });
     for (i, s) in shares.iter().enumerate() {
@@ -256,6 +286,7 @@ pub fn run(cfg: &Config, st: &State, shares: &[Share], deep: bool, prog: &Prog) 
         seconds: t0.elapsed().as_secs(),
         deep,
         files: files.into_inner(),
+        skipped: skipped.into_inner(),
         shares: res.into_inner().unwrap(),
         total: diffs.len() as u64,
         diffs,

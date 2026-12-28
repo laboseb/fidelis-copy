@@ -160,7 +160,7 @@ mod passes {
         assert!(r.clean(), "{r:?}");
         assert_eq!((r.copied, r.shares), (2, 1));
         assert!(!b.join("E/Data/gros.bin").exists());
-        let k = compare::run(&c, &st, &all[..1], true, &Prog::default()).unwrap();
+        let k = compare::run(&c, &st, &all[..1], true, None, &Prog::default()).unwrap();
         assert!(k.ok(), "{:?}", k.diffs);
         assert_eq!(k.shares[0].files, 2);
 
@@ -168,10 +168,25 @@ mod passes {
         let r = pass::run(&c, &mut st, &all, Kind::Complete, &Prog::default()).unwrap();
         assert!(r.clean(), "{r:?}");
         assert_eq!((r.copied, r.same, r.shares, r.links.len()), (3, 2, 1, 1));
+        // Mêmes documents qu'une copie ordinaire : journal, CSV, HTML, manifeste, sceau.
+        let doc = |n: &str| fs::read_to_string(r.report.with_file_name(n)).unwrap();
+        // En plusieurs parties, chacune lisible seule.
+        let (log, csv) = (doc("journal.log") + &doc("journal-2.log"), doc("rapport.csv") + &doc("rapport-2.csv"));
+        assert!(doc("rapport.html").contains("href=journal-2.log"));
+        println!("{log}\n{}", doc("SCEAU.txt"));
+        let sha = crate::engine::hash::hash_file(crate::engine::HashAlgo::Sha256, &a.join("E/Data/gros.bin")).unwrap();
+        let big = log.lines().find(|l| l.contains("gros.bin")).unwrap();
+        assert!(big.contains("OK ") && big.contains(&sha) && big.contains("→") && big.contains("droits : repris et vérifiés"), "{big}");
+        assert!(log.contains("DOSSIER") && log.contains("PARTAGE") && log.contains("LIEN") && log.contains("IDEM    2 ") && log.contains("FIN "));
+        assert_eq!((csv.matches("\r\nOK;").count(), doc("manifeste.sha256").lines().count()), (3, 3));
+        for l in doc("SCEAU.txt").lines().skip(1) {
+            let (h, n) = l.split_once("  ").unwrap();
+            assert_eq!(h, crate::engine::hash::hash_file(crate::engine::HashAlgo::Sha256, &r.report.with_file_name(n)).unwrap());
+        }
         assert!(b.join("E/Data/dossier vide").is_dir() && b.join("E/Data/recycler/garde.txt").exists());
         assert!(!b.join("E/Data/lien").exists() && !b.join("E/hors-partage.txt").exists());
         assert_eq!(fs::metadata(b.join("E/Data/Compta/secret")).unwrap().permissions().mode() & 0o777, 0o700);
-        let k = compare::run(&c, &st, &all, true, &Prog::default()).unwrap();
+        let k = compare::run(&c, &st, &all, true, None, &Prog::default()).unwrap();
         assert!(k.ok(), "{:?}", k.diffs);
 
         // La source vit : modification, suppression, droits, remplacement d'un fichier par un dossier.
@@ -181,13 +196,46 @@ mod passes {
         fs::remove_file(a.join("E/Data/vide.txt")).unwrap();
         put(&a.join("E/Data/vide.txt/x"), "devenu dossier");
         fs::set_permissions(a.join("E/Data/gros.bin"), fs::Permissions::from_mode(0o600)).unwrap();
-        let k = compare::run(&c, &st, &all, false, &Prog::default()).unwrap();
+        let k = compare::run(&c, &st, &all, false, st.mark.as_ref(), &Prog::default()).unwrap();
         assert!(!k.ok() && k.shares[0].content == 2 && k.shares[1].rights == 2, "{k:?}");
         let r = pass::run(&c, &mut st, &all, Kind::Nuit, &Prog::default()).unwrap();
         assert!(r.clean(), "{r:?}");
         assert_eq!((r.copied, r.fixed, r.deleted), (2, 1, 2), "{r:?}");
-        assert!(compare::run(&c, &st, &all, true, &Prog::default()).unwrap().ok());
+        assert!(compare::run(&c, &st, &all, true, None, &Prog::default()).unwrap().ok());
         assert!(r.report.is_file());
+
+        // Rien n'a changé : tout est compté, rien n'est rouvert (le repère est à la seconde près).
+        let quiet = || std::thread::sleep(Duration::from_millis(2100));
+        quiet();
+        assert!(pass::run(&c, &mut st, &all, Kind::Nuit, &Prog::default()).unwrap().clean());
+        quiet();
+        let r = pass::run(&c, &mut st, &all, Kind::Nuit, &Prog::default()).unwrap();
+        assert_eq!((r.copied, r.fixed, r.same, r.skipped, r.deleted), (0, 0, 4, 4, 0), "{r:?}");
+        let k = compare::run(&c, &st, &all, false, st.mark.as_ref(), &Prog::default()).unwrap();
+        assert!(k.ok() && (k.files, k.skipped) == (4, 4), "{k:?}");
+        // Seuls les droits changent, sur la source puis sur la cible, puis un dossier : chaque cas est vu.
+        quiet();
+        fs::set_permissions(a.join("E/Data/recycler/garde.txt"), fs::Permissions::from_mode(0o640)).unwrap();
+        fs::set_permissions(b.join("E/Data/Compta/bilan.txt"), fs::Permissions::from_mode(0o666)).unwrap();
+        fs::set_permissions(a.join("E/Data/dossier vide"), fs::Permissions::from_mode(0o700)).unwrap();
+        let k = compare::run(&c, &st, &all, false, st.mark.as_ref(), &Prog::default()).unwrap();
+        // Deux lignes par élément : droit manquant, droit en trop.
+        assert_eq!((k.total, k.skipped), (6, 2), "{k:?}");
+        let before = st.mark.clone();
+        let r = pass::run(&c, &mut st, &all, Kind::Finale, &Prog::default()).unwrap();
+        assert!(r.clean() && (r.copied, r.fixed, r.skipped) == (0, 3, 2), "{r:?}");
+        // La comparaison qui suit la dernière passe relit ce que cette passe a touché.
+        assert_eq!(st.mark, before);
+        let k = compare::run(&c, &st, &all, false, st.mark.as_ref(), &Prog::default()).unwrap();
+        assert!(k.ok() && k.skipped == 2, "{k:?}");
+        // Dossier dont un fichier a été remplacé : sa date est remise à l'identique.
+        put(&a.join("E/Data/recycler/garde.txt"), "contenu nouveau");
+        assert!(pass::run(&c, &mut st, &all, Kind::Nuit, &Prog::default()).unwrap().clean());
+        let t = |r: &Path| fs::metadata(r.join("E/Data/recycler")).unwrap().modified().unwrap();
+        assert_eq!(sys::stat(&a.join("E/Data/recycler")).unwrap().modified, sys::stat(&b.join("E/Data/recycler")).unwrap().modified, "{:?} {:?}", t(&a), t(&b));
+        // Autre correspondance de disques : le repère ne vaut plus.
+        let other = Config { volumes: vec![vm("E", "E:\\Ailleurs")], ..c.clone() };
+        assert_ne!(Mark::scope(&other, &all), st.mark.as_ref().unwrap().scope);
 
         // Contenu altéré sur la cible sans changer taille ni date : vu par la comparaison complète.
         let g = b.join("E/Data/gros.bin");
@@ -196,8 +244,8 @@ mod passes {
         d[4_000_000] = 8;
         fs::write(&g, d).unwrap();
         fs::File::open(&g).unwrap().set_modified(t).unwrap();
-        assert!(compare::run(&c, &st, &all, false, &Prog::default()).unwrap().ok());
-        assert_eq!(compare::run(&c, &st, &all, true, &Prog::default()).unwrap().total, 1);
+        assert!(compare::run(&c, &st, &all, false, st.mark.as_ref(), &Prog::default()).unwrap().ok());
+        assert_eq!(compare::run(&c, &st, &all, true, None, &Prog::default()).unwrap().total, 1);
 
         // Disque de la source vidé ou démonté : rien n'est supprimé sur la cible.
         fs::rename(a.join("E/Data"), a.join("E/Data-ailleurs")).unwrap();
@@ -238,7 +286,15 @@ fn real_windows() {
             println!("{:?} | {} | {} | {}", d.what, d.path, d.source, d.target);
         }
     };
+    // De quoi mesurer les durées : 2 000 dossiers, 20 000 petits fichiers.
+    for d in 0..2000 {
+        let d = format!("S:\\Data\\masse\\{}\\{d}", d % 40);
+        std::fs::create_dir_all(&d).unwrap();
+        (0..10).for_each(|i| std::fs::write(format!("{d}\\{i}.txt"), "x").unwrap());
+    }
+    let t = Instant::now();
     let inv = inventory::run(&mut c, &st, &Prog::default()).unwrap();
+    println!("DUREE inventaire {:?}", t.elapsed());
     for p in &inv.points {
         println!("{:?} {} {:?}", p.level, p.text, p.list.iter().take(4).collect::<Vec<_>>());
     }
@@ -257,27 +313,48 @@ fn real_windows() {
     // Un fichier verrouillé est signalé, pas perdu de vue.
     use std::os::windows::fs::OpenOptionsExt;
     let hold = std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open("S:\\Data\\ouvert.txt").unwrap();
-    let r = pass::run(&c, &mut st, &all, Kind::Complete, &Prog::default()).unwrap();
-    println!("{} {:?} {:?}", r.summary(), r.errors, r.busy);
+    let pass = |st: &mut State, k: Kind| {
+        let t = Instant::now();
+        let r = pass::run(&c, st, &all, k, &Prog::default()).unwrap();
+        println!("DUREE {:?} : {} {:?} {:?}", t.elapsed(), r.summary(), r.errors, r.busy);
+        r
+    };
+    let compare = |st: &State, deep: bool| {
+        let t = Instant::now();
+        let k = compare::run(&c, st, &all, deep, st.mark.as_ref(), &Prog::default()).unwrap();
+        println!("DUREE {:?} : comparaison {}, {} fichiers dont {} non rouverts, {} écart(s)", t.elapsed(), if deep { "complète" } else { "rapide" }, k.files, k.skipped, k.total);
+        show(&k);
+        k
+    };
+    let r = pass(&mut st, Kind::Complete);
     assert!(r.errors.is_empty() && r.busy.len() == 1 && !r.no_audit);
     drop(hold);
-    let r = pass::run(&c, &mut st, &all, Kind::Nuit, &Prog::default()).unwrap();
-    println!("{} {:?}", r.summary(), r.errors);
+    let r = pass(&mut st, Kind::Nuit);
     assert!(r.clean() && r.copied == 1 && r.fixed == 0 && r.shares == 0, "seul le fichier verrouillé restait à copier");
-    let k = compare::run(&c, &st, &all, true, &Prog::default()).unwrap();
-    show(&k);
-    assert!(k.ok());
+    let k = compare(&st, true);
+    assert!(k.ok() && k.skipped == 0);
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(pass(&mut st, Kind::Nuit).clean());
+    std::thread::sleep(Duration::from_secs(3));
 
-    // Droits changés sans toucher au contenu, dans un dossier fermé aux administrateurs.
-    let ok = std::process::Command::new("icacls").args(["S:\\Data\\Compta", "/grant", "*S-1-5-32-546:(OI)(CI)R"]).status().unwrap().success();
-    assert!(ok);
-    let k = compare::run(&c, &st, &all, false, &Prog::default()).unwrap();
+    // Droits changés sans toucher au contenu, dans un dossier fermé aux administrateurs : Windows date aussi ces changements.
+    let icacls = |a: &[&str]| assert!(std::process::Command::new("icacls").args(a).status().unwrap().success());
+    icacls(&["S:\\Data\\Compta", "/grant", "*S-1-5-32-546:(OI)(CI)R"]);
+    // Un seul fichier, un seul dossier, et un changement fait sur la cible.
+    icacls(&["S:\\Data\\masse\\7\\7\\3.txt", "/grant", "*S-1-5-32-546:R"]);
+    icacls(&["S:\\Data\\masse\\8\\8", "/setowner", "*S-1-5-32-546"]);
+    icacls(&["T:\\Data\\masse\\9\\9\\3.txt", "/grant", "*S-1-5-32-546:R"]);
+    let k = compare(&st, false);
     assert!(!k.ok() && k.diffs.iter().all(|d| d.what == compare::What::Droits), "{:?}", k.diffs);
-    let r = pass::run(&c, &mut st, &all, Kind::Nuit, &Prog::default()).unwrap();
-    assert!(r.clean() && r.copied == 0 && r.fixed > 0, "{}", r.summary());
-    let k = compare::run(&c, &st, &all, true, &Prog::default()).unwrap();
-    show(&k);
-    assert!(k.ok());
+    for x in ["Compta", "7\\7\\3.txt", "8\\8", "9\\9\\3.txt"] {
+        assert!(k.diffs.iter().any(|d| d.path.ends_with(x)), "{x}");
+    }
+    assert!(k.skipped > 19_000, "{}", k.skipped);
+    let r = pass(&mut st, Kind::Finale);
+    assert!(r.clean() && r.copied == 0 && r.fixed > 3 && r.skipped > 19_000);
+    assert!(compare(&st, false).ok());
+    assert!(compare(&st, true).ok());
+    println!("{}", std::fs::read_to_string(r.report.with_file_name("journal.log")).unwrap());
 }
 
 #[test]
@@ -340,7 +417,7 @@ fn real_accounts() {
     let r = pass::run(&c, &mut st, &all, Kind::Complete, &Prog::default()).unwrap();
     println!("{} {:?}", r.summary(), r.errors);
     assert!(r.clean() && r.copied == 2);
-    let k = compare::run(&c, &st, &all, true, &Prog::default()).unwrap();
+    let k = compare::run(&c, &st, &all, true, None, &Prog::default()).unwrap();
     for d in &k.diffs {
         println!("{:?} | {} | {} | {}", d.what, d.path, d.source, d.target);
     }

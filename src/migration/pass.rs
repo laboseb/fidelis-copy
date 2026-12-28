@@ -1,10 +1,11 @@
 //! Passe de copie : met la cible à l'image de la source (contenu, droits, dates, flux, suppressions, partages).
+use super::report::{Journal, Line};
 use super::sys::{self, Entry, Meta};
 use super::*;
 use crate::engine::copy::read_full_aligned;
 use crate::engine::fsutil::{display, AlignedBuf};
 use crate::engine::HashAlgo;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, Read, Write};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,6 +28,7 @@ impl Kind {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct PassResult {
     pub kind: Kind,
     pub started: String,
@@ -36,6 +38,8 @@ pub struct PassResult {
     /// Droits, dates ou attributs remis à l'identique sans recopier le contenu.
     pub fixed: u64,
     pub same: u64,
+    /// Parmi eux, fichiers inchangés depuis le dernier contrôle complet : leurs droits n'ont pas été relus.
+    pub skipped: u64,
     pub deleted: u64,
     pub shares: u64,
     /// Fichiers ouverts ou modifiés pendant la copie, à reprendre à la passe suivante.
@@ -52,7 +56,7 @@ impl PassResult {
         !self.cancelled && self.errors.is_empty() && self.busy.is_empty()
     }
     pub fn summary(&self) -> String {
-        let mut s = format!("{} : {} copié(s), {} mis à jour (droits ou dates), {} déjà identique(s), {} supprimé(s) sur la cible, {} partage(s)", self.kind.label(), self.copied, self.fixed, self.same, self.deleted, self.shares);
+        let mut s = format!("{} : {} copié(s), {} mis à jour (droits ou dates), {} déjà identique(s){}, {} supprimé(s) sur la cible, {} partage(s)", self.kind.label(), self.copied, self.fixed, self.same, if self.skipped > 0 { format!(" dont {} sans aucun changement depuis le dernier contrôle", self.skipped) } else { String::new() }, self.deleted, self.shares);
         if !self.busy.is_empty() {
             s.push_str(&format!(", {} ouvert(s) à reprendre", self.busy.len()));
         }
@@ -75,7 +79,19 @@ struct Job {
 #[derive(Default)]
 struct Acc {
     r: PassResult,
-    csv: Vec<(String, u64, String, &'static str)>,
+}
+
+const RIGHTS_BAD: &str = "DIFFÉRENTS de la source";
+/// Droits relus sur la cible après l'écriture, et comparés à ceux de la source.
+fn check_rights(p: &Path, m: &Meta) -> io::Result<bool> {
+    Ok(same_sd(m, &sys::read_meta(p)?))
+}
+fn rights_text(ok: bool, sacl: bool) -> &'static str {
+    match (ok, sacl || cfg!(not(windows))) {
+        (false, _) => RIGHTS_BAD,
+        (_, true) => "repris et vérifiés",
+        _ => "repris et vérifiés, audit non lisible",
+    }
 }
 
 /// Nom provisoire court : il ne dépasse jamais la limite de 255 caractères d'un nom de fichier.
@@ -156,17 +172,18 @@ enum Done {
     Moving(String),
 }
 
-fn one(j: &Job, tmp_no: usize, prog: &Prog, buf: &mut AlignedBuf) -> io::Result<(Done, bool)> {
+/// Résultat, audit lisible, droits relus identiques.
+fn one(j: &Job, tmp_no: usize, prog: &Prog, buf: &mut AlignedBuf) -> io::Result<(Done, bool, bool)> {
     let m = sys::read_meta(&j.src)?;
     if let Some(old) = &j.old {
         if same_data(&j.e, old) {
             let d = sys::read_meta(&j.dst)?;
             if d.streams == m.streams {
                 if same_dates(&j.e, old) && same_sd(&m, &d) {
-                    return Ok((Done::Same, m.sacl));
+                    return Ok((Done::Same, m.sacl, true));
                 }
                 sys::write_meta(&j.dst, Some(&m), Some(&j.e))?;
-                return Ok((Done::Fixed, m.sacl));
+                return Ok((Done::Fixed, m.sacl, check_rights(&j.dst, &m)?));
             }
         }
     }
@@ -205,12 +222,12 @@ fn one(j: &Job, tmp_no: usize, prog: &Prog, buf: &mut AlignedBuf) -> io::Result<
         // Droits et dates avant la mise en place : le fichier n'apparaît jamais avec des droits trop larges.
         sys::write_meta(&tmp, Some(&m), Some(&e))?;
         sys::replace(&tmp, &j.dst)?;
-        Ok(if stable { Done::Copied(h) } else { Done::Moving(h) })
+        Ok((if stable { Done::Copied(h) } else { Done::Moving(h) }, check_rights(&j.dst, &m)?))
     })();
     if r.is_err() {
         let _ = sys::delete(&tmp, false);
     }
-    r.map(|d| (d, m.sacl))
+    r.map(|(d, ok)| (d, m.sacl, ok))
 }
 
 fn delete_tree(p: &Path, e: &Entry, n: &mut u64) -> io::Result<()> {
@@ -281,16 +298,27 @@ fn chain(local: &str) -> Vec<String> {
 struct Ctx<'a> {
     prog: &'a Prog,
     acc: &'a Mutex<Acc>,
-    dirs: &'a Mutex<Vec<(PathBuf, Entry)>>,
+    log: &'a Journal,
+    /// Dossiers de la cible ; vrai si leurs dates sont à remettre de toute façon.
+    dirs: &'a Mutex<Vec<(PathBuf, Entry, bool)>>,
+    /// Dossiers où un élément a été ajouté, remplacé ou supprimé : Windows en a changé la date.
+    touched: &'a Mutex<HashSet<PathBuf>>,
+    mark: Option<&'a Mark>,
 }
 
-/// Parcourt un dossier (`disk` : la racine d'un disque, où Windows garde ses propres dossiers) : crée les sous-dossiers avec leurs droits, supprime ce qui n'existe plus, distribue les fichiers.
-fn walk(c: &Ctx, src: PathBuf, dst: PathBuf, vol: &str, disk: bool, tx: &crossbeam_channel::Sender<Job>) {
-    let mut stack = vec![(src, dst, true)];
-    while let Some((sd, dd, top)) = stack.pop() {
-        if !c.prog.go() {
-            return;
-        }
+struct Folder {
+    src: PathBuf,
+    dst: PathBuf,
+    vol: String,
+    /// Racine d'un disque, où Windows garde ses propres dossiers.
+    disk: bool,
+    /// Dossier de départ.
+    top: bool,
+}
+
+/// Parcourt les dossiers : crée les sous-dossiers avec leurs droits, supprime ce qui n'existe plus, distribue les fichiers.
+fn walk(c: &Ctx, threads: usize, first: Vec<Folder>, tx: &crossbeam_channel::Sender<Job>) {
+    crawl(threads, first, c.prog, |Folder { src: sd, dst: dd, vol, disk, top }, subs| {
         let err = |m: String| {
             c.prog.errors.fetch_add(1, Relaxed);
             c.acc.lock().unwrap().r.errors.push(m);
@@ -300,14 +328,14 @@ fn walk(c: &Ctx, src: PathBuf, dst: PathBuf, vol: &str, disk: bool, tx: &crossbe
             Err(e) => {
                 // Sans la liste de la source, on ne supprime rien sur la cible.
                 err(long(&sd, &e));
-                continue;
+                return;
             }
         };
         let old = match sys::list_dir(&dd) {
             Ok(l) => l,
             Err(e) => {
                 err(long(&dd, &e));
-                continue;
+                return;
             }
         };
         if top {
@@ -315,13 +343,13 @@ fn walk(c: &Ctx, src: PathBuf, dst: PathBuf, vol: &str, disk: bool, tx: &crossbe
             let own = old.iter().filter(|e| !(disk && system_entry(&e.name.to_string_lossy())) && !protected(&dd.join(&e.name))).count();
             if list.is_empty() && own > 0 {
                 err(format!("{} est vide sur la source alors que la cible contient {own} élément(s) : rien n'a été supprimé, vérifiez le disque de la source.", display(&sd)));
-                continue;
+                return;
             }
         }
         let mut have: HashMap<String, Entry> = old.into_iter().map(|e| (key(&e.name), e)).collect();
         list.sort_by_key(|e| key(&e.name));
-        let mut subs = vec![];
         let mut files = vec![];
+        let (mut skipped, mut bytes, mut touched) = (0u64, 0u64, false);
         for e in list {
             let (s, d) = (sd.join(&e.name), dd.join(&e.name));
             let k = key(&e.name);
@@ -339,23 +367,39 @@ fn walk(c: &Ctx, src: PathBuf, dst: PathBuf, vol: &str, disk: bool, tx: &crossbe
                     continue;
                 }
                 c.acc.lock().unwrap().r.deleted += n;
+                touched = true;
             }
+            let known = prev.as_ref().is_some_and(|p| c.mark.is_some_and(|m| m.unchanged(&s, &e, p)));
             if e.is_dir() {
+                if known {
+                    c.dirs.lock().unwrap().push((d.clone(), e, false));
+                    subs.push(Folder { src: s, dst: d, vol: vol.clone(), disk: false, top: false });
+                    continue;
+                }
+                touched |= prev.is_none();
                 match make_dir(&s, &d, prev.as_ref()) {
-                    Ok((fixed, sacl)) => {
+                    Ok(m) => {
+                        c.log.dir(&s, &d, &m);
                         let mut a = c.acc.lock().unwrap();
-                        a.r.fixed += fixed as u64;
-                        a.r.no_audit |= !sacl;
+                        a.r.fixed += (m.what == Made::Fixed) as u64;
+                        a.r.no_audit |= !m.sacl;
+                        if !m.rights {
+                            drop(a);
+                            err(format!("{} : les droits relus sur ce dossier sont différents de la source", display(&d)));
+                        }
                     }
                     Err(x) => {
                         err(long(&s, &x));
                         continue;
                     }
                 }
-                c.dirs.lock().unwrap().push((d.clone(), e));
-                subs.push((s, d, false));
+                c.dirs.lock().unwrap().push((d.clone(), e, true));
+                subs.push(Folder { src: s, dst: d, vol: vol.clone(), disk: false, top: false });
+            } else if known {
+                skipped += 1;
+                bytes += e.size;
             } else {
-                files.push(Job { src: s, dst: d, e, old: prev, vol: vol.to_string() });
+                files.push(Job { src: s, dst: d, e, old: prev, vol: vol.clone() });
             }
         }
         // Ce qui reste n'existe plus sur la source.
@@ -365,29 +409,64 @@ fn walk(c: &Ctx, src: PathBuf, dst: PathBuf, vol: &str, disk: bool, tx: &crossbe
                 continue;
             }
             let mut n = 0;
+            touched = true;
             let r = delete_tree(&p, &e, &mut n);
             let tmp = e.name.to_string_lossy().starts_with(TMP);
             if !tmp {
-                let mut a = c.acc.lock().unwrap();
-                a.r.deleted += n;
-                a.csv.push((display(&p), e.size, String::new(), "supprimé (absent de la source)"));
+                c.acc.lock().unwrap().r.deleted += n;
+                if r.is_ok() {
+                    let detail = if n > 1 { format!("absent de la source, avec les {} éléments qu'il contenait", n - 1) } else { "absent de la source".into() };
+                    c.log.add(Line { code: "SUPPR", dst: display(&p), size: e.size, detail, ..Default::default() });
+                }
             }
             if let Err(x) = r {
                 err(long(&p, &x));
             }
+        }
+        if skipped > 0 {
+            c.prog.files.fetch_add(skipped, Relaxed);
+            c.prog.done_bytes.fetch_add(bytes, Relaxed);
+            c.prog.add_volume(&vol, bytes);
+            c.prog.set_current(display(&sd));
+            let mut a = c.acc.lock().unwrap();
+            a.r.same += skipped;
+            a.r.skipped += skipped;
+        }
+        if touched {
+            c.touched.lock().unwrap().insert(dd);
         }
         for f in files {
             if tx.send(f).is_err() {
                 return;
             }
         }
-        subs.reverse();
-        stack.extend(subs);
+    });
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Made {
+    New,
+    Fixed,
+    Same,
+}
+struct Dir {
+    what: Made,
+    /// Audit lisible.
+    sacl: bool,
+    /// Droits relus identiques à la source.
+    rights: bool,
+}
+impl Journal {
+    fn dir(&self, src: &Path, dst: &Path, d: &Dir) {
+        if d.what != Made::Same {
+            let detail = if d.what == Made::New { "" } else { "droits mis à jour" }.to_string();
+            self.add(Line { code: "DOSSIER", src: display(src), dst: display(dst), rights: rights_text(d.rights, d.sacl), detail, ..Default::default() });
+        }
     }
 }
 
-/// Crée le dossier s'il manque et lui donne les droits de la source. Vrai si les droits d'un dossier existant ont changé.
-fn make_dir(src: &Path, dst: &Path, prev: Option<&Entry>) -> io::Result<(bool, bool)> {
+/// Crée le dossier s'il manque, lui donne les droits de la source, puis les relit.
+fn make_dir(src: &Path, dst: &Path, prev: Option<&Entry>) -> io::Result<Dir> {
     let m = sys::read_meta(src)?;
     if prev.is_none() {
         match sys::make_dir(dst) {
@@ -397,7 +476,7 @@ fn make_dir(src: &Path, dst: &Path, prev: Option<&Entry>) -> io::Result<(bool, b
     } else {
         let d = sys::read_meta(dst)?;
         if d.streams == m.streams && same_sd(&m, &d) {
-            return Ok((false, m.sacl));
+            return Ok(Dir { what: Made::Same, sacl: m.sacl, rights: true });
         }
     }
     for (name, _) in &m.streams {
@@ -405,7 +484,7 @@ fn make_dir(src: &Path, dst: &Path, prev: Option<&Entry>) -> io::Result<(bool, b
         io::copy(&mut a, &mut b)?;
     }
     sys::write_meta(dst, Some(&m), None)?;
-    Ok((prev.is_some(), m.sacl))
+    Ok(Dir { what: if prev.is_some() { Made::Fixed } else { Made::New }, sacl: m.sacl, rights: check_rights(dst, &m)? })
 }
 
 /// Partage tel qu'il doit être sur la cible.
@@ -441,8 +520,19 @@ pub fn run(cfg: &Config, st: &mut State, shares: &[Share], kind: Kind, prog: &Pr
     let t0 = Instant::now();
     let started = chrono::Local::now();
     let roots = plan(cfg, shares);
-    let acc = Mutex::new(Acc { r: PassResult { kind, started: started.format("%d/%m/%Y %H:%M:%S").to_string(), ..Default::default() }, csv: vec![] });
-    let dirs: Mutex<Vec<(PathBuf, Entry)>> = Mutex::new(vec![]);
+    let acc = Mutex::new(Acc { r: PassResult { kind, started: started.format("%d/%m/%Y %H:%M:%S").to_string(), ..Default::default() } });
+    let log = Journal::new(cfg, &started, kind, shares)?;
+    let dirs: Mutex<Vec<(PathBuf, Entry, bool)>> = Mutex::new(vec![]);
+    let touched: Mutex<HashSet<PathBuf>> = Mutex::new(HashSet::new());
+    // La copie de test et la copie complète contrôlent tout ; les suivantes, ce qui a changé depuis.
+    let scope = Mark::scope(cfg, shares);
+    let mark = st.mark.clone().filter(|m| m.scope == scope && matches!(kind, Kind::Nuit | Kind::Finale));
+    // Horloge de la source avant toute lecture : un fichier changé pendant la passe sera revu à la suivante.
+    let begin = sys::clock(&cfg.source_host(st));
+    match &mark {
+        Some(m) => log.note(&format!("Contrôle de ce qui a changé depuis le {}, droits compris. Le reste, daté par Windows comme inchangé sur les deux serveurs, est compté sans être rouvert.", m.date)),
+        None => log.note("Contrôle complet : contenu, dates et droits de chaque élément"),
+    }
     prog.set_phase("Copie et vérification");
 
     // 1. Dossiers parents et dossiers partagés, avec leurs droits.
@@ -466,9 +556,14 @@ pub fn run(cfg: &Config, st: &mut State, shares: &[Share], kind: Kind, prog: &Pr
                     Err(x) if x.kind() == io::ErrorKind::NotFound => None,
                     Err(x) => return Err(x),
                 };
-                make_dir(&sp, &dp, prev.as_ref())?;
+                let m = make_dir(&sp, &dp, prev.as_ref())?;
+                log.dir(&sp, &dp, &m);
+                if !m.rights {
+                    prog.errors.fetch_add(1, Relaxed);
+                    acc.lock().unwrap().r.errors.push(format!("{d} : les droits relus sur ce dossier sont différents de la source"));
+                }
                 if d.len() > 3 {
-                    dirs.lock().unwrap().push((dp, e));
+                    dirs.lock().unwrap().push((dp, e, true));
                 }
                 let low = d.trim_end_matches('\\').to_lowercase();
                 // Retenu avant toute copie : une passe interrompue pourra reprendre.
@@ -488,12 +583,16 @@ pub fn run(cfg: &Config, st: &mut State, shares: &[Share], kind: Kind, prog: &Pr
     }
     save_state(st)?;
 
-    // 2. Fichiers : un fil parcourt, plusieurs copient.
-    let threads = crate::engine::fsutil::cpu_cores().clamp(4, 8);
+    // 2. Fichiers : des fils parcourent les dossiers, d'autres copient. Accès coupés, le serveur est tout à nous.
+    let threads = match kind {
+        Kind::Test => 8,
+        Kind::Complete | Kind::Nuit => 16,
+        Kind::Finale => 32,
+    };
     let (tx, rx) = crossbeam_channel::bounded::<Job>(2000);
     std::thread::scope(|s| {
         for n in 0..threads {
-            let (rx, acc) = (rx.clone(), &acc);
+            let (rx, acc, log, touched) = (rx.clone(), &acc, &log, &touched);
             s.spawn(move || {
                 let mut buf = AlignedBuf::new(2 << 20);
                 for j in rx {
@@ -502,66 +601,90 @@ pub fn run(cfg: &Config, st: &mut State, shares: &[Share], kind: Kind, prog: &Pr
                     }
                     prog.set_current(display(&j.src));
                     let r = one(&j, n, prog, &mut buf);
-                    let copied = matches!(r, Ok((Done::Copied(_) | Done::Moving(_), _)));
+                    let copied = matches!(r, Ok((Done::Copied(_) | Done::Moving(_), ..)));
                     if !copied {
                         prog.done_bytes.fetch_add(j.e.size, Relaxed);
+                    }
+                    if !matches!(r, Ok((Done::Same | Done::Fixed, ..))) {
+                        touched.lock().unwrap().insert(j.dst.parent().unwrap_or(&j.dst).to_path_buf());
                     }
                     prog.add_volume(&j.vol, j.e.size);
                     prog.files.fetch_add(1, Relaxed);
                     let p = display(&j.src);
+                    let mut l = Line { src: p.clone(), dst: display(&j.dst), size: j.e.size, ..Default::default() };
                     let mut a = acc.lock().unwrap();
                     match r {
-                        Ok((d, sacl)) => {
+                        Ok((d, sacl, rights)) => {
                             a.r.no_audit |= !sacl;
+                            l.rights = rights_text(rights, sacl);
                             match d {
                                 Done::Same => a.r.same += 1,
                                 Done::Fixed => {
                                     a.r.fixed += 1;
-                                    a.csv.push((p, j.e.size, String::new(), "droits ou dates mis à jour"));
+                                    (l.code, l.detail) = ("DROITS", "contenu déjà identique, droits ou dates mis à jour".into());
                                 }
                                 Done::Copied(h) => {
                                     a.r.copied += 1;
                                     a.r.bytes += j.e.size;
-                                    a.csv.push((p, j.e.size, h, "copié et vérifié"));
+                                    (l.code, l.hash) = ("OK", h);
                                 }
                                 Done::Moving(h) => {
                                     a.r.busy.push(p.clone());
-                                    a.csv.push((p, j.e.size, h, "modifié pendant la copie, à reprendre"));
+                                    (l.code, l.hash, l.detail) = ("REPRISE", h, "modifié pendant la copie, à reprendre".into());
                                 }
+                            }
+                            if !rights {
+                                prog.errors.fetch_add(1, Relaxed);
+                                a.r.errors.push(format!("{} : les droits relus sur ce fichier sont différents de la source", l.dst));
                             }
                         }
                         Err(e) if e.kind() == io::ErrorKind::Interrupted && prog.stopped() => {}
                         Err(e) if busy_err(&e) => {
-                            a.r.busy.push(p.clone());
-                            a.csv.push((p, j.e.size, String::new(), "ouvert et verrouillé, à reprendre"));
+                            a.r.busy.push(p);
+                            (l.code, l.detail) = ("REPRISE", "ouvert et verrouillé, à reprendre".into());
                         }
                         // Supprimé de la source depuis la lecture du dossier : la passe suivante le retirera de la cible.
-                        Err(e) if e.kind() == io::ErrorKind::NotFound && sys::stat(&j.src).is_err() => a.r.busy.push(p),
+                        Err(e) if e.kind() == io::ErrorKind::NotFound && sys::stat(&j.src).is_err() => {
+                            a.r.busy.push(p);
+                            (l.code, l.detail) = ("REPRISE", "supprimé de la source pendant la copie".into());
+                        }
                         Err(e) => {
                             prog.errors.fetch_add(1, Relaxed);
                             a.r.errors.push(format!("{p} : {e}"));
-                            a.csv.push((p, j.e.size, String::new(), "erreur"));
+                            (l.code, l.detail) = ("ERREUR", e.to_string());
                         }
+                    }
+                    drop(a);
+                    // Les fichiers déjà identiques sont seulement comptés : sinon, chaque nuit réécrirait tout le serveur dans le journal.
+                    if !l.code.is_empty() {
+                        log.add(l);
                     }
                 }
             });
         }
         drop(rx);
-        let c = Ctx { prog, acc: &acc, dirs: &dirs };
-        for r in &ready {
-            let vol = letter(&r.src_local).unwrap_or_default();
-            walk(&c, cfg.source_path(st, &r.src_local), cfg.target_path(st, &r.dst_local), &vol, r.on_disk(), &tx);
-        }
+        let c = Ctx { prog, acc: &acc, log: &log, dirs: &dirs, touched: &touched, mark: mark.as_ref() };
+        let first = ready.iter().map(|r| Folder { src: cfg.source_path(st, &r.src_local), dst: cfg.target_path(st, &r.dst_local), vol: letter(&r.src_local).unwrap_or_default(), disk: r.on_disk(), top: true }).collect();
+        walk(&c, threads, first, &tx);
         drop(tx);
     });
 
-    // 3. Dates des dossiers, des plus profonds vers la racine (les copier plus tôt serait inutile : chaque ajout les change).
-    let mut acc = acc.into_inner().unwrap();
-    for (p, e) in dirs.into_inner().unwrap().iter().rev() {
-        if let Err(x) = sys::write_meta(p, None, Some(e)) {
-            acc.r.errors.push(long(p, &x));
+    // 3. Dates des dossiers modifiés, à la fin : les copier plus tôt serait inutile, chaque ajout les change.
+    let (dirs, touched) = (dirs.into_inner().unwrap(), touched.into_inner().unwrap());
+    let todo: Vec<_> = dirs.iter().filter(|(p, _, all)| *all || touched.contains(p)).collect();
+    std::thread::scope(|s| {
+        for part in todo.chunks(todo.len().div_ceil(threads).max(1)) {
+            let acc = &acc;
+            s.spawn(move || {
+                for (p, e, _) in part {
+                    if let Err(x) = sys::write_meta(p, None, Some(e)) {
+                        acc.lock().unwrap().r.errors.push(long(p, &x));
+                    }
+                }
+            });
         }
-    }
+    });
+    let mut acc = acc.into_inner().unwrap();
 
     // 4. Partages, seulement ceux dont le dossier est prêt.
     if !prog.stopped() {
@@ -569,6 +692,7 @@ pub fn run(cfg: &Config, st: &mut State, shares: &[Share], kind: Kind, prog: &Pr
         let host = cfg.target_host(st);
         match sys::shares(&host) {
             Ok(have) => {
+                let mut put = vec![];
                 for s in shares {
                     if !ready.iter().any(|r| under(&s.path, &r.src_local)) {
                         continue;
@@ -586,17 +710,46 @@ pub fn run(cfg: &Config, st: &mut State, shares: &[Share], kind: Kind, prog: &Pr
                         }
                     }
                     match sys::put_share(&host, &w) {
-                        Ok(()) => acc.r.shares += 1,
+                        Ok(()) => {
+                            acc.r.shares += 1;
+                            put.push((s, w));
+                        }
                         Err(e) => acc.r.errors.push(format!("Partage {} : {e}", w.name)),
                     }
+                }
+                // Relus sur la cible, comme les fichiers.
+                let now = if put.is_empty() { vec![] } else { sys::shares(&host).unwrap_or_default() };
+                for (s, w) in put {
+                    let ok = now.iter().any(|x| x.name.eq_ignore_ascii_case(&w.name) && same_share(&w, x));
+                    if !ok {
+                        acc.r.errors.push(format!("Partage {} : relu sur la cible, il est différent de la source", w.name));
+                    }
+                    log.add(Line { code: "PARTAGE", src: format!("{} ({})", s.name, s.path), dst: format!("{} ({})", w.name, w.path), rights: if ok { "repris et vérifiés" } else { RIGHTS_BAD }, ..Default::default() });
                 }
             }
             Err(e) => acc.r.errors.push(format!("Partages de la cible : {e}")),
         }
     }
     acc.r.cancelled = prog.stopped();
+    // Nouveau repère, seulement après un contrôle entier et sans erreur. La dernière passe garde celui d'avant :
+    // la comparaison qui la suit relit ainsi tout ce qu'elle a touché.
+    match kind {
+        Kind::Complete | Kind::Nuit => {
+            let clocks = begin.and_then(|a| Ok((a, sys::clock(&cfg.target_host(st))?)));
+            st.mark = match clocks {
+                Ok((a, b)) if !acc.r.cancelled && acc.r.errors.is_empty() && acc.r.busy.len() < 20_000 => {
+                    // Horloge à la seconde : la fin de la passe est comprise.
+                    Some(Mark { scope, source: a, target: b + 10_000_000, date: started.format("%d/%m/%Y à %H:%M").to_string(), again: acc.r.busy.iter().map(|p| p.to_lowercase()).collect() })
+                }
+                // Une passe arrêtée n'efface pas le repère précédent : il reste vrai. Une erreur, si.
+                _ if acc.r.cancelled && acc.r.errors.is_empty() => mark,
+                _ => None,
+            };
+        }
+        Kind::Test | Kind::Finale => {}
+    }
     acc.r.seconds = t0.elapsed().as_secs();
-    acc.r.report = report::pass(cfg, &started, &acc.r, &acc.csv)?;
+    acc.r.report = log.finish(cfg, &mut acc.r)?;
     // Le résultat gardé en mémoire reste court ; le détail complet est dans le rapport.
     let full = acc.r.clone();
     let mut short = acc.r;

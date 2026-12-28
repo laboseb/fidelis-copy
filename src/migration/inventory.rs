@@ -59,14 +59,34 @@ pub(super) fn os_name(v: (u32, u32)) -> String {
     }
 }
 
+/// Liste dont on garde le nombre exact et les premiers exemples : sur des millions de fichiers, tout garder remplirait la mémoire.
+#[derive(Default)]
+struct Few {
+    n: u64,
+    v: Vec<String>,
+}
+impl Few {
+    fn push(&mut self, s: String) {
+        self.n += 1;
+        if self.v.len() < 1000 {
+            self.v.push(s);
+        }
+    }
+    fn merge(&mut self, o: Few) {
+        self.n += o.n;
+        let room = 1000 - self.v.len();
+        self.v.extend(o.v.into_iter().take(room));
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Stats {
     files: u64,
     bytes: u64,
-    links: Vec<String>,
-    encrypted: Vec<String>,
-    closed: Vec<String>,
-    errors: Vec<String>,
+    links: Few,
+    encrypted: Few,
+    closed: Few,
+    errors: Few,
     /// SID → (posé directement au moins une fois, exemple de chemin, nombre).
     sids: HashMap<String, (bool, String, u64)>,
     no_audit: bool,
@@ -98,10 +118,10 @@ impl Stats {
     fn merge(&mut self, o: Stats) {
         self.files += o.files;
         self.bytes += o.bytes;
-        self.links.extend(o.links);
-        self.encrypted.extend(o.encrypted);
-        self.closed.extend(o.closed);
-        self.errors.extend(o.errors);
+        self.links.merge(o.links);
+        self.encrypted.merge(o.encrypted);
+        self.closed.merge(o.closed);
+        self.errors.merge(o.errors);
         self.no_audit |= o.no_audit;
         for (k, v) in o.sids {
             let e = self.sids.entry(k).or_insert((false, v.1, 0));
@@ -112,70 +132,41 @@ impl Stats {
 }
 
 pub(super) fn scan(root: PathBuf, disk: bool, prog: &Prog) -> Stats {
-    let threads = crate::engine::fsutil::cpu_cores().clamp(4, 8);
-    let queue = Mutex::new(vec![(root, disk)]);
-    let working = AtomicU64::new(0);
     let total = Mutex::new(Stats::default());
-    std::thread::scope(|s| {
-        for _ in 0..threads {
-            s.spawn(|| {
-                let mut st = Stats::default();
-                loop {
+    crawl(crate::engine::fsutil::cpu_cores().clamp(4, 8), vec![(root, disk)], prog, |(d, top), subs| {
+        let mut st = Stats::default();
+        prog.set_current(display(&d));
+        st.rights(&d);
+        match sys::list_dir(&d) {
+            Ok(l) => {
+                for e in l {
+                    // Un seul dossier peut contenir des milliers de fichiers : la pause agit aussi entre deux fichiers.
                     if !prog.go() {
                         break;
                     }
-                    let job = {
-                        let mut q = queue.lock().unwrap();
-                        let j = q.pop();
-                        if j.is_some() {
-                            working.fetch_add(1, Relaxed);
-                        }
-                        j
-                    };
-                    let Some((d, top)) = job else {
-                        // Terminé seulement quand la file est vide et que personne ne peut la remplir.
-                        if working.load(Relaxed) == 0 && queue.lock().unwrap().is_empty() {
-                            break;
-                        }
-                        std::thread::sleep(Duration::from_millis(5));
+                    if top && system_entry(&e.name.to_string_lossy()) {
                         continue;
-                    };
-                    prog.set_current(display(&d));
-                    st.rights(&d);
-                    match sys::list_dir(&d) {
-                        Ok(l) => {
-                            for e in l {
-                                // Un seul dossier peut contenir des milliers de fichiers : la pause agit aussi entre deux fichiers.
-                                if !prog.go() {
-                                    break;
-                                }
-                                if top && system_entry(&e.name.to_string_lossy()) {
-                                    continue;
-                                }
-                                let p = d.join(&e.name);
-                                if e.link {
-                                    st.links.push(display(&p));
-                                } else if e.is_dir() {
-                                    queue.lock().unwrap().push((p, false));
-                                } else {
-                                    st.files += 1;
-                                    st.bytes += e.size;
-                                    prog.files.fetch_add(1, Relaxed);
-                                    prog.done_bytes.fetch_add(e.size, Relaxed);
-                                    if e.attrs & sys::ATTR_ENCRYPTED != 0 {
-                                        st.encrypted.push(display(&p));
-                                    }
-                                    st.rights(&p);
-                                }
-                            }
-                        }
-                        Err(e) => st.errors.push(format!("{} : {e}", display(&d))),
                     }
-                    working.fetch_sub(1, Relaxed);
+                    let p = d.join(&e.name);
+                    if e.link {
+                        st.links.push(display(&p));
+                    } else if e.is_dir() {
+                        subs.push((p, false));
+                    } else {
+                        st.files += 1;
+                        st.bytes += e.size;
+                        prog.files.fetch_add(1, Relaxed);
+                        prog.done_bytes.fetch_add(e.size, Relaxed);
+                        if e.attrs & sys::ATTR_ENCRYPTED != 0 {
+                            st.encrypted.push(display(&p));
+                        }
+                        st.rights(&p);
+                    }
                 }
-                total.lock().unwrap().merge(st);
-            });
+            }
+            Err(e) => st.errors.push(format!("{} : {e}", display(&d))),
         }
+        total.lock().unwrap().merge(st);
     });
     total.into_inner().unwrap()
 }
@@ -290,8 +281,8 @@ pub fn run(cfg: &mut Config, st: &State, prog: &Prog) -> Result<Inventory, Strin
     if !clash.is_empty() {
         push(Level::Bloquant, format!("{} partage(s) de même nom existent déjà sur la cible", clash.len()), clash);
     }
-    if !all.errors.is_empty() {
-        push(Level::Bloquant, format!("{} élément(s) illisibles sur la source", all.errors.len()), std::mem::take(&mut all.errors));
+    if all.errors.n > 0 {
+        push(Level::Bloquant, format!("{} élément(s) illisibles sur la source", all.errors.n), std::mem::take(&mut all.errors.v));
     }
 
     // Comptes présents dans les droits.
@@ -340,11 +331,11 @@ pub fn run(cfg: &mut Config, st: &State, prog: &Prog) -> Result<Inventory, Strin
     if !lost.is_empty() {
         push(Level::AVoir, format!("{} partage(s) visent un dossier qui n'existe plus : ils ne seront pas repris", lost.len()), lost.iter().map(|s| format!("{} → {}", s.name, s.path)).collect());
     }
-    if !all.links.is_empty() {
-        push(Level::AVoir, format!("{} lien(s) vers d'autres dossiers : ils ne sont ni suivis ni copiés", all.links.len()), all.links);
+    if all.links.n > 0 {
+        push(Level::AVoir, format!("{} lien(s) vers d'autres dossiers : ils ne sont ni suivis ni copiés", all.links.n), all.links.v);
     }
-    if !all.encrypted.is_empty() {
-        push(Level::AVoir, format!("{} fichier(s) chiffrés par Windows (EFS) : seul leur propriétaire peut les lire", all.encrypted.len()), all.encrypted);
+    if all.encrypted.n > 0 {
+        push(Level::AVoir, format!("{} fichier(s) chiffrés par Windows (EFS) : seul leur propriétaire peut les lire", all.encrypted.n), all.encrypted.v);
     }
     if !on_c.is_empty() {
         push(Level::Info, format!("{} partage(s) sur C: ignorés, comme prévu", on_c.len()), on_c.iter().map(|s| format!("{} → {}", s.name, s.path)).collect());
@@ -355,8 +346,8 @@ pub fn run(cfg: &mut Config, st: &State, prog: &Prog) -> Result<Inventory, Strin
     if !gone.is_empty() {
         push(Level::Info, format!("{} compte(s) supprimés du domaine restent dans les droits : repris à l'identique", gone.len()), gone);
     }
-    if !all.closed.is_empty() {
-        push(Level::Info, format!("{} élément(s) fermés aux administrateurs : lus en mode sauvegarde", all.closed.len()), all.closed);
+    if all.closed.n > 0 {
+        push(Level::Info, format!("{} élément(s) fermés aux administrateurs : lus en mode sauvegarde", all.closed.n), all.closed.v);
     }
     if all.no_audit && cfg!(windows) {
         push(Level::AVoir, "Les réglages d'audit ne sont pas lisibles avec votre compte : ils ne seront pas repris".into(), vec![]);

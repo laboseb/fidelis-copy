@@ -117,12 +117,79 @@ pub struct State {
     pub owned: Vec<String>,
     /// Source d'où viennent ces dossiers : avec une autre source, ils redeviennent étrangers et ne sont plus touchés.
     pub owned_source: String,
+    /// Dernier contrôle complet : ce qui n'a pas changé depuis n'est pas rouvert.
+    pub mark: Option<Mark>,
     /// Étapes de la bascule validées.
     pub cutover: u8,
     pub cutover_start: String,
     /// lis3 a été renommé : la source répond désormais sous son nouveau nom.
     pub source_renamed: bool,
     pub target_renamed: bool,
+}
+
+/// Repère laissé par une passe sans erreur. Windows date chaque changement d'un fichier ou d'un dossier, droits compris :
+/// un élément resté inchangé des deux côtés depuis ce repère a déjà été contrôlé, il est inutile de le rouvrir.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Mark {
+    /// Serveurs et dossiers contrôlés : le repère ne vaut que pour eux.
+    pub scope: String,
+    /// Horloge de la source au début de la passe, et de la cible à la fin.
+    pub source: i64,
+    pub target: i64,
+    pub date: String,
+    /// Fichiers à revoir de toute façon (ouverts pendant la passe).
+    pub again: std::collections::HashSet<String>,
+}
+/// Marge si l'horloge de la source a été corrigée entre-temps.
+const MARGIN: i64 = if cfg!(test) { 0 } else { 600 * 10_000_000 };
+impl Mark {
+    pub fn scope(cfg: &Config, shares: &[Share]) -> String {
+        let mut v: Vec<String> = plan(cfg, shares).iter().map(|r| format!("{}>{}", r.src_local, r.dst_local)).collect();
+        v.sort();
+        format!("{}>{}|{}", cfg.source, cfg.target, v.join("|")).to_lowercase()
+    }
+    /// Rien n'a changé depuis le repère, ni sur la source ni sur la cible.
+    fn unchanged(&self, src: &Path, a: &sys::Entry, b: &sys::Entry) -> bool {
+        a.changed > 0 && b.changed > 0 && a.changed < self.source - MARGIN && b.changed <= self.target && a.is_dir() == b.is_dir() && !a.link && !b.link
+            && (a.is_dir() || pass::same_data(a, b)) && a.created == b.created && (a.attrs ^ b.attrs) & sys::ATTR_KEEP == 0
+            && (self.again.is_empty() || !self.again.contains(&crate::engine::fsutil::display(src).to_lowercase()))
+    }
+}
+
+/// Parcourt une arborescence à plusieurs : `f` traite un dossier et ajoute ses sous-dossiers à la liste.
+/// Sur un réseau, c'est l'attente de chaque réponse qui coûte : plusieurs demandes à la fois vont bien plus vite.
+fn crawl<T: Send>(threads: usize, first: Vec<T>, prog: &Prog, f: impl Fn(T, &mut Vec<T>) + Sync) {
+    let state = Mutex::new((first, 0usize));
+    let wake = std::sync::Condvar::new();
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| {
+                let mut subs = vec![];
+                while prog.go() {
+                    let mut g = state.lock().unwrap();
+                    let Some(t) = g.0.pop() else {
+                        // Terminé seulement quand la liste est vide et que personne ne peut la remplir.
+                        if g.1 == 0 {
+                            wake.notify_all();
+                            break;
+                        }
+                        drop(wake.wait_timeout(g, Duration::from_millis(50)).unwrap());
+                        continue;
+                    };
+                    g.1 += 1;
+                    drop(g);
+                    f(t, &mut subs);
+                    let mut g = state.lock().unwrap();
+                    g.1 -= 1;
+                    // Dernier ajouté, premier servi : un disque est parcouru branche par branche, sans tout garder en mémoire.
+                    g.0.extend(subs.drain(..).rev());
+                    drop(g);
+                    wake.notify_all();
+                }
+            });
+        }
+    });
 }
 
 pub fn dir() -> PathBuf {

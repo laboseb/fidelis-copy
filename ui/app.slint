@@ -528,6 +528,7 @@ export global Mig {
     in property <bool> full-done;
     in property <[MigPass]> passes;
     callback pass-report(int);
+    callback pass-log(int);
     // Bascule
     in property <[MigStep]> steps;
     in property <string> cut-start;
@@ -894,6 +895,7 @@ component MigPage inherits VerticalLayout {
                     MigCell { w: 5; text: p.detail; color: Theme.mu; }
                     VerticalLayout { alignment: center; MigPill { width: 116px; text: p.state-text; c: p.state == 0 ? Theme.ok : p.state == 1 ? Theme.acc : Theme.err; } }
                     LinkBtn { text: "Rapport"; vertical-alignment: center; clicked => { Mig.pass-report(i); } }
+                    LinkBtn { text: "Journal"; vertical-alignment: center; clicked => { Mig.pass-log(i); } }
                 }
             }
 

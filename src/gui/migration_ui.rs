@@ -282,6 +282,15 @@ pub fn install(ui: &AppWindow) {
             shell::open_path(&r.report);
         }
     });
+    let s = p.clone();
+    g.on_pass_log(move |i| {
+        let p = s.borrow();
+        if let Some(r) = p.st.passes.iter().rev().nth(i as usize) {
+            // Les essais antérieurs n'avaient pas de journal texte : le dossier s'ouvre à la place.
+            let l = r.report.with_file_name("journal.log");
+            shell::open_path(if l.is_file() { &l } else { r.report.parent().unwrap_or(&r.report) });
+        }
+    });
 
     let s = p.clone();
     let w = ui.as_weak();
@@ -1133,7 +1142,7 @@ fn work(k: i32, prog: &Prog, shown: &Mutex<Option<compare::Comparison>>, time: &
                 return Ok(pass_outcome(&r));
             }
             prog.done_bytes.store(0, Relaxed);
-            let c = compare::run(&cfg, &st, &pick, true, prog)?;
+            let c = compare::run(&cfg, &st, &pick, true, None, prog)?;
             let o = (if c.ok() { 1 } else { 2 }, compared(&c), c.report.clone());
             let stopped = c.cancelled;
             st.last_test = (!stopped).then_some(c);
@@ -1147,7 +1156,11 @@ fn work(k: i32, prog: &Prog, shown: &Mutex<Option<compare::Comparison>>, time: &
         }
         COMPARE => {
             need(Stage::Copie)?;
-            let c = compare::run(&cfg, &st, &all, true, prog)?;
+            let c = compare::run(&cfg, &st, &all, true, None, prog)?;
+            // Un écart remet en cause le dernier contrôle : le rattrapage suivant rouvrira tout.
+            if c.total > 0 {
+                st.mark = None;
+            }
             let o = (if c.ok() { 1 } else { 2 }, compared(&c), c.report.clone());
             if c.cancelled {
                 return done("Comparaison");
@@ -1209,7 +1222,7 @@ fn work(k: i32, prog: &Prog, shown: &Mutex<Option<compare::Comparison>>, time: &
         }
         CHANGES => {
             need(Stage::Bascule)?;
-            let c = compare::run(&cfg, &st, &all, false, prog)?;
+            let c = compare::run(&cfg, &st, &all, false, st.mark.as_ref(), prog)?;
             if c.cancelled {
                 return done("Comparaison");
             }
@@ -1235,7 +1248,8 @@ fn work(k: i32, prog: &Prog, shown: &Mutex<Option<compare::Comparison>>, time: &
 
 fn compared(c: &compare::Comparison) -> String {
     if c.ok() {
-        format!("Comparaison terminée : {} fichiers et {} partage(s) identiques, droits compris.", num(c.files), c.shares.len())
+        let quick = if c.skipped > 0 { format!(" {} fichiers n'ont connu aucun changement depuis le dernier contrôle : leurs droits n'ont pas été relus.", num(c.skipped)) } else { String::new() };
+        format!("Comparaison terminée : {} fichiers et {} partage(s) identiques, droits compris.{quick}", num(c.files), c.shares.len())
     } else {
         format!("Comparaison terminée : {} écart(s) sur {} fichiers. Ils sont listés plus bas et dans le rapport.", num(c.total), num(c.files))
     }
@@ -1286,7 +1300,7 @@ fn cutover(step: i32, cfg: &Config, st: &mut State, prog: &Prog, shown: &Mutex<O
                 return Ok((3, format!("{}. La bascule n'avance pas tant que cette passe n'est pas parfaite.", r.summary()), r.report));
             }
             prog.done_bytes.store(0, Relaxed);
-            let c = compare::run(cfg, st, &shares, false, prog)?;
+            let c = compare::run(cfg, st, &shares, false, st.mark.as_ref(), prog)?;
             let o = (if c.ok() { 1 } else { 3 }, compared(&c), c.report.clone());
             *shown.lock().unwrap() = Some(c);
             Ok(o)
@@ -1322,7 +1336,7 @@ fn cutover(step: i32, cfg: &Config, st: &mut State, prog: &Prog, shown: &Mutex<O
             Ok((1, format!("Le nouveau serveur répond au nom {} : les utilisateurs peuvent revenir.", cfg.target_after), none()))
         }
         5 => {
-            let c = compare::run(cfg, st, &shares, false, prog)?;
+            let c = compare::run(cfg, st, &shares, false, st.mark.as_ref(), prog)?;
             if c.cancelled {
                 return Err("Contrôle arrêté avant la fin.".into());
             }
