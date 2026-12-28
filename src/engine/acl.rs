@@ -137,8 +137,8 @@ fn private_sids(owner: Option<Vec<u8>>) -> Vec<Vec<u8>> {
 /// Copie des droits pour une tâche. Sans effet si l'option est décochée ou si un disque ne gère pas les droits.
 pub struct Acls {
     on: bool,
-    /// Dossiers source dont les droits ont été reproduits.
-    dirs: HashSet<PathBuf>,
+    /// Dossiers (source, destination) dont les droits ont été reproduits.
+    dirs: HashSet<(PathBuf, PathBuf)>,
     /// Dossiers de destination dont les droits n'ont pas pu être posés.
     blocked: Vec<PathBuf>,
     /// Dossiers où l'utilisateur ne peut pas écrire d'après leurs droits : accès provisoire à retirer à la fin.
@@ -175,7 +175,7 @@ impl Acls {
             }
             match a.dir(s, d) {
                 Ok(()) => {
-                    a.dirs.insert(s.clone());
+                    a.dirs.insert((s.clone(), d.clone()));
                     a.done_dirs += 1;
                 }
                 Err(e) => {
@@ -187,15 +187,20 @@ impl Acls {
         (a, failed)
     }
 
-    fn freeze(&self, src: &Path) -> bool {
-        src.parent().is_none_or(|p| !self.dirs.contains(p))
+    /// L'héritage n'est gardé que si l'élément arrive dans la copie de son propre dossier parent.
+    /// (Un fichier choisi à part peut venir d'un dossier copié ailleurs.)
+    fn freeze(&self, src: &Path, dst: &Path) -> bool {
+        match (src.parent(), dst.parent()) {
+            (Some(s), Some(d)) => !self.dirs.contains(&(s.to_path_buf(), d.to_path_buf())),
+            _ => true,
+        }
     }
 
     fn dir(&mut self, s: &Path, d: &Path) -> io::Result<()> {
         if self.is_blocked(d) {
             return Err(io::Error::other("dossier parent en échec"));
         }
-        let want = sys::read(s)?.wanted(self.freeze(s));
+        let want = sys::read(s)?.wanted(self.freeze(s, d));
         self.set(d, &want)?;
         // Peut-on y écrire ? Un dossier en lecture seule pour nous doit quand même recevoir ses fichiers.
         let probe = d.join(format!("droits{}", super::scan::TMP_SUFFIX));
@@ -240,7 +245,7 @@ impl Acls {
         if !self.on {
             return Ok(());
         }
-        let want = sys::read(src)?.wanted(self.freeze(src));
+        let want = sys::read(src)?.wanted(self.freeze(src, tmp));
         if want.special() {
             let _ = std::fs::remove_file(tmp);
             std::fs::File::create(tmp)?;
@@ -254,7 +259,7 @@ impl Acls {
         if !self.on {
             return Ok(());
         }
-        self.set(dst, &sys::read(src)?.wanted(self.freeze(src)))?;
+        self.set(dst, &sys::read(src)?.wanted(self.freeze(src, dst)))?;
         self.done_files.fetch_add(1, Ordering::Relaxed);
         Ok(())
     }
@@ -388,6 +393,11 @@ mod tests {
         // Une règle à la fois propre et héritée n'est écrite qu'une fois.
         let r2 = Rules { protected: false, revision: 2, aces: Some(vec![allow(&users, 3), allow(&users, 3 | INHERITED)]) };
         assert_eq!(r2.wanted(true).own().unwrap().len(), 1);
+        // Fichier choisi à part, alors que son dossier est aussi copié : il n'hérite pas de la destination.
+        let mut a = Acls { on: true, dirs: HashSet::new(), blocked: vec![], relaxed: vec![], done_dirs: 0, done_files: AtomicU64::new(0), warnings: Mutex::default() };
+        a.dirs.insert(("/s/P".into(), "/d/P".into()));
+        assert!(!a.freeze(Path::new("/s/P/x"), Path::new("/d/P/x")));
+        assert!(a.freeze(Path::new("/s/P/x"), Path::new("/d/x")));
         // Aller-retour par le format de Windows.
         let b: Vec<u8> = w.bytes().unwrap().iter().flat_map(|x| x.to_le_bytes()).collect();
         assert_eq!(Rules::parse(&b).unwrap().aces, w.aces);
