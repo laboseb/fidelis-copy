@@ -4,6 +4,13 @@
 
 - Fonction réservée à l'administrateur, masquée par défaut.
 
+## 1.8.2 (28/12/2026), rechercher dans l'Historique
+
+- Historique & rapports : champ de recherche dans toutes les colonnes, avec mise à jour pendant la saisie.
+- Critères par colonne (tâche, source, destination, date, fichiers, volume, durée, résultat, origine, mode, empreinte), reliés par ET sur une ligne et par OU entre les lignes. La recherche est aussi écrite en toutes lettres.
+- Correctif : sur un écran peu haut, les boutons du rapport étaient hors d'atteinte. La page défile maintenant.
+- Contient le correctif des droits NTFS de la 1.8.1, qui n'a pas été publiée séparément.
+
 ## 1.8.1 (28/12/2026), droits NTFS fidèles
 
 Option « Copier les droits NTFS (ACL) » :

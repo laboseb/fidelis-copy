@@ -2,6 +2,7 @@
 pub mod cli;
 pub mod elevate;
 pub mod engine;
+pub mod find;
 pub mod mail;
 pub mod migration;
 pub mod portable;

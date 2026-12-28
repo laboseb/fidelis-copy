@@ -3,6 +3,7 @@
 
 mod conns;
 mod dialogs;
+mod find_ui;
 mod help;
 mod mail_ui;
 mod migration_ui;
@@ -46,7 +47,10 @@ struct App {
     samples: VecDeque<f64>,
     last_sample: (Instant, u64),
     started: Instant,
+    /// Lignes affichées dans l'historique, après filtre et recherche.
     history: Vec<RunSummary>,
+    history_all: Vec<RunSummary>,
+    find: Vec<Vec<fidelis_copy::find::Criterion>>,
     toast_until: Option<Instant>,
     /// Pause en cours avant l'arrêt d'urgence (pour la rétablir si l'utilisateur reprend).
     was_paused: bool,
@@ -123,6 +127,8 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
         last_sample: (Instant::now(), 0),
         started: Instant::now(),
         history: vec![],
+        history_all: vec![],
+        find: vec![],
         toast_until: None,
         was_paused: false,
         cpu_key: String::new(),
@@ -629,6 +635,7 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
     // ── Historique ──
     {
         let (w, a) = (ui.as_weak(), app.clone());
+        find_ui::wire(&ui, &app);
         ui.on_refresh_history(move || refresh_history(&w.unwrap(), &a));
     }
     {
@@ -1028,16 +1035,30 @@ fn verdict(s: &RunSummary) -> String {
 }
 
 pub(crate) fn refresh_history(ui: &AppWindow, app: &Rc<RefCell<App>>) {
+    app.borrow_mut().history_all = settings::history();
+    show_history(ui, app);
+}
+
+/// Applique le filtre d'origine et la recherche à l'historique déjà lu.
+fn show_history(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     let f = ui.get_hist_filter();
-    let h: Vec<RunSummary> = settings::history()
-        .into_iter()
+    let quick = ui.get_find_quick();
+    let a = app.borrow();
+    let total = a.history_all.len();
+    let h: Vec<RunSummary> = a
+        .history_all
+        .iter()
+        .filter(|s| fidelis_copy::find::keep(&quick, &a.find, s))
         .filter(|s| match f {
             1 => s.task.origin.is_empty(),
             2 => s.task.origin == "file",
             3 => s.task.origin == "planifiee",
             _ => true,
         })
+        .cloned()
         .collect();
+    drop(a);
+    ui.set_find_count(if h.len() == total { format!("{total} copie(s)") } else { format!("{} sur {total}", h.len()) }.into());
     let rows: Vec<HistRow> = h
         .iter()
         .map(|s| HistRow {
