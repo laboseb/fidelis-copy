@@ -148,7 +148,7 @@ jobs:
           $mdp = 'Aa1!' + [guid]::NewGuid().ToString('N').Substring(0, 10)
           net user ordinaire $mdp /add | Out-Null
           icacls $d /grant 'ordinaire:(OI)(CI)F' | Out-Null
-          @('@echo off', "set TEMP=$d\tmp", "set TMP=$d\tmp", "cd /d $d", 'whoami /groups > groupes.txt', 'echo recu %USERDOMAIN%\%USERNAME% > nom.txt', 'set USERNAME=ordinaire', 'set USERDOMAIN=%COMPUTERNAME%', 'essai.exe > sortie.txt 2>&1', 'echo %errorlevel%> code.txt') | Set-Content "$d\essai.cmd"
+          @('@echo off', "set TEMP=$d\tmp", "set TMP=$d\tmp", "cd /d $d", 'whoami /groups > groupes.txt', 'echo recu %USERDOMAIN%\%USERNAME% > nom.txt', 'set USERNAME=ordinaire', 'set USERDOMAIN=%COMPUTERNAME%', 'essai.exe > sortie.txt 2>&1', '(echo %errorlevel%)>code.txt') | Set-Content "$d\essai.cmd"
           $cred = [pscredential]::new('ordinaire', (ConvertTo-SecureString $mdp -AsPlainText -Force))
           $p = Start-Process cmd.exe -ArgumentList '/c', "$d\essai.cmd" -Credential $cred -LoadUserProfile -WorkingDirectory $d -PassThru
           $fini = $p.WaitForExit(300000)
