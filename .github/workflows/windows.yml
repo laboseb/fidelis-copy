@@ -61,7 +61,7 @@ jobs:
           New-SmbShare -Name Isole -Path 'S:\Isole' -ReadAccess 'Everyone' -ConcurrentUserLimit 5 | Out-Null
           New-SmbShare -Name SurC -Path $env:RUNNER_TEMP -ReadAccess 'Everyone' | Out-Null
           if (-not (Get-SmbShare 'S$' -ErrorAction SilentlyContinue)) { net share 'S$=S:\' '/GRANT:Administrators,FULL' }
-      - name: Migration réelle de S: vers T:
+      - name: Migration réelle du disque S vers le disque T
         shell: pwsh
         env:
           FIDELIS_TEST_MIGRATION: "1"
