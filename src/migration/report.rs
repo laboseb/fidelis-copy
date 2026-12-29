@@ -261,6 +261,9 @@ pub fn comparison(cfg: &Config, now: &chrono::DateTime<chrono::Local>, r: &compa
     if r.skipped > 0 {
         let _ = write!(b, "<p>{} fichiers sans aucun changement depuis le dernier contrôle, droits compris, sur les deux serveurs : présence, taille et dates vérifiées, droits non relus.</p>", r.skipped);
     }
+    if !r.later.is_empty() {
+        let _ = write!(b, "<p>Partages qui existaient déjà sur la cible et ouvriront la nouvelle copie à la bascule : {}.</p>", esc(&r.later.join(", ")));
+    }
     let n = |x: u64| if x == 0 { "<span class=ok>identique</span>".to_string() } else { format!("<span class=ko>{x} écart(s)</span>") };
     for s in &r.shares {
         let _ = write!(b, "<tr><td>{}<td>{}<td>{}<td>{}<td>{}", esc(&s.name), s.files, n(s.content), n(s.rights), n(s.share));
@@ -280,15 +283,33 @@ pub fn comparison(cfg: &Config, now: &chrono::DateTime<chrono::Local>, r: &compa
 }
 
 pub fn inventory(cfg: &Config, i: &inventory::Inventory) -> Result<PathBuf, String> {
-    let mut b = format!("<p>{} · {} partages, {} fichiers, {}</p><h2>Points à traiter</h2>", esc(&i.date), i.shares.len(), i.files, human_bytes(i.bytes));
-    for p in &i.points {
-        let _ = write!(b, "<p class={}>{}</p>", if p.level == inventory::Level::Bloquant { "ko" } else { "ok" }, esc(&p.text));
-        if !p.list.is_empty() {
-            b.push_str("<ul>");
-            for x in &p.list {
-                let _ = write!(b, "<li>{}</li>", esc(x));
+    use inventory::Level;
+    let mut b = format!(
+        "<p>{} · {} partages, {} fichiers, {}</p><p>Ce rapport ne cite aucun nom de fichier : seulement un total par dossier principal. Il contient des noms de comptes, de partages et de dossiers partagés. Le détail reste dans Fidelis, bouton « Voir ».</p>",
+        esc(&i.date), i.shares.len(), i.files, human_bytes(i.bytes)
+    );
+    for (title, levels, none) in [("Bloquant", &[Level::Bloquant][..], "Rien ne bloque la suite."), ("À décider", &[Level::AVoir][..], "Aucune décision à prendre."), ("Pour information", &[Level::Info, Level::Ok][..], "")] {
+        let l: Vec<_> = i.points.iter().filter(|p| levels.contains(&p.level)).collect();
+        let _ = write!(b, "<h2>{title} ({})</h2>", l.len());
+        if l.is_empty() {
+            let _ = write!(b, "<p>{none}</p>");
+        }
+        for p in l {
+            let (why, todo) = p.advice();
+            let _ = write!(b, "<p><b class={}>{}</b><br>{}", if p.level == Level::Bloquant { "ko" } else { "" }, esc(&p.text), esc(why));
+            if !todo.is_empty() {
+                let _ = write!(b, "<br><b>À faire :</b> {}", esc(todo));
             }
-            b.push_str("</ul>");
+            b.push_str("</p>");
+            let s = p.summary();
+            if !s.is_empty() {
+                // Les longues listes restent repliées.
+                let _ = write!(b, "<details{}><summary>Détail ({})</summary><ul>", if s.len() <= 10 && p.level != Level::Info { " open" } else { "" }, s.len());
+                for x in &s {
+                    let _ = write!(b, "<li>{}</li>", esc(x));
+                }
+                b.push_str("</ul></details>");
+            }
         }
     }
     b.push_str("<h2>Partages</h2><table><tr><th>Nom<th>Dossier sur la source<th>Dossier sur la cible<th>Description");

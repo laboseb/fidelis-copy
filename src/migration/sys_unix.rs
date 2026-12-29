@@ -108,6 +108,10 @@ pub fn server_name(server: &str) -> io::Result<(String, u32, u32)> {
 pub fn machine_sid(_server: &str) -> Option<String> {
     None
 }
+/// Comptes simulés : `<serveur>.accounts.json`, une liste de [nom, SID].
+pub fn local_accounts(server: &str) -> io::Result<Vec<(String, String)>> {
+    Ok(demo().and_then(|d| fs::read(d.join(format!("{}.accounts.json", server.to_lowercase()))).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default())
+}
 pub fn account(_server: &str, sid: &str) -> Account {
     Account { name: sid.to_string(), kind: AccountKind::Other }
 }

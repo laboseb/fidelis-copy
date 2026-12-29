@@ -47,6 +47,8 @@ pub struct Comparison {
     pub diffs: Vec<Diff>,
     pub cancelled: bool,
     pub report: PathBuf,
+    /// Partages de la cible qui ouvriront la nouvelle copie à la bascule : pas encore un écart.
+    pub later: Vec<String>,
     /// Tous les éléments différents, à recopier (voir State::redo).
     #[serde(skip)]
     pub redo: Vec<String>,
@@ -75,7 +77,8 @@ pub fn run(cfg: &Config, st: &State, shares: &[Share], deep: bool, mark: Option<
         return Err(format!("Relancez Fidelis en administrateur : Windows refuse {}.", missing.join(", ")));
     }
     check_overlap(cfg, shares)?;
-    let mark = mark.filter(|m| !deep && m.scope == Mark::scope(cfg, shares));
+    let ids = matching(cfg, st)?;
+    let mark = mark.filter(|m| !deep && m.scope == Mark::scope(cfg, shares) && m.ids == ids.key());
     let t0 = Instant::now();
     let now = chrono::Local::now();
     prog.set_phase(if deep { "Comparaison du contenu et des droits" } else { "Comparaison des fichiers et des droits" });
@@ -90,7 +93,7 @@ pub fn run(cfg: &Config, st: &State, shares: &[Share], deep: bool, mark: Option<
         if let Some(n) = names.lock().unwrap().get(sid) {
             return n.clone();
         }
-        let n = sys::account(&src_host, sid).name;
+        let n = ids.name(sid).unwrap_or_else(|| sys::account(&src_host, sid).name);
         names.lock().unwrap().insert(sid.to_string(), n.clone());
         n
     };
@@ -108,7 +111,8 @@ pub fn run(cfg: &Config, st: &State, shares: &[Share], deep: bool, mark: Option<
     // Droits, dates et attributs d'un élément présent des deux côtés.
     let meta = |s: &Path, d: &Path, a: &Entry, b: &Entry, w: &[usize]| {
         match (sys::read_meta(s), sys::read_meta(d)) {
-            (Ok(x), Ok(y)) => {
+            (Ok(mut x), Ok(y)) => {
+                ids.apply(&mut x.sd);
                 if x.streams != y.streams {
                     add(What::Contenu, display(s), &format!("{} flux secondaire(s)", x.streams.len()), "flux différents", w);
                 }
@@ -253,14 +257,18 @@ pub fn run(cfg: &Config, st: &State, shares: &[Share], deep: bool, mark: Option<
         });
         drop(tx);
     });
+    // Après la dernière passe, chaque partage doit ouvrir la nouvelle copie.
+    let after = st.passes.last().is_some_and(|p| p.kind == pass::Kind::Finale);
+    let mut later = vec![];
     for (i, s) in shares.iter().enumerate() {
         let Some(live) = source_now.iter().find(|x| x.name.eq_ignore_ascii_case(&s.name)) else {
             add(What::Partage, s.name.clone(), "partage supprimé de la source depuis l'inventaire", "", &[i]);
             continue;
         };
-        let Some(want) = wanted(cfg, live) else { continue };
+        let Some(want) = wanted(cfg, live, &ids) else { continue };
         match there.iter().find(|x| x.name.eq_ignore_ascii_case(&want.name)) {
             None => add(What::Partage, s.name.clone(), "partagé", "partage absent", &[i]),
+            Some(h) if !after && !st.owned.iter().any(|o| under(&h.path, o)) => later.push(format!("{} (vise encore {})", h.name, h.path)),
             Some(h) if !same_share(&want, h) => {
                 let mut told = false;
                 if let (Some(p), Some(q)) = (sd::parse(&want.sd), sd::parse(&h.sd)) {
@@ -296,6 +304,7 @@ pub fn run(cfg: &Config, st: &State, shares: &[Share], deep: bool, mark: Option<
         diffs,
         cancelled: prog.stopped(),
         report: PathBuf::new(),
+        later,
         redo: vec![],
     };
     // Le contenu d'abord : lui seul peut différer sans que rien ne le montre.

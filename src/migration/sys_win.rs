@@ -528,6 +528,40 @@ pub fn machine_sid(server: &str) -> Option<String> {
     (used == SidTypeDomain).then(|| super::super::sd::sid_string(b)).flatten()
 }
 
+/// Comptes et groupes créés sur ce serveur : (nom, SID). Sans ceux de Windows, ni ceux du domaine.
+pub fn local_accounts(server: &str) -> io::Result<Vec<(String, String)>> {
+    let _a = act(server)?;
+    let host = if server.is_empty() { computer_name() } else { server_name(server)?.0 };
+    let host: String = host.chars().take(15).collect();
+    let sw = server_w(server);
+    let mut buf = NetBuf(std::ptr::null_mut());
+    let (mut n, mut total) = (0u32, 0u32);
+    net(unsafe { NetUserEnum(server_ptr(&sw), 0, 0, &mut buf.0, u32::MAX, &mut n, &mut total, std::ptr::null_mut()) })?;
+    let rows = if n == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(buf.0 as *const USER_INFO_0, n as usize) } };
+    let mut out = vec![];
+    for r in rows {
+        let name = unsafe { from_w(r.usri0_name) };
+        let nw = wide(format!("{host}\\{name}"));
+        let (mut sid, mut dom) = ([0u64; 32], [0u16; 256]);
+        let (mut ns, mut nd, mut used) = (256u32, 256u32, 0i32);
+        if unsafe { LookupAccountNameW(server_ptr(&sw), nw.as_ptr(), sid.as_mut_ptr() as *mut _, &mut ns, dom.as_mut_ptr(), &mut nd, &mut used) } == 0 {
+            let e = io::Error::last_os_error();
+            // Contrôleur de domaine : ses comptes sont ceux du domaine, il n'en a pas de locaux.
+            if e.raw_os_error() == Some(ERROR_NONE_MAPPED as i32) {
+                continue;
+            }
+            return Err(e);
+        }
+        if let Some(s) = super::super::sd::sid_string(unsafe { std::slice::from_raw_parts(sid.as_ptr() as *const u8, 256) }) {
+            out.push((name, s));
+        }
+    }
+    out.extend(group_members(server)?.into_iter().map(|(n, s, _)| (n, s)));
+    // Au-dessous de 1000 : comptes intégrés à Windows.
+    out.retain(|(_, s)| s.starts_with("S-1-5-21-") && s.rsplit('-').next().and_then(|r| r.parse::<u32>().ok()).is_some_and(|r| r >= 1000));
+    Ok(out)
+}
+
 /// Nom d'un compte à partir de son identifiant.
 pub fn account(server: &str, sid: &str) -> Account {
     let _a = act(server);

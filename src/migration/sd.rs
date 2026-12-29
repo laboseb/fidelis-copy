@@ -92,6 +92,56 @@ pub fn parse(b: &[u8]) -> Option<Sd> {
     })
 }
 
+type RawSid = [u8; 28];
+/// Compte ordinaire (S-1-5-21-a-b-c-n) au format binaire.
+fn raw_sid(s: &str) -> Option<RawSid> {
+    let v: Vec<u32> = s.strip_prefix("S-1-5-21-")?.split('-').map(|x| x.parse().ok()).collect::<Option<_>>()?;
+    let mut b = [0u8; 28];
+    b[..12].copy_from_slice(&[1, 5, 0, 0, 0, 0, 0, 5, 21, 0, 0, 0]);
+    (v.len() == 4).then(|| {
+        for (i, x) in v.iter().enumerate() {
+            b[12 + i * 4..16 + i * 4].copy_from_slice(&x.to_le_bytes());
+        }
+        b
+    })
+}
+
+/// Comptes locaux de la source recréés sur la cible : Windows leur a donné un autre identifiant,
+/// les droits lus sur la source sont donc rattachés au nouveau.
+#[derive(Clone, Debug, Default)]
+pub struct SidMap {
+    raw: Vec<(RawSid, RawSid)>,
+    /// (identifiant sur la source, identifiant sur la cible, nom).
+    pub list: Vec<(String, String, String)>,
+}
+impl SidMap {
+    pub fn new(mut l: Vec<(String, String, String)>) -> SidMap {
+        l.retain(|(a, b, _)| a != b && raw_sid(a).is_some() && raw_sid(b).is_some());
+        l.sort();
+        SidMap { raw: l.iter().filter_map(|(a, b, _)| Some((raw_sid(a)?, raw_sid(b)?))).collect(), list: l }
+    }
+    /// Remplace les identifiants dans un descripteur : même longueur, donc rien d'autre ne bouge.
+    pub fn apply(&self, sd: &mut [u8]) {
+        let mut i = 0;
+        while !self.raw.is_empty() && i + 28 <= sd.len() {
+            match self.raw.iter().find(|(a, _)| sd[i..i + 28] == *a) {
+                Some((_, b)) => {
+                    sd[i..i + 28].copy_from_slice(b);
+                    i += 28;
+                }
+                None => i += 1,
+            }
+        }
+    }
+    pub fn name(&self, sid: &str) -> Option<String> {
+        self.list.iter().find(|x| x.1 == sid).map(|x| x.2.clone())
+    }
+    /// Empreinte : si elle change, tous les droits sont à revoir.
+    pub fn key(&self) -> String {
+        self.list.iter().map(|(a, b, _)| format!("{a}={b}")).collect::<Vec<_>>().join("|")
+    }
+}
+
 /// Prépare un descripteur lu sur la source pour l'écrire à l'identique : Windows ne garde le repère
 /// « hérité automatiquement » que si on le lui demande explicitement.
 pub fn for_apply(b: &[u8]) -> Vec<u8> {
@@ -229,6 +279,17 @@ pub(crate) mod tests {
         v.extend([0, 0]);
         v.extend(body);
         v
+    }
+
+    #[test]
+    fn local_accounts_are_remapped() {
+        let (a, b): (&[u32], &[u32]) = (&[21, 1, 2, 3, 1005], &[21, 7, 8, 9, 1010]);
+        let other: &[u32] = &[21, 1, 2, 3, 1006];
+        let m = SidMap::new(vec![("S-1-5-21-1-2-3-1005".into(), "S-1-5-21-7-8-9-1010".into(), "medical".into()), ("S-1-5-21-1-2-3-1".into(), "S-1-5-21-1-2-3-1".into(), "x".into())]);
+        assert_eq!((m.list.len(), m.name("S-1-5-21-7-8-9-1010").as_deref()), (1, Some("medical")));
+        let mut v = make(0, a, &[(0, 3, 0x1F01FF, a), (0, 0, 0x1200A9, other), (0, 0, 0x1200A9, &[32, 544])]);
+        m.apply(&mut v);
+        assert_eq!(v, make(0, b, &[(0, 3, 0x1F01FF, b), (0, 0, 0x1200A9, other), (0, 0, 0x1200A9, &[32, 544])]));
     }
 
     #[test]

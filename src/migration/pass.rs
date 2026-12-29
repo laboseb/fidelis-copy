@@ -175,8 +175,9 @@ enum Done {
 }
 
 /// Résultat, audit lisible, droits relus identiques.
-fn one(j: &Job, tmp_no: usize, prog: &Prog, buf: &mut AlignedBuf) -> io::Result<(Done, bool, bool)> {
-    let m = sys::read_meta(&j.src)?;
+fn one(j: &Job, tmp_no: usize, ids: &sd::SidMap, prog: &Prog, buf: &mut AlignedBuf) -> io::Result<(Done, bool, bool)> {
+    let mut m = sys::read_meta(&j.src)?;
+    ids.apply(&mut m.sd);
     if let Some(old) = j.old.as_ref().filter(|_| !j.force) {
         if same_data(&j.e, old) {
             let d = sys::read_meta(&j.dst)?;
@@ -335,6 +336,7 @@ struct Ctx<'a> {
     /// Dossiers où un élément a été ajouté, remplacé ou supprimé : Windows en a changé la date.
     touched: &'a Mutex<HashSet<PathBuf>>,
     mark: Option<&'a Mark>,
+    ids: &'a sd::SidMap,
     st: &'a State,
 }
 
@@ -409,7 +411,7 @@ fn walk(c: &Ctx, threads: usize, first: Vec<Folder>, tx: &crossbeam_channel::Sen
                     continue;
                 }
                 touched |= prev.is_none();
-                match make_dir(&s, &d, prev.as_ref()) {
+                match make_dir(&s, &d, prev.as_ref(), c.ids) {
                     Ok(m) => {
                         c.log.dir(&s, &d, &m);
                         let mut a = c.acc.lock().unwrap();
@@ -498,8 +500,9 @@ impl Journal {
 }
 
 /// Crée le dossier s'il manque, lui donne les droits de la source, puis les relit.
-fn make_dir(src: &Path, dst: &Path, prev: Option<&Entry>) -> io::Result<Dir> {
-    let m = sys::read_meta(src)?;
+fn make_dir(src: &Path, dst: &Path, prev: Option<&Entry>, ids: &sd::SidMap) -> io::Result<Dir> {
+    let mut m = sys::read_meta(src)?;
+    ids.apply(&mut m.sd);
     if prev.is_none() {
         match sys::make_dir(dst) {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
@@ -520,8 +523,10 @@ fn make_dir(src: &Path, dst: &Path, prev: Option<&Entry>) -> io::Result<Dir> {
 }
 
 /// Partage tel qu'il doit être sur la cible.
-pub(super) fn wanted(cfg: &Config, s: &Share) -> Option<Share> {
-    Some(Share { name: format!("{}{}", s.name, cfg.share_suffix), path: cfg.map(&s.path)?, ..s.clone() })
+pub(super) fn wanted(cfg: &Config, s: &Share, ids: &sd::SidMap) -> Option<Share> {
+    let mut sd = s.sd.clone();
+    ids.apply(&mut sd);
+    Some(Share { sd, name: format!("{}{}", s.name, cfg.share_suffix), path: cfg.map(&s.path)?, ..s.clone() })
 }
 pub(super) fn same_share(a: &Share, b: &Share) -> bool {
     let sd_same = match (sd::parse(&a.sd), sd::parse(&b.sd)) {
@@ -550,6 +555,11 @@ pub fn run(cfg: &Config, st: &mut State, shares: &[Share], kind: Kind, prog: &Pr
     if !c.is_empty() {
         return Err(format!("Rien n'a été copié : la cible contient déjà des éléments que Fidelis n'a pas créés, par exemple {}. Déplacez-les ou choisissez une autre destination pour ce disque.", c[0]));
     }
+    let ids = matching(cfg, st)?;
+    let scope = Mark::scope(cfg, shares);
+    if kind == Kind::Finale && st.mark.as_ref().is_some_and(|m| m.scope == scope && m.ids != ids.key()) {
+        return Err("Un compte local a été créé ou supprimé sur l'un des serveurs depuis le dernier rattrapage : tous les droits seraient à relire pendant la coupure. Faites d'abord un rattrapage, accès ouverts.".into());
+    }
     let t0 = Instant::now();
     let started = chrono::Local::now();
     let roots = plan(cfg, shares);
@@ -558,13 +568,15 @@ pub fn run(cfg: &Config, st: &mut State, shares: &[Share], kind: Kind, prog: &Pr
     let dirs: Mutex<Vec<(PathBuf, Entry, bool)>> = Mutex::new(vec![]);
     let touched: Mutex<HashSet<PathBuf>> = Mutex::new(HashSet::new());
     // La copie de test et la copie complète contrôlent tout ; les suivantes, ce qui a changé depuis.
-    let scope = Mark::scope(cfg, shares);
-    let mark = st.mark.clone().filter(|m| m.scope == scope && matches!(kind, Kind::Nuit | Kind::Finale));
+    let mark = st.mark.clone().filter(|m| m.scope == scope && m.ids == ids.key() && matches!(kind, Kind::Nuit | Kind::Finale));
     // Horloge de la source avant toute lecture : un fichier changé pendant la passe sera revu à la suivante.
     let begin = sys::clock(&cfg.source_host(st));
     match &mark {
         Some(m) => log.note(&format!("Contrôle de ce qui a changé depuis le {}, droits compris. Le reste, daté par Windows comme inchangé sur les deux serveurs, est compté sans être rouvert.", m.date)),
         None => log.note("Contrôle complet : contenu, dates et droits de chaque élément"),
+    }
+    if !ids.list.is_empty() {
+        log.note(&format!("Comptes locaux de la source, droits rattachés au compte du même nom sur la cible : {}", ids.list.iter().map(|x| x.2.as_str()).collect::<Vec<_>>().join(", ")));
     }
     prog.set_phase("Copie et vérification");
 
@@ -597,7 +609,7 @@ pub fn run(cfg: &Config, st: &mut State, shares: &[Share], kind: Kind, prog: &Pr
                     Err(x) if gone(&x) => None,
                     Err(x) => return Err(x),
                 };
-                let m = make_dir(&sp, &dp, prev.as_ref())?;
+                let m = make_dir(&sp, &dp, prev.as_ref(), &ids)?;
                 log.dir(&sp, &dp, &m);
                 if !m.rights {
                     prog.errors.fetch_add(1, Relaxed);
@@ -632,7 +644,7 @@ pub fn run(cfg: &Config, st: &mut State, shares: &[Share], kind: Kind, prog: &Pr
     let (tx, rx) = crossbeam_channel::bounded::<Job>(2000);
     std::thread::scope(|s| {
         for n in 0..threads {
-            let (rx, acc, log, touched) = (rx.clone(), &acc, &log, &touched);
+            let (rx, acc, log, touched, ids) = (rx.clone(), &acc, &log, &touched, &ids);
             s.spawn(move || {
                 let mut buf = AlignedBuf::new(2 << 20);
                 for j in rx {
@@ -640,7 +652,7 @@ pub fn run(cfg: &Config, st: &mut State, shares: &[Share], kind: Kind, prog: &Pr
                         continue;
                     }
                     prog.set_current(display(&j.src));
-                    let r = one(&j, n, prog, &mut buf);
+                    let r = one(&j, n, ids, prog, &mut buf);
                     let copied = matches!(r, Ok((Done::Copied(_) | Done::Moving(_), ..)));
                     if !copied {
                         prog.done_bytes.fetch_add(j.e.size, Relaxed);
@@ -703,7 +715,7 @@ pub fn run(cfg: &Config, st: &mut State, shares: &[Share], kind: Kind, prog: &Pr
             });
         }
         drop(rx);
-        let c = Ctx { prog, acc: &acc, log: &log, dirs: &dirs, touched: &touched, mark: mark.as_ref(), st };
+        let c = Ctx { prog, acc: &acc, log: &log, dirs: &dirs, touched: &touched, mark: mark.as_ref(), ids: &ids, st };
         let first = ready.iter().map(|r| Folder { src: cfg.source_path(st, &r.src_local), dst: cfg.target_path(st, &r.dst_local), vol: letter(&r.src_local).unwrap_or_default(), disk: r.on_disk(), top: true }).collect();
         walk(&c, threads, first, &tx);
         drop(tx);
@@ -737,19 +749,30 @@ pub fn run(cfg: &Config, st: &mut State, shares: &[Share], kind: Kind, prog: &Pr
                     if !ready.iter().any(|r| under(&s.path, &r.src_local)) {
                         continue;
                     }
-                    let Some(w) = wanted(cfg, s) else { continue };
+                    let Some(w) = wanted(cfg, s, &ids) else { continue };
                     let cur = have.iter().find(|x| x.name.eq_ignore_ascii_case(&w.name));
                     if let Some(c) = cur {
                         if same_share(&w, c) {
                             continue;
                         }
-                        // Un partage de même nom qui vise un dossier étranger à la migration est laissé en place.
+                        // Un partage de même nom qui vise un dossier étranger à la migration sert jusqu'à la bascule,
+                        // puis ouvre la nouvelle copie. L'ancien dossier et ses fichiers restent en place.
                         if !st.owned.iter().any(|o| under(&c.path, o)) {
-                            acc.r.errors.push(format!("Le partage {} existe déjà sur la cible et vise {} : il n'a pas été modifié.", c.name, c.path));
-                            continue;
+                            if kind != Kind::Finale {
+                                log.note(&format!("Partage {} : il existait déjà sur la cible et vise {}. Il ouvrira la nouvelle copie, {}, à la bascule.", c.name, c.path, w.path));
+                                continue;
+                            }
+                            log.note(&format!("Partage {} : il visait {} sur la cible, il ouvre maintenant {}. L'ancien dossier reste en place.", c.name, c.path, w.path));
                         }
                     }
-                    match sys::put_share(&host, &w) {
+                    let done = sys::put_share(&host, &w);
+                    // Refusé par Windows : l'ancien partage est remis.
+                    if let (Err(_), Some(c)) = (&done, cur) {
+                        if !sys::shares(&host).is_ok_and(|v| v.iter().any(|x| x.name.eq_ignore_ascii_case(&c.name))) {
+                            let _ = sys::put_share(&host, c);
+                        }
+                    }
+                    match done {
                         Ok(()) => {
                             acc.r.shares += 1;
                             put.push((s, w));
@@ -779,7 +802,7 @@ pub fn run(cfg: &Config, st: &mut State, shares: &[Share], kind: Kind, prog: &Pr
             st.mark = match clocks {
                 Ok((a, b)) if !acc.r.cancelled && acc.r.errors.is_empty() && acc.r.busy.len() < AGAIN => {
                     // Horloge à la seconde : la fin de la passe est comprise.
-                    Some(Mark { scope, source: a, target: b + 10_000_000, date: started.format("%d/%m/%Y à %H:%M").to_string() })
+                    Some(Mark { scope, source: a, target: b + 10_000_000, date: started.format("%d/%m/%Y à %H:%M").to_string(), ids: ids.key() })
                 }
                 // Une passe arrêtée n'efface pas le repère précédent : il reste vrai. Une erreur, si.
                 _ if acc.r.cancelled && acc.r.errors.is_empty() => mark,

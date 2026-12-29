@@ -408,8 +408,8 @@ component Field inherits VerticalLayout {
 
 // ───────────── Migration de serveur (volet masqué, ouvert par un code) ─────────────
 export struct MigVol { letter: string, shares: string, files: string, size: string, dest: string, place: string, ok: bool }
-// level : 0 à régler (bloquant), 1 à voir, 2 information, 3 bon.
-export struct MigPoint { level: int, text: string, more: bool }
+// level : 0 bloquant, 1 à décider, 2 information, 3 bon. id : rang dans l'inventaire.
+export struct MigPoint { id: int, level: int, text: string, why: string, todo: string, more: bool }
 export struct MigShare { name: string, path: string, on: bool }
 export struct MigCmp { name: string, files: string, content: int, rights: int, share: int }
 export struct MigDiff { path: string, source: string, target: string }
@@ -507,7 +507,12 @@ export global Mig {
     in property <string> inv-date;
     in property <[MigVol]> vols;
     in property <[MigPoint]> points;
+    in property <[MigPoint]> infos;
+    in-out property <bool> infos-open;
+    // Sous-dossier conseillé si le dossier d'entrée est la racine d'un disque.
+    in property <string> entry-tip;
     callback point(int);
+    callback recheck();
     // Test et comparaison
     in-out property <bool> pick-open;
     in-out property <string> pick-filter;
@@ -593,6 +598,21 @@ component MigRate inherits HorizontalLayout {
     if root.slot.kind == 1: Text { text: "Mo/s"; color: Theme.tx; font-size: 13.5px; vertical-alignment: center; }
 }
 
+component MigPointRow inherits HorizontalLayout {
+    in property <MigPoint> p;
+    spacing: 12px;
+    min-height: 34px;
+    VerticalLayout { alignment: start; padding-top: 2px; MigPill { width: 92px; text: p.level == 0 ? "BLOQUANT" : p.level == 1 ? "À DÉCIDER" : p.level == 2 ? "INFO" : "OK"; c: p.level == 0 ? Theme.err : p.level == 1 ? Theme.acc : p.level == 2 ? Theme.tq : Theme.ok; } }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 3px;
+        Text { text: p.text; color: Theme.tx; font-size: 13.5px; font-weight: p.level < 2 ? 600 : 400; wrap: word-wrap; }
+        if p.why != "": Text { text: p.why; color: Theme.mu; font-size: 13px; wrap: word-wrap; }
+        if p.todo != "": Text { text: "À faire : " + p.todo; color: Theme.tx; font-size: 13px; wrap: word-wrap; }
+    }
+    if p.more: VerticalLayout { alignment: center; Btn { tip: "Afficher la liste."; text: "Voir"; min-height: 32px; fsize: 13px; clicked => { Mig.point(p.id); } } }
+}
 component MigCard inherits Card {
     in property <string> title;
     in property <length> pad: 18px;
@@ -762,6 +782,7 @@ component MigPage inherits VerticalLayout {
                     spacing: 12px;
                     Text { text: Mig.inv ? "Inventaire du " + Mig.inv-date + ". Le disque C: est exclu des deux côtés." : "Écrivez juste le nom d'hôte ou l'adresse IP de chaque machine, sans \\\\ ni nom de partage. L'inventaire lit la source sans rien y changer. Le disque C: est exclu des deux côtés."; color: Theme.mu; font-size: 13px; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
                     if !Mig.editable && Mig.stage < 3: Btn { tip: "Revenir à l'inventaire pour changer un serveur ou une destination."; text: "Rouvrir l'inventaire…"; enabled: !Mig.busy; clicked => { Mig.ask(20); } }
+                    if Mig.stage == 0 && Mig.inv && !Mig.inv-stale: Btn { tip: "Quelques secondes : l'inventaire de la source est gardé."; text: "Vérifier la cible…"; enabled: !Mig.busy; clicked => { Mig.recheck(); } }
                     if Mig.stage < 3: Btn { tip: "Lire les partages, les fichiers et les droits de la source."; text: Mig.inv-stale ? "Vérifier la cible…" : Mig.inv ? "Actualiser l'inventaire…" : "Faire l'inventaire…"; primary: !Mig.inv || Mig.inv-stale || Mig.n-block > 0; enabled: !Mig.busy && Mig.src != "" && Mig.tgt != ""; clicked => { Mig.ask(1); } }
                 }
             }
@@ -796,7 +817,7 @@ component MigPage inherits VerticalLayout {
                 Stat { horizontal-stretch: 1; label: "PARTAGES"; value: Mig.n-shares; sub: "avec leurs droits"; }
                 Stat { horizontal-stretch: 1; label: "FICHIERS"; value: Mig.n-files; sub: "hors disque C:"; }
                 Stat { horizontal-stretch: 1; label: "VOLUME"; value: Mig.n-size; sub: "à copier"; }
-                Stat { horizontal-stretch: 1; label: "À RÉGLER"; value: Mig.n-block; vcolor: Mig.n-block == 0 ? Theme.ok : Theme.err; sub: Mig.n-block == 0 ? "vous pouvez continuer" : "avant de continuer"; }
+                Stat { horizontal-stretch: 1; label: "BLOQUANT"; value: Mig.n-block; vcolor: Mig.n-block == 0 ? Theme.ok : Theme.err; sub: Mig.n-block == 0 ? "vous pouvez continuer" : "avant de continuer"; }
             }
             if Mig.view == 0 && Mig.vols.length > 0: MigCard {
                 title: "DESTINATION";
@@ -812,6 +833,11 @@ component MigPage inherits VerticalLayout {
                         alignment: center;
                         spacing: 6px;
                         Text { text: Mig.entry-err != "" ? Mig.entry-err : "Le contenu de tous les disques de la source y est réuni directement, sans sous-dossier par disque. Fidelis crée ce dossier s'il n'existe pas. Les utilisateurs gardent les mêmes noms de partage."; color: Mig.entry-err != "" ? Theme.err : Theme.mu; font-size: 13px; wrap: word-wrap; }
+                        if Mig.entry-tip != "" && Mig.editable: HorizontalLayout {
+                            spacing: 12px;
+                            Text { text: "La racine d'un disque est déconseillée : les dossiers de la source s'y mêleraient à ceux qui s'y trouvent déjà."; color: Theme.acc; font-size: 13px; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+                            Btn { text: "Utiliser " + Mig.entry-tip; min-height: 32px; fsize: 13px; enabled: !Mig.busy; clicked => { Mig.entry = Mig.entry-tip; Mig.entry-edited(Mig.entry); } }
+                        }
                         if Mig.target-disks != "": Text { text: "Place sur la cible, sans C:  ·  " + Mig.target-disks; color: Theme.tx; font-size: 12.5px; wrap: word-wrap; }
                     }
                 }
@@ -830,14 +856,16 @@ component MigPage inherits VerticalLayout {
                 }
             }
             if Mig.view == 0 && Mig.inv: MigCard {
-                title: "POINTS VÉRIFIÉS";
-                for p[i] in Mig.points: HorizontalLayout {
+                title: "POINTS À TRAITER";
+                if Mig.points.length == 0: Text { text: "Rien ne bloque et rien n'est à décider."; color: Theme.ok; font-size: 13.5px; }
+                for p in Mig.points: MigPointRow { p: p; }
+                Rectangle { height: 1px; background: Theme.line; }
+                HorizontalLayout {
                     spacing: 12px;
-                    min-height: 34px;
-                    VerticalLayout { alignment: center; MigPill { width: 84px; text: p.level == 0 ? "À RÉGLER" : p.level == 1 ? "À VOIR" : p.level == 2 ? "INFO" : "OK"; c: p.level == 0 ? Theme.err : p.level == 1 ? Theme.acc : p.level == 2 ? Theme.tq : Theme.ok; } }
-                    Text { text: p.text; color: Theme.tx; font-size: 13.5px; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
-                    if p.more: Btn { tip: "Afficher la liste."; text: "Voir"; min-height: 32px; fsize: 13px; clicked => { Mig.point(i); } }
+                    Text { text: "Pour information : " + Mig.infos.length + " point(s), rien à faire."; color: Theme.mu; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; }
+                    if Mig.infos.length > 0: Btn { text: Mig.infos-open ? "Replier" : "Afficher"; min-height: 32px; fsize: 13px; clicked => { Mig.infos-open = !Mig.infos-open; } }
                 }
+                if Mig.infos-open: VerticalLayout { spacing: 10px; for p in Mig.infos: MigPointRow { p: p; } }
             }
 
             // ── 2. Test ──

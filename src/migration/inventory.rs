@@ -17,6 +17,9 @@ pub struct Point {
     pub level: Level,
     pub text: String,
     pub list: Vec<String>,
+    /// Nombre d'éléments par dossier principal, quand la liste cite des fichiers.
+    #[serde(default)]
+    pub by: Vec<(String, u64)>,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Volume {
@@ -50,6 +53,8 @@ pub struct Inventory {
     pub stale: bool,
     /// De quoi ne relire que les variations la fois suivante.
     pub scan: Option<Scan>,
+    /// Comptes locaux de la source présents dans les droits : « nom · nombre, exemple ».
+    pub local: Vec<String>,
 }
 
 /// Ce que la lecture des droits a trouvé, gardé pour l'inventaire suivant.
@@ -118,10 +123,14 @@ pub(super) fn os_name(v: (u32, u32)) -> String {
 pub struct Few {
     n: u64,
     v: Vec<String>,
+    /// Total par dossier principal.
+    #[serde(default)]
+    by: BTreeMap<String, u64>,
 }
 impl Few {
     fn push(&mut self, s: String) {
         self.n += 1;
+        *self.by.entry(points::top(&s)).or_default() += 1;
         if self.v.len() < 1000 {
             self.v.push(s);
         }
@@ -130,6 +139,12 @@ impl Few {
         self.n += o.n;
         let room = 1000 - self.v.len();
         self.v.extend(o.v.into_iter().take(room));
+        for (k, n) in o.by {
+            *self.by.entry(k).or_default() += n;
+        }
+    }
+    fn point(self, level: Level, text: String) -> Point {
+        Point { level, text, list: self.v, by: self.by.into_iter().collect() }
     }
 }
 
@@ -238,8 +253,7 @@ pub(super) fn scan(root: PathBuf, disk: bool, since: Option<i64>, prog: &Prog) -
 fn default_map(cfg: &mut Config, disks: &[(String, u64)], letters: &[String]) {
     if cfg.volumes.is_empty() && cfg.entry.is_empty() {
         if let Some((d, _)) = disks.iter().max_by_key(|d| d.1) {
-            let name = if cfg.source.parse::<std::net::IpAddr>().is_ok() { "Serveur".into() } else { cfg.source.split('.').next().unwrap_or("").to_uppercase() };
-            cfg.entry = format!("{d}:\\{name}");
+            cfg.entry = cfg.entry_on(d);
         }
     }
     for l in letters {
@@ -252,7 +266,7 @@ fn default_map(cfg: &mut Config, disks: &[(String, u64)], letters: &[String]) {
 }
 
 /// Points qui dépendent de la cible : refaits quand elle change, sans relire la source.
-const TARGET_POINTS: [&str; 9] = ["n'a pas de destination sur la cible", "de la cible est introuvable", "Place insuffisante", "sur plusieurs disques", "droits hérités différents", "La cible contient déjà", "de même nom existent déjà sur la cible", "groupes intégrés", "Fidelis tourne sur"];
+const TARGET_POINTS: [&str; 13] = ["compte local de la source", "local(aux) de la source ont des droits", "local(aux) de la source", "racine d'un disque", "n'a pas de destination sur la cible", "de la cible est introuvable", "Place insuffisante", "sur plusieurs disques", "droits hérités différents", "La cible contient déjà", "de même nom existent déjà sur la cible", "groupes intégrés", "Fidelis tourne sur"];
 
 /// Fait l'inventaire et complète la configuration (correspondance des disques).
 pub fn run(cfg: &mut Config, st: &State, prog: &Prog) -> Result<Inventory, String> {
@@ -267,6 +281,10 @@ pub fn run(cfg: &mut Config, st: &State, prog: &Prog) -> Result<Inventory, Strin
     let mut inv = match (&st.inventory, mode) {
         (Some(i), How::Target) => {
             let mut i = i.clone();
+            // Inventaire d'une version précédente : la liste était dans le point lui-même.
+            if let (true, Some(p)) = (i.local.is_empty(), i.points.iter().find(|p| p.text.contains("de la source ont des droits"))) {
+                i.local = p.list.clone();
+            }
             i.points.retain(|p| !TARGET_POINTS.iter().any(|t| p.text.contains(t)));
             retry(cfg, st, &mut i, prog)?;
             i
@@ -328,6 +346,7 @@ fn retry(cfg: &Config, st: &State, inv: &mut Inventory, prog: &Prog) -> Result<(
     } else {
         inv.points[at].text = format!("{} {UNREADABLE}", all.errors.n);
         inv.points[at].list = all.errors.v;
+        inv.points[at].by = all.errors.by.into_iter().collect();
     }
     Ok(())
 }
@@ -347,7 +366,9 @@ fn source(cfg: &Config, st: &State, last: Option<Scan>, source_os: String, prog:
     letters.dedup();
     let mut inv = Inventory { date: chrono::Local::now().format("%d/%m/%Y %H:%M").to_string(), source_os, ..Default::default() };
     let mut pts: Vec<Point> = vec![];
-    let mut push = |level, text: String, list: Vec<String>| pts.push(Point { level, text, list });
+    // Points dont la liste cite des fichiers.
+    let mut files: Vec<Point> = vec![];
+    let mut push = |level, text: String, list: Vec<String>| pts.push(Point { level, text, list, by: vec![] });
 
     let mut lost = vec![];
     for s in &shares {
@@ -397,7 +418,8 @@ fn source(cfg: &Config, st: &State, last: Option<Scan>, source_os: String, prog:
     let keep = all.errors.n == 0 && begin > 0;
     inv.scan = keep.then(|| Scan { begin, roots, sids: all.sids.clone(), closed: all.closed.clone(), no_audit: all.no_audit });
     if all.errors.n > 0 {
-        push(Level::Bloquant, format!("{} {UNREADABLE}", all.errors.n), std::mem::take(&mut all.errors.v));
+        let e = std::mem::take(&mut all.errors);
+        files.push(e.clone().point(Level::Bloquant, format!("{} {UNREADABLE}", e.n)));
     }
 
     // Comptes présents dans les droits.
@@ -420,19 +442,17 @@ fn source(cfg: &Config, st: &State, last: Option<Scan>, source_os: String, prog:
             people.push(line);
         }
     }
-    if local.is_empty() {
-        push(Level::Ok, "Aucun compte local de la source dans les droits".into(), vec![]);
-    } else {
-        push(Level::AVoir, format!("{} compte(s) local(aux) de la source ont des droits : la cible ne les connaît pas", local.len()), local);
-    }
+    inv.local = local;
     if !lost.is_empty() {
         push(Level::AVoir, format!("{} partage(s) visent un dossier qui n'existe plus : ils ne seront pas repris", lost.len()), lost.iter().map(|s| format!("{} → {}", s.name, s.path)).collect());
     }
     if all.links.n > 0 {
-        push(Level::AVoir, format!("{} lien(s) vers d'autres dossiers : ils ne sont ni suivis ni copiés", all.links.n), all.links.v);
+        let t = format!("{} lien(s) vers d'autres dossiers : ils ne sont ni suivis ni copiés", all.links.n);
+        files.push(all.links.point(Level::AVoir, t));
     }
     if all.encrypted.n > 0 {
-        push(Level::AVoir, format!("{} fichier(s) chiffrés par Windows (EFS) : seul leur propriétaire peut les lire", all.encrypted.n), all.encrypted.v);
+        let t = format!("{} fichier(s) chiffrés par Windows (EFS) : seul leur propriétaire peut les lire", all.encrypted.n);
+        files.push(all.encrypted.point(Level::AVoir, t));
     }
     if !on_c.is_empty() {
         push(Level::Info, format!("{} partage(s) sur C: ignorés, comme prévu", on_c.len()), on_c.iter().map(|s| format!("{} → {}", s.name, s.path)).collect());
@@ -444,7 +464,8 @@ fn source(cfg: &Config, st: &State, last: Option<Scan>, source_os: String, prog:
         push(Level::Info, format!("{} compte(s) supprimés du domaine restent dans les droits : repris à l'identique", gone.len()), gone);
     }
     if all.closed.n > 0 {
-        push(Level::Info, format!("{} élément(s) fermés aux administrateurs : lus en mode sauvegarde", all.closed.n), all.closed.v);
+        let t = format!("{} élément(s) fermés aux administrateurs : lus en mode sauvegarde", all.closed.n);
+        files.push(all.closed.point(Level::Info, t));
     }
     if all.no_audit && cfg!(windows) {
         push(Level::AVoir, "Les réglages d'audit ne sont pas lisibles avec votre compte : ils ne seront pas repris".into(), vec![]);
@@ -456,6 +477,7 @@ fn source(cfg: &Config, st: &State, last: Option<Scan>, source_os: String, prog:
     inv.files = all.files;
     inv.bytes = all.bytes;
     inv.volumes = vols.into_values().collect();
+    pts.extend(files);
     inv.points = pts;
     Ok(inv)
 }
@@ -470,7 +492,10 @@ fn target(cfg: &mut Config, st: &State, inv: &mut Inventory) -> Result<(), Strin
     let live: Vec<Share> = inv.shares.iter().filter(|s| !inv.missing.contains(&s.name)).cloned().collect();
     separate(cfg, st, &live);
     let mut pts: Vec<Point> = vec![];
-    let mut push = |level, text: String, list: Vec<String>| pts.push(Point { level, text, list });
+    let mut push = |level, text: String, list: Vec<String>| pts.push(Point { level, text, list, by: vec![] });
+    if let Some(better) = cfg.better_entry() {
+        push(Level::Info, format!("Le dossier d'entrée est la racine d'un disque de la cible ({})", cfg.entry), vec![format!("Dossier conseillé : {better}")]);
+    }
     // Points bloquants.
     let mut need: BTreeMap<String, u64> = BTreeMap::new();
     for v in &mut inv.volumes {
@@ -505,7 +530,7 @@ fn target(cfg: &mut Config, st: &State, inv: &mut Inventory) -> Result<(), Strin
     if !l.is_empty() {
         let n = l.len();
         l.push("Chaque fichier garde exactement ses droits actuels. À savoir pour plus tard : si vous modifiez un jour les droits de ce dossier commun dans Windows, il transmettra les siens à tout ce qu'il contient.".into());
-        push(Level::AVoir, format!("{n} dossier(s) réunis ont des droits hérités différents"), l);
+        push(Level::Info, format!("{n} dossier(s) réunis ont des droits hérités différents"), l);
     }
     let conf = pass::conflicts(cfg, st, &live);
     if !conf.is_empty() {
@@ -519,9 +544,10 @@ fn target(cfg: &mut Config, st: &State, inv: &mut Inventory) -> Result<(), Strin
         })
         .collect();
     if !clash.is_empty() {
-        push(Level::Bloquant, format!("{} partage(s) de même nom existent déjà sur la cible", clash.len()), clash);
+        push(Level::Info, format!("{} partage(s) de même nom existent déjà sur la cible", clash.len()), clash);
     }
     let own = sys::machine_sid(&sh);
+    accounts(cfg, st, &inv.local, &live, &mut push)?;
     // Membres des groupes intégrés : mêmes groupes partout, mais membres propres à chaque serveur.
     if let (Ok(a), Ok(b)) = (sys::group_members(&sh), sys::group_members(&th)) {
         let mut l = vec![];
@@ -529,7 +555,7 @@ fn target(cfg: &mut Config, st: &State, inv: &mut Inventory) -> Result<(), Strin
             let here = b.iter().find(|x| x.1 == *gs);
             for (ms_sid, mn) in ms {
                 let is_local = own.as_ref().is_some_and(|o| ms_sid.starts_with(&format!("{o}-")));
-                if !is_local && !here.is_some_and(|h| h.2.iter().any(|x| x.0 == *ms_sid)) {
+                if !is_local && !points::is_service(ms_sid) && !here.is_some_and(|h| h.2.iter().any(|x| x.0 == *ms_sid)) {
                     l.push(format!("{mn} est membre de « {gn} » sur la source, pas sur la cible"));
                 }
             }
@@ -537,7 +563,7 @@ fn target(cfg: &mut Config, st: &State, inv: &mut Inventory) -> Result<(), Strin
         if l.is_empty() {
             push(Level::Ok, "Les groupes intégrés ont les mêmes membres du domaine sur les deux serveurs".into(), vec![]);
         } else {
-            push(Level::AVoir, format!("{} membre(s) de groupes intégrés à ajouter sur la cible", l.len()), l);
+            push(Level::Info, format!("{} membre(s) de groupes intégrés absent(s) de la cible", l.len()), l);
         }
     }
     if !sh.is_empty() && !th.is_empty() && cfg.test_roots.is_none() {
@@ -551,5 +577,45 @@ fn target(cfg: &mut Config, st: &State, inv: &mut Inventory) -> Result<(), Strin
         );
     }
     inv.points.extend(pts);
+    Ok(())
+}
+
+/// Comptes locaux de la source qui ont des droits : à recréer sur la cible, déjà retrouvés, ou sans objet.
+fn accounts(cfg: &Config, st: &State, local: &[String], live: &[Share], push: &mut impl FnMut(Level, String, Vec<String>)) -> Result<(), String> {
+    let read = |h: String, n: &str| sys::local_accounts(&h).map_err(|e| connect::why(&e, n));
+    let (ours, theirs) = (read(cfg.source_host(st), &cfg.source)?, read(cfg.target_host(st), &cfg.target)?);
+    let same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
+    let bare = |l: &str| l.split(" · ").next().unwrap_or("").rsplit('\\').next().unwrap_or("").to_string();
+    let mut all = local.to_vec();
+    // Un compte peut n'avoir de droits que sur un partage.
+    for (name, sid) in &ours {
+        let on: Vec<&str> = live.iter().filter(|s| sd::parse(&s.sd).and_then(|d| d.dacl).is_some_and(|d| d.iter().any(|a| a.sid == *sid))).map(|s| s.name.as_str()).collect();
+        if !on.is_empty() && !all.iter().any(|l| same(&bare(l), name)) {
+            all.push(format!("{name} · droits de {} partage(s) : {}", on.len(), on.join(", ")));
+        }
+    }
+    let (mut missing, mut found, mut other) = (vec![], vec![], vec![]);
+    for l in all {
+        let n = bare(&l);
+        if !ours.iter().any(|x| same(&x.0, &n)) {
+            other.push(l);
+        } else if theirs.iter().any(|x| same(&x.0, &n)) {
+            found.push(l);
+        } else {
+            missing.push(l);
+        }
+    }
+    if missing.is_empty() && found.is_empty() && other.is_empty() {
+        push(Level::Ok, "Aucun compte local de la source dans les droits".into(), vec![]);
+    }
+    for (level, text, l) in [
+        (Level::AVoir, "à recréer sur la cible, s'ils servent encore", missing),
+        (Level::Info, "retrouvé(s) sur la cible", found),
+        (Level::Info, "intégrés à Windows ou déjà supprimés", other),
+    ] {
+        if !l.is_empty() {
+            push(level, format!("{} compte(s) local(aux) de la source {text}", l.len()), l);
+        }
+    }
     Ok(())
 }

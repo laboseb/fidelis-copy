@@ -197,6 +197,10 @@ mod passes {
         fs::write(p, s).unwrap();
     }
 
+    fn good_points(i: &inventory::Inventory) -> Vec<&inventory::Point> {
+        i.points.iter().filter(|p| p.level != inventory::Level::Ok).collect()
+    }
+
     /// Un scénario complet : test, copie, changements, rattrapage, comparaison, garde-fous.
     #[test]
     fn full_scenario() {
@@ -254,12 +258,54 @@ mod passes {
             level: inventory::Level::Bloquant,
             text: "2 élément(s) illisibles sur la source".into(),
             list: vec![format!("{} : refus", a.join("E/Data/parti.tmp").display()), format!("{} : refus", a.join("E/Data/vide.txt").display())],
+            by: vec![],
         });
         assert_eq!(inventory::how(&c, &st2), inventory::How::Target);
+        // Racine d'un disque : déconseillée, sans bloquer.
+        c.set_entry("E:\\");
+        assert_eq!(c.better_entry().as_deref(), Some("E:\\SRV-A"));
+        let root = inventory::run(&mut c, &st2, &p).unwrap();
+        assert!(root.blocking() == 0 && root.points.iter().any(|p| p.text.contains("racine d'un disque")), "{:?}", texts(&root));
+        // Chaque point dit ce qu'il entraîne ; ce qui est à régler ou à décider dit aussi quoi faire. Le rapport ne cite aucun fichier.
+        for p in good_points(&root) {
+            let (why, todo) = p.advice();
+            assert!(!why.is_empty() && (p.level == inventory::Level::Info || !todo.is_empty()), "{}", p.text);
+        }
+        let html = fs::read_to_string(dir().join("rapports/inventaire.html")).unwrap();
+        assert!(html.contains("À décider") && !html.contains("lien</li>") && !html.contains("vide.txt"), "{html}");
         c.set_entry(" E:/Serveur/ ");
+        assert_eq!(c.better_entry(), None);
         let p2 = Prog::default();
         let good = inventory::run(&mut c, &st2, &p2).unwrap();
         assert_eq!((good.blocking(), good.files, p2.files.load(Relaxed)), (0, 5, 0), "{:?}", texts(&good));
+        // Comptes locaux : inventaire d'une version précédente, puis compte créé sur la cible, sans relire la source.
+        let ids = |v: &[(&str, &str)]| serde_json::to_vec(v).unwrap();
+        fs::write(base.join("srv-a.accounts.json"), ids(&[("Medical", "S-1-5-21-1-2-3-1005"), ("Scan", "S-1-5-21-1-2-3-1006")])).unwrap();
+        let mut old = good.clone();
+        old.stale = true;
+        old.points.push(inventory::Point {
+            level: inventory::Level::AVoir,
+            text: "2 compte(s) local(aux) de la source ont des droits : la cible ne les connaît pas".into(),
+            list: vec!["SRV-A\\medical · 373 élément(s), par exemple E:\\Data\\x.pdf".into(), "SRV-A\\Administrateur · 2 élément(s), par exemple E:\\Data".into()],
+            by: vec![],
+        });
+        let mut st3 = State { inventory: Some(old), ..Default::default() };
+        // Un droit posé seulement sur un partage compte aussi.
+        st3.inventory.as_mut().unwrap().shares[0].sd = sd::tests::make(0, &[32, 544], &[(0, 0, 0x1200A9, &[21, 1, 2, 3, 1006])]);
+        let i3 = inventory::run(&mut c, &st3, &p2).unwrap();
+        let about = |i: &inventory::Inventory, k: &str| i.points.iter().find(|p| p.text.contains(k)).map(|p| (p.level, p.list.len()));
+        assert_eq!((about(&i3, "à recréer"), about(&i3, "retrouvé(s)"), about(&i3, "intégrés à Windows"), about(&i3, "ne les connaît pas")), (Some((inventory::Level::AVoir, 2)), None, Some((inventory::Level::Info, 1)), None), "{:?}", texts(&i3));
+        st3.inventory = Some(i3);
+        st3.target_changed();
+        fs::write(base.join("srv-b.accounts.json"), ids(&[("medical", "S-1-5-21-7-8-9-1010"), ("scan", "S-1-5-21-7-8-9-1011")])).unwrap();
+        let i4 = inventory::run(&mut c, &st3, &p2).unwrap();
+        assert_eq!((about(&i4, "à recréer"), about(&i4, "retrouvé(s)")), (None, Some((inventory::Level::Info, 2))));
+        let m = matching(&c, &st3).unwrap();
+        assert_eq!(m.list.len(), 2);
+        // Le partage reçoit les droits du nouveau compte.
+        let w = pass::wanted(&c, &i4.shares[0], &m).unwrap();
+        assert_eq!(sd::parse(&w.sd).unwrap().dacl.unwrap()[0].sid, "S-1-5-21-7-8-9-1011");
+        fs::remove_file(base.join("srv-a.accounts.json")).unwrap();
         // Copie de test dans le dossier d'entrée : sans sous-dossier par disque.
         let mut st2 = State { inventory: Some(good), ..Default::default() };
         let only = migrated_shares(&c, &st2);
@@ -332,6 +378,11 @@ mod passes {
         assert!(compare::run(&c, &st, &all, true, None, &Prog::default()).unwrap().ok());
         assert!(r.report.is_file());
 
+        // Un partage de même nom, étranger à la migration : gardé jusqu'à la dernière passe, puis il ouvre la copie.
+        let compta = || sys::shares("srv-b").unwrap().into_iter().find(|s| s.name == "Compta").unwrap().path;
+        put(&b.join("E/Ancien essai/vieux.txt"), "à garder");
+        sys::put_share("srv-b", &share("Compta", "E:\\Ancien essai")).unwrap();
+
         // Rien n'a changé : tout est compté, rien n'est rouvert (le repère est à la seconde près).
         let quiet = || std::thread::sleep(Duration::from_millis(2100));
         quiet();
@@ -340,7 +391,8 @@ mod passes {
         let r = pass::run(&c, &mut st, &all, Kind::Nuit, &Prog::default()).unwrap();
         assert_eq!((r.copied, r.fixed, r.same, r.skipped, r.deleted), (0, 0, 4, 4, 0), "{r:?}");
         let k = compare::run(&c, &st, &all, false, st.mark.as_ref(), &Prog::default()).unwrap();
-        assert!(k.ok() && (k.files, k.skipped) == (4, 4), "{k:?}");
+        assert!(k.ok() && (k.files, k.skipped, k.later.len()) == (4, 4, 1), "{k:?}");
+        assert_eq!(compta(), "E:\\Ancien essai");
         // Seuls les droits changent, sur la source puis sur la cible, puis un dossier : chaque cas est vu.
         quiet();
         fs::set_permissions(a.join("E/Data/recycler/garde.txt"), fs::Permissions::from_mode(0o640)).unwrap();
@@ -352,6 +404,7 @@ mod passes {
         let before = st.mark.clone();
         let r = pass::run(&c, &mut st, &all, Kind::Finale, &Prog::default()).unwrap();
         assert!(r.clean() && (r.copied, r.fixed, r.skipped) == (0, 3, 2), "{r:?}");
+        assert!(compta() == "E:\\Data\\Compta" && b.join("E/Ancien essai/vieux.txt").exists());
         // La comparaison qui suit la dernière passe relit ce que cette passe a touché.
         assert_eq!(st.mark, before);
         let k = compare::run(&c, &st, &all, false, st.mark.as_ref(), &Prog::default()).unwrap();
@@ -490,6 +543,32 @@ fn real_windows() {
     assert!(compare(&st, false).ok());
     assert!(compare(&st, true).ok());
     println!("{}", std::fs::read_to_string(r.report.with_file_name("journal.log")).unwrap());
+
+    // Compte local recréé sur la cible après une première copie : ses droits et sa propriété passent au nouveau compte.
+    let net = |u: &str| assert!(std::process::Command::new("net").args(["user", u, "Fid-3l1s!2026", "/add"]).status().unwrap().success());
+    net("fid-ancien");
+    net("fid-nouveau");
+    let l = sys::local_accounts("127.0.0.1").unwrap();
+    let sid = |n: &str| l.iter().find(|x| x.0 == n).unwrap().1.clone();
+    let (old, new) = (sid("fid-ancien"), sid("fid-nouveau"));
+    assert!(matching(&c, &st).unwrap().list.is_empty(), "même serveur : rien à rattacher");
+    icacls(&["S:\\Data\\masse\\5\\5", "/grant", "fid-ancien:(OI)(CI)M"]);
+    icacls(&["S:\\Data\\masse\\5\\5\\3.txt", "/setowner", "fid-ancien"]);
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(pass(&mut st, Kind::Nuit).clean());
+    c.test_ids = Some(vec![(old.clone(), new.clone(), "fid-ancien".into())]);
+    let run = |st: &mut State, k: Kind| pass::run(&c, st, &all, k, &Prog::default());
+    assert!(run(&mut st, Kind::Finale).unwrap_err().contains("compte local"));
+    let k = compare::run(&c, &st, &all, false, st.mark.as_ref(), &Prog::default()).unwrap();
+    assert!(!k.ok() && k.skipped == 0, "l'ancien identifiant est un écart");
+    let r = run(&mut st, Kind::Nuit).unwrap();
+    println!("{} {:?}", r.summary(), r.errors);
+    assert!(r.clean() && r.copied == 0 && r.fixed > 0);
+    let there = sd::parse(&sys::read_meta(std::path::Path::new("T:\\Data\\masse\\5\\5\\3.txt")).unwrap().sd).unwrap();
+    assert_eq!(there.owner, new);
+    let aces = there.dacl.unwrap();
+    assert!(aces.iter().any(|a| a.sid == new) && !aces.iter().any(|a| a.sid == old));
+    assert!(compare::run(&c, &st, &all, true, None, &Prog::default()).unwrap().ok());
 }
 
 #[test]

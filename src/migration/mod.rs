@@ -9,6 +9,7 @@ pub mod compare;
 pub mod connect;
 pub mod inventory;
 pub mod pass;
+pub mod points;
 pub mod report;
 pub mod sd;
 pub mod sys;
@@ -79,6 +80,8 @@ pub struct Config {
     pub test_roots: Option<(PathBuf, PathBuf)>,
     #[serde(skip)]
     pub share_suffix: String,
+    #[serde(skip)]
+    pub test_ids: Option<Vec<(String, String, String)>>,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -97,6 +100,7 @@ impl Default for Config {
             nightly: "22:00".into(),
             test_roots: None,
             share_suffix: String::new(),
+            test_ids: None,
         }
     }
 }
@@ -182,6 +186,8 @@ pub struct Mark {
     pub source: i64,
     pub target: i64,
     pub date: String,
+    /// Comptes locaux rattachés lors de ce contrôle.
+    pub ids: String,
 }
 /// Au-delà, retenir chaque élément à revoir n'a plus de sens : la passe suivante contrôle tout.
 const AGAIN: usize = 50_000;
@@ -393,6 +399,16 @@ impl Config {
             }
         }
     }
+    /// Sous-dossier conseillé quand le dossier d'entrée est la racine d'un disque.
+    pub fn better_entry(&self) -> Option<String> {
+        let e = self.entry.trim_end_matches('\\');
+        (e.len() == 2 && !is_system(e) && letter(e).is_some()).then(|| self.entry_on(&e[..1]))
+    }
+    /// Dossier d'entrée proposé sur ce disque de la cible.
+    pub fn entry_on(&self, disk: &str) -> String {
+        let name = if self.source.parse::<std::net::IpAddr>().is_ok() { "Serveur".into() } else { self.source.split('.').next().unwrap_or("").to_uppercase() };
+        format!("{}:\\{}", disk.to_uppercase(), if name.is_empty() { "Serveur" } else { &name })
+    }
     pub fn check_entry(&self) -> Result<(), String> {
         let e = &self.entry;
         if e.is_empty() {
@@ -536,6 +552,17 @@ impl Root {
     pub fn on_disk(&self) -> bool {
         self.src_local.trim_end_matches('\\').len() <= 2
     }
+}
+
+/// Comptes locaux de la source retrouvés sous le même nom sur la cible. Une erreur arrête l'action :
+/// continuer sans eux redonnerait aux fichiers des droits sans effet.
+pub fn matching(cfg: &Config, st: &State) -> Result<sd::SidMap, String> {
+    if let Some(t) = &cfg.test_ids {
+        return Ok(sd::SidMap::new(t.clone()));
+    }
+    let read = |h: &str, n: &str| sys::local_accounts(h).map_err(|e| format!("Comptes locaux de {n} : {}", connect::why(&e, n)));
+    let (a, b) = (read(&cfg.source_host(st), &cfg.source)?, read(&cfg.target_host(st), &cfg.target)?);
+    Ok(sd::SidMap::new(a.into_iter().filter_map(|(n, s)| b.iter().find(|x| x.0.to_lowercase() == n.to_lowercase()).map(|x| (s, x.1.clone(), n))).collect()))
 }
 
 /// Regroupe les partages : un dossier partagé situé dans un autre n'est copié qu'une fois.

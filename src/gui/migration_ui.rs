@@ -178,10 +178,24 @@ pub fn install(ui: &AppWindow) {
             p.cfg.set_entry(&t);
             p.st.target_changed();
             g.set_entry_err(p.cfg.check_entry().err().unwrap_or_default().into());
+            g.set_entry_tip(p.cfg.better_entry().unwrap_or_default().into());
             store(&g, &p);
             show_vols(&g, &p);
         }
         show(&ui, &s, false);
+    });
+    // La cible a pu changer sans Fidelis (compte créé, place libérée) : elle seule est revérifiée.
+    let (w, s) = (ui.as_weak(), p.clone());
+    g.on_recheck(move || {
+        let ui = w.unwrap();
+        let g = ui.global::<Mig>();
+        {
+            let mut p = s.borrow_mut();
+            p.st.target_changed();
+            store(&g, &p);
+        }
+        show(&ui, &s, false);
+        g.invoke_ask(INVENTORY);
     });
     let (w, s) = (ui.as_weak(), p.clone());
     g.on_dest_edited(move |i, t| {
@@ -550,6 +564,7 @@ fn show(ui: &AppWindow, s: &Shared, all: bool) {
         );
         g.set_entry(cfg.entry.as_str().into());
         g.set_entry_err(cfg.check_entry().err().unwrap_or_default().into());
+        g.set_entry_tip(cfg.better_entry().unwrap_or_default().into());
         show_vols(&g, &p);
         picks(&g, &p);
     }
@@ -573,10 +588,16 @@ fn show(ui: &AppWindow, s: &Shared, all: bool) {
         g.set_n_files(num(i.files).into());
         g.set_n_size(human_bytes(i.bytes).into());
         g.set_n_block(i.blocking() as i32);
-        g.set_points(model(
+        let rows = |info: bool| {
+            model(
             i.points
                 .iter()
-                .map(|x| MigPoint {
+                .enumerate()
+                .filter(|(_, x)| matches!(x.level, inventory::Level::Info | inventory::Level::Ok) == info)
+                .map(|(id, x)| MigPoint {
+                    id: id as i32,
+                    why: x.advice().0.into(),
+                    todo: x.advice().1.into(),
                     level: match x.level {
                         inventory::Level::Bloquant => 0,
                         inventory::Level::AVoir => 1,
@@ -587,7 +608,10 @@ fn show(ui: &AppWindow, s: &Shared, all: bool) {
                     more: !x.list.is_empty(),
                 })
                 .collect(),
-        ));
+            )
+        };
+        g.set_points(rows(false));
+        g.set_infos(rows(true));
     } else {
         g.set_src_os("".into());
         g.set_tgt_os("".into());
@@ -858,8 +882,8 @@ fn explain(p: &Panel, k: i32, g: &Mig) -> Ask {
             vec!["Les serveurs et les destinations des disques sont figés.".into(), "L'étape Test s'ouvre : vous y choisirez quelques partages.".into()],
             "Rien n'est copié à ce stade. Vous pourrez rouvrir l'inventaire jusqu'à la bascule.",
             &match st.inventory.as_ref().map(|i| i.points.iter().filter(|x| x.level == inventory::Level::AVoir).count()).unwrap_or(0) {
-                0 => "Aucun point bloquant et aucun point à voir.".to_string(),
-                n => format!("Aucun point bloquant. Il reste {n} point(s) « À VOIR » : assurez-vous de les avoir lus."),
+                0 => "Aucun point bloquant et rien à décider.".to_string(),
+                n => format!("Aucun point bloquant. Il reste {n} point(s) « À DÉCIDER » : assurez-vous de les avoir lus."),
             },
             "Valider l'inventaire",
         ),
@@ -925,7 +949,7 @@ fn explain(p: &Panel, k: i32, g: &Mig) -> Ask {
         12 => a(format!("Vérifier que plus personne n'utilise {s}"), vec![format!("Vous avez coupé les accès sur {s} (bouton « Voir comment »)."), format!("Fidelis demande à {s} la liste des sessions ouvertes.")], &format!("Fidelis ne coupe rien lui-même. Les accès se rouvrent à tout moment sur {s} avec la commande donnée par « Voir comment »."), "Aucune session d'utilisateur. L'heure de début de la coupure est notée.", "Vérifier"),
         13 => a(
             "Dernière passe et comparaison".into(),
-            vec![format!("Fidelis vérifie encore qu'aucun utilisateur n'est connecté à {s}."), "Il reprend les derniers changements, à pleine vitesse, et contrôle chaque fichier copié (SHA-256).".into(), "Il compare ensuite tous les fichiers (présence, taille et date exacte), tous les partages, et relit les droits de tout ce qui a changé depuis le dernier contrôle.".into()],
+            vec![format!("Fidelis vérifie encore qu'aucun utilisateur n'est connecté à {s}."), "Il reprend les derniers changements, à pleine vitesse, et contrôle chaque fichier copié (SHA-256).".into(), "Les partages qui existaient déjà sur la cible sous le même nom ouvrent maintenant la nouvelle copie ; leurs anciens dossiers restent en place.".into(), "Il compare ensuite tous les fichiers (présence, taille et date exacte), tous les partages, et relit les droits de tout ce qui a changé depuis le dernier contrôle.".into()],
             &read_only,
             "0 erreur, 0 fichier en attente et 0 écart. Sinon la bascule n'avance pas.",
             "Lancer la dernière passe",
@@ -1213,7 +1237,7 @@ fn work(k: i32, prog: &Prog, shown: &Mutex<Option<compare::Comparison>>, time: &
             }
             m::save_config(&cfg)?;
             m::save_state(&st)?;
-            Ok(if b == 0 { (1, format!("{what} : {n} partage(s) hors C:, aucun point bloquant."), PathBuf::new()) } else { (2, format!("{what} : {n} partage(s) hors C:, {b} point(s) à régler avant de continuer."), PathBuf::new()) })
+            Ok(if b == 0 { (1, format!("{what} : {n} partage(s) hors C:, aucun point bloquant."), PathBuf::new()) } else { (2, format!("{what} : {n} partage(s) hors C:, {b} point(s) bloquant(s) à régler avant de continuer."), PathBuf::new()) })
         }
         INVENTORY_OK | TEST_OK | COPY_OK => {
             let (from, to) = match k {
