@@ -57,6 +57,7 @@ fn disks_are_merged_without_mixing() {
     assert_eq!(map(&["E:\\"], &[]), ["~"]);
 }
 
+#[cfg(unix)]
 #[test]
 fn inherited_rights_are_compared() {
     // Octet des options de la seule entrée : 0x03 = transmise aux dossiers et aux fichiers, 0x10 = elle-même héritée.
