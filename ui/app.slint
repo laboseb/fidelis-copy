@@ -601,7 +601,6 @@ component MigRate inherits HorizontalLayout {
 component MigPointRow inherits HorizontalLayout {
     in property <MigPoint> p;
     spacing: 12px;
-    min-height: 34px;
     VerticalLayout { alignment: start; padding-top: 2px; MigPill { width: 92px; text: p.level == 0 ? "BLOQUANT" : p.level == 1 ? "À DÉCIDER" : p.level == 2 ? "INFO" : "OK"; c: p.level == 0 ? Theme.err : p.level == 1 ? Theme.acc : p.level == 2 ? Theme.tq : Theme.ok; } }
     VerticalLayout {
         horizontal-stretch: 1;
