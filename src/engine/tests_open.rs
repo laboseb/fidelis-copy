@@ -35,6 +35,23 @@ fn no_snapshot() -> bool {
     skip
 }
 
+/// Windows ne crée qu'un cliché à la fois : les essais passent l'un après l'autre.
+fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Windows a refusé le cliché sur ce PC (disque saturé, service arrêté…) : ce n'est pas un défaut du programme.
+/// On vérifie seulement que l'original est intact et l'erreur signalée. Sur GitHub, un refus reste un échec.
+fn refused(c: &Case, s: &RunSummary) -> bool {
+    let j = Case::journal(s);
+    let Some(l) = j.lines().find(|l| l.contains("cliché instantané du disque") && l.contains("impossible")) else { return false };
+    assert!(std::env::var_os("GITHUB_ACTIONS").is_none(), "{j}");
+    assert!(s.errors > 0 && j.contains(vss::LOCKED) && fs::metadata(&c.locked).unwrap().len() == c.data.len() as u64, "{j}");
+    println!("essai du cliché passé : {l}");
+    true
+}
+
 struct Case {
     root: PathBuf,
     src: PathBuf,
@@ -82,12 +99,16 @@ fn open_file_is_copied_from_snapshot_to_all_destinations() {
     if no_snapshot() {
         return;
     }
+    let _one = one_at_a_time();
     let c = case("multi");
     let _l = lock(&c.locked);
     let mut t = c.spec();
     t.more_dests = vec![DestTarget { dest: c.root.join("Dest2"), remote: String::new() }];
     let r = c.run(&t);
     assert_eq!(r.len(), 2);
+    if refused(&c, &r[0]) {
+        return;
+    }
     for (s, d) in r.iter().zip(["Dest", "Dest2"]) {
         let j = Case::journal(s);
         assert_eq!((s.errors, s.files_ok, s.files_snapshot), (0, 2, 1), "{j}");
@@ -121,12 +142,19 @@ fn move_keeps_an_open_source() {
     if no_snapshot() {
         return;
     }
+    let _one = one_at_a_time();
     let c = case("deplacer");
     let l = lock(&c.locked);
     let t = TaskSpec { mode: Mode::Move, ..c.spec() };
     let s = &c.run(&t)[0];
-    assert_eq!(s.errors, 1);
-    assert!(Case::journal(s).contains("source conservée"));
+    if refused(&c, s) {
+        drop(l);
+        assert_eq!(fs::read(&c.locked).unwrap(), c.data);
+        return;
+    }
+    let j = Case::journal(s);
+    assert_eq!(s.errors, 1, "{j}");
+    assert!(j.contains("source conservée"), "{j}");
     assert_eq!(fs::read(c.out("Dest")).unwrap(), c.data);
     drop(l);
     assert_eq!(fs::read(&c.locked).unwrap(), c.data);
@@ -150,12 +178,16 @@ fn archive_contains_open_files() {
     if no_snapshot() {
         return;
     }
+    let _one = one_at_a_time();
     let c = case("archive");
     let _l = lock(&c.locked);
     for format in [pack::PackFormat::Zip, pack::PackFormat::SevenZ] {
         let mut t = c.spec();
         t.pack = Some(pack::PackOptions { format, level: 0, ..Default::default() });
         let s = &c.run(&t)[0];
+        if refused(&c, s) {
+            return;
+        }
         let j = Case::journal(s);
         assert_eq!((s.errors, s.files_ok, s.files_snapshot), (0, 2, 1), "{j}");
         // Sans l'option, le reste de l'archive est créé et le fichier est signalé.
@@ -172,10 +204,14 @@ fn snapshot_is_readable_without_admin_rights() {
     if no_snapshot() {
         return;
     }
+    let _one = one_at_a_time();
     let c = case("droits");
     let _l = lock(&c.locked);
     let session = vss::Session::new(true, true);
-    let sh = session.resolve(&c.locked).unwrap();
+    let sh = match session.resolve(&c.locked) {
+        Err(e) if std::env::var_os("GITHUB_ACTIONS").is_none() => return println!("essai du cliché passé : {e}"),
+        r => r.unwrap(),
+    };
     assert_eq!(fs::read(&sh.path).unwrap(), c.data);
     let bat = c.root.join("lire.cmd");
     let out = c.root.join("lu.dat");
