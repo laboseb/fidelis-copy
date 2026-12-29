@@ -6,7 +6,7 @@
 ; Les fichiers attendus sont dans ..\dist\ (fidelis.exe, fidelisc.exe) et ..\gpo\.
 
 #define MyAppName "Fidelis Copy"
-#define MyAppVersion "1.8.2"
+#define MyAppVersion "1.9.0"
 #define MyAppPublisher "S.BAILLEUL"
 #define MyAppExe "fidelis.exe"
 #define MyCliExe "fidelisc.exe"
@@ -18,7 +18,7 @@ AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppCopyright=© {#MyAppPublisher} 2026
-VersionInfoVersion=1.8.2.0
+VersionInfoVersion=1.9.0.0
 VersionInfoDescription=Installation de {#MyAppName}
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
@@ -31,6 +31,8 @@ MinVersion=10.0
 ; Par défaut pour tous les utilisateurs (administrateur). /CURRENTUSER pour une installation sans droits.
 PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=dialog commandline
+; Le raccourci « Envoyer vers » est volontairement celui de la personne qui installe.
+UsedUserAreasWarning=no
 WizardStyle=modern
 SetupIconFile=..\assets\icon.ico
 UninstallDisplayIcon={app}\{#MyAppExe}

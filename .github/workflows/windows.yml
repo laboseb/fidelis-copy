@@ -9,6 +9,198 @@ permissions:
   contents: write
 
 jobs:
+  migration:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Deux disques virtuels, comptes, droits et partages d'essai
+        shell: pwsh
+        run: |
+          foreach ($x in @(@('S', 'source'), @('T', 'cible'))) {
+            $f = "$env:RUNNER_TEMP\$($x[1]).vhdx"
+            "create vdisk file=`"$f`" maximum=2048 type=expandable`nselect vdisk file=`"$f`"`nattach vdisk`nconvert gpt`ncreate partition primary`nformat fs=ntfs quick label=$($x[1])`nassign letter=$($x[0])" | Set-Content "$env:RUNNER_TEMP\dp.txt" -Encoding ascii
+            diskpart /s "$env:RUNNER_TEMP\dp.txt"
+            if ($LASTEXITCODE -ne 0) { throw 'diskpart' }
+          }
+          $pw = ConvertTo-SecureString "Essai-$(Get-Random)-Zz!" -AsPlainText -Force
+          New-LocalUser mig_paie -Password $pw | Out-Null
+          New-LocalUser mig_rh -Password $pw | Out-Null
+          $d = 'S:\Data'
+          New-Item -ItemType Directory "$d\Compta\Paie\2026", "$d\Plans", "$d\Dossier vide", 'S:\Isole', 'S:\Prive' | Out-Null
+          'commun' | Set-Content "$d\commun.txt"
+          'ouvert' | Set-Content "$d\ouvert.txt"
+          'bilan' | Set-Content "$d\Compta\bilan été.txt" -Encoding utf8
+          'paie' | Set-Content "$d\Compta\Paie\2026\salaires.txt"
+          'zone' | Set-Content "$d\Plans\plan.txt"
+          Set-Content "$d\Plans\plan.txt" -Stream 'Zone.Identifier' -Value '[ZoneTransfer]'
+          Set-Content "$d\Plans" -Stream 'note' -Value 'flux sur un dossier'
+          fsutil file createnew "$d\Plans\gros.bin" 52428800 | Out-Null
+          'cache' | Set-Content "$d\Plans\cache.txt"
+          attrib +h +r +s "$d\Plans\cache.txt"
+          'prive' | Set-Content 'S:\Prive\non-partage.txt'
+          'isole' | Set-Content 'S:\Isole\a.txt'
+          cmd /c mklink /J "$d\jonction" S:\Prive | Out-Null
+          $long = "\\?\$d"
+          1..6 | ForEach-Object { $long = "$long\un_dossier_au_nom_assez_long_pour_depasser_la_limite_$_"; [IO.Directory]::CreateDirectory($long) | Out-Null }
+          [IO.File]::WriteAllText("$long\fond.txt", 'profond')
+          [IO.File]::WriteAllText("\\?\$d\nom avec point final.", 'point')
+          (Get-Item "$d\commun.txt").CreationTimeUtc = [datetime]'2011-02-03 04:05:06'
+          (Get-Item "$d\commun.txt").LastWriteTimeUtc = [datetime]'2012-03-04 05:06:07'
+          icacls "$d\Compta" /grant 'mig_rh:(OI)(CI)M' /deny 'mig_paie:(W)' | Out-Null
+          $a = Get-Acl "$d\Compta"
+          $a.AddAuditRule((New-Object Security.AccessControl.FileSystemAuditRule('Everyone', 'Delete', 'ContainerInherit,ObjectInherit', 'None', 'Success')))
+          Set-Acl "$d\Compta" $a
+          # Dossier fermé aux administrateurs, héritage bloqué, propriétaire différent.
+          icacls "$d\Compta\Paie" /inheritance:r /grant 'mig_paie:(OI)(CI)F' | Out-Null
+          icacls "$d\Compta\Paie\2026\salaires.txt" /setowner mig_paie | Out-Null
+          icacls "$d\Compta\Paie" /setowner mig_paie | Out-Null
+          $h = $env:COMPUTERNAME
+          New-SmbShare -Name Data -Path $d -FullAccess 'Everyone' -Description 'Données communes' | Out-Null
+          New-SmbShare -Name Compta -Path "$d\Compta" -ChangeAccess "$h\mig_rh" -ReadAccess "$h\mig_paie" -FolderEnumerationMode AccessBased -CachingMode None | Out-Null
+          New-SmbShare -Name Isole -Path 'S:\Isole' -ReadAccess 'Everyone' -ConcurrentUserLimit 5 | Out-Null
+          New-SmbShare -Name SurC -Path C:\Windows\Temp -ReadAccess 'Everyone' | Out-Null
+          icacls "$d\Compta\Paie" /T
+          if (-not (Get-SmbShare 'S$' -ErrorAction SilentlyContinue)) { net share 'S$=S:\' '/GRANT:Administrators,FULL' }
+      - name: Migration réelle du disque S vers le disque T
+        shell: pwsh
+        env:
+          FIDELIS_TEST_MIGRATION: "1"
+        run: cargo test --lib migration -- --test-threads=1 --nocapture
+      - name: Contre-expertise par les outils de Windows
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          foreach ($n in 'Data', 'Isole') {
+            # « Modified » = seule l'heure interne de NTFS diffère (ChangeTime, propre à chaque disque).
+            $o = robocopy "S:\$n" "T:\$n" /L /MIR /COPYALL /DCOPY:DAT /B /XJ /SECFIX /TIMFIX /NP /NDL /R:0 /W:0
+            Write-Host "robocopy $n : $LASTEXITCODE"
+            if (($LASTEXITCODE -band 14) -or ($o -cmatch 'New File|New Dir|Newer|Older|Changed|Tweaked|EXTRA')) { $o; throw "robocopy voit des différences dans $n" }
+          }
+          $bad = 0
+          foreach ($p in @('Data', 'Data\commun.txt', 'Data\Compta', 'Data\Compta\bilan été.txt', 'Data\Plans', 'Data\Plans\cache.txt', 'Isole')) {
+            $x = (Get-Acl "S:\$p" -Audit); $y = (Get-Acl "T:\$p" -Audit)
+            if ($x.Sddl -ne $y.Sddl) { $bad++; Write-Host "$p`n  $($x.Sddl)`n  $($y.Sddl)" }
+          }
+          if ($bad) { throw "$bad descripteur(s) différent(s)" }
+          foreach ($p in 'Data\Compta\Paie', 'Data\Compta\Paie\2026\salaires.txt') { icacls "T:\$p" }
+          foreach ($n in 'Data', 'Compta', 'Isole') {
+            $x = Get-SmbShare $n; $y = Get-SmbShare "$n-cible"
+            $x, $y | Format-List Name, Path, Description, FolderEnumerationMode, CachingMode, ConcurrentUserLimit
+            foreach ($k in 'Description', 'FolderEnumerationMode', 'CachingMode', 'ConcurrentUserLimit') { if ("$($x.$k)" -ne "$($y.$k)") { throw "partage $n : $k différent" } }
+            $r = { param($s) (Get-SmbShareAccess $s | Sort-Object AccountName | ForEach-Object { "$($_.AccountName) $($_.AccessControlType) $($_.AccessRight)" }) -join ';' }
+            if ((& $r $n) -ne (& $r "$n-cible")) { throw "droits du partage $n différents" }
+          }
+          if (Get-SmbShare 'SurC-cible' -ErrorAction SilentlyContinue) { throw 'un partage de C: a été repris' }
+          if (Test-Path 'T:\Prive') { throw 'un dossier non partagé a été copié' }
+          if ((Get-Content 'T:\Data\Plans\plan.txt' -Stream Zone.Identifier) -ne '[ZoneTransfer]') { throw 'flux perdu' }
+          exit 0
+
+  coupure:
+    # La règle de pare-feu donnée par le volet, essayée depuis une autre machine (un conteneur).
+    runs-on: windows-2022
+    steps:
+      - name: Seule l'adresse prévue entre encore
+        shell: pwsh
+        run: |
+          $img = 'mcr.microsoft.com/windows/nanoserver:ltsc2022'
+          docker pull -q $img
+          $id = docker run -d $img ping -t 127.0.0.1
+          $c = docker inspect -f '{{.NetworkSettings.Networks.nat.IPAddress}}' $id
+          $g = docker inspect -f '{{.NetworkSettings.Networks.nat.Gateway}}' $id
+          Write-Host "conteneur $c, serveur $g"
+          netsh advfirewall set allprofiles state on
+          netsh advfirewall firewall add rule name=Partage dir=in action=allow protocol=TCP localport=139,445 | Out-Null
+          function Teste($n) { docker exec $id curl.exe -s -v --connect-timeout 5 -m 6 "telnet://${g}:445" 2>&1 | Out-String | ForEach-Object { Write-Host "$n : $_"; $_ -match 'Connected to|Established connection' } }
+          function Regle([string]$ip) {
+            $b = ([Net.IPAddress]$ip).GetAddressBytes(); [Array]::Reverse($b); $n = [BitConverter]::ToUInt32($b, 0)
+            $t = { param($x) $y = [BitConverter]::GetBytes([uint32]$x); [Array]::Reverse($y); ([Net.IPAddress]$y).ToString() }
+            netsh advfirewall firewall add rule name=Fidelis-bascule dir=in action=block protocol=TCP localport=139,445 "remoteip=1.0.0.0-$(& $t ($n - 1)),$(& $t ($n + 1))-255.255.255.255,2000::/3,fc00::/7,fe80::/10"
+            if ($LASTEXITCODE) { throw 'règle refusée par Windows' }
+            netsh advfirewall firewall show rule name=Fidelis-bascule
+          }
+          if (-not (Teste 'avant')) { throw 'le conteneur devrait entrer avant la coupure' }
+          Regle '10.99.99.99'
+          if (Teste 'coupé') { throw 'une autre machine entre encore' }
+          netsh advfirewall firewall delete rule name=Fidelis-bascule
+          Regle $c
+          if (-not (Teste 'serveur autorisé')) { throw "l'adresse autorisée n'entre plus" }
+          netsh advfirewall firewall delete rule name=Fidelis-bascule
+          exit $LASTEXITCODE
+
+  comptes:
+    # Connexion à deux serveurs avec deux comptes, depuis une autre machine : un conteneur joue le PC,
+    # la machine hôte joue la source et la cible, jointes par deux adresses.
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Inventaire, copie et comparaison avec deux comptes
+        shell: pwsh
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          $exe = cargo test --lib --no-run --message-format=json | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.executable -and $_.profile.test }
+          if ($LASTEXITCODE) { throw 'compilation' }
+          $d = 'C:\essai'
+          New-Item -ItemType Directory $d, 'D:\Source\Compta', 'D:\Cible' | Out-Null
+          Copy-Item @($exe)[-1].executable "$d\essai.exe"
+          $mdp = "Essai-$(Get-Random)-Zz!"
+          foreach ($u in 'mig_admin', 'mig_admin2', 'mig_simple') { New-LocalUser $u -Password (ConvertTo-SecureString $mdp -AsPlainText -Force) | Out-Null }
+          Add-LocalGroupMember -SID S-1-5-32-544 -Member mig_admin, mig_admin2
+          New-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' LocalAccountTokenFilterPolicy -Value 1 -PropertyType DWord -Force | Out-Null
+          'un' | Set-Content 'D:\Source\un.txt'
+          'deux' | Set-Content 'D:\Source\Compta\deux.txt'
+          icacls 'D:\Source\Compta' /inheritance:r /grant 'mig_simple:(OI)(CI)F' | Out-Null
+          New-SmbShare -Name Essai -Path 'D:\Source' -FullAccess 'Everyone' | Out-Null
+          if (-not (Get-SmbShare 'D$' -ErrorAction SilentlyContinue)) { net share 'D$=D:\' '/GRANT:Administrators,FULL' }
+          netsh advfirewall firewall add rule name=Partage dir=in action=allow protocol=TCP localport=139,445 | Out-Null
+          $img = 'mcr.microsoft.com/windows/servercore:ltsc2022'
+          $id = docker run -d -v "${d}:C:\essai" $img ping -t 127.0.0.1
+          $g = docker inspect -f '{{.NetworkSettings.Networks.nat.Gateway}}' $id
+          $h = (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } | Select-Object -First 1).IPv4Address.IPAddress
+          Write-Host "serveur vu en $g et en $h"
+          docker exec -e "FIDELIS_TEST_COMPTES=$mdp" -e "FIDELIS_TEST_SERVEURS=$g,$h" $id C:\essai\essai.exe real_accounts --nocapture
+          $r = $LASTEXITCODE
+          Get-SmbShare | Format-Table Name, Path
+          icacls 'D:\Cible\Source\Compta'
+          if ($r) { throw "essai en échec ($r)" }
+          # Les droits copiés interdisent la lecture directe à ce compte : relecture en mode sauvegarde.
+          robocopy 'D:\Cible\Source\Compta' "$d\relu" deux.txt /B /COPY:DT /NP | Out-Null
+          if ((Get-Content "$d\relu\deux.txt") -ne 'deux') { throw 'copie absente' }
+          exit 0
+
+  ordinaire:
+    # La compilation doit réussir dans une fenêtre ordinaire : mêmes tests que 1-Compiler-EXE.cmd,
+    # lancés en parallèle par un utilisateur sans droits administrateur. Aucune demande de Windows ne doit bloquer.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust stable
+        uses: dtolnay/rust-toolchain@stable
+      - name: Tests lancés par un utilisateur ordinaire
+        shell: pwsh
+        run: |
+          $msg = cargo test --lib --no-run --message-format=json | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.executable -and $_.profile.test }
+          if ($LASTEXITCODE) { throw 'compilation' }
+          $d = 'C:\Users\Public\essai'
+          New-Item -ItemType Directory "$d\tmp" | Out-Null
+          Copy-Item @($msg)[-1].executable "$d\essai.exe"
+          $mdp = 'Aa1!' + [guid]::NewGuid().ToString('N').Substring(0, 10)
+          net user ordinaire $mdp /add | Out-Null
+          icacls $d /grant 'ordinaire:(OI)(CI)F' | Out-Null
+          @('@echo off', "set TEMP=$d\tmp", "set TMP=$d\tmp", "cd /d $d", 'whoami /groups > groupes.txt', 'echo recu %USERDOMAIN%\%USERNAME% > nom.txt', 'set USERNAME=ordinaire', 'set USERDOMAIN=%COMPUTERNAME%', 'essai.exe > sortie.txt 2>&1', '(echo %errorlevel%)>code.txt') | Set-Content "$d\essai.cmd"
+          $cred = [pscredential]::new('ordinaire', (ConvertTo-SecureString $mdp -AsPlainText -Force))
+          $p = Start-Process cmd.exe -ArgumentList '/c', "$d\essai.cmd" -Credential $cred -LoadUserProfile -WorkingDirectory $d -PassThru
+          $fini = $p.WaitForExit(300000)
+          Get-Content "$d\nom.txt", "$d\sortie.txt"
+          if (-not $fini) { throw 'les tests restent bloqués' }
+          if (Select-String -Quiet 'S-1-5-32-544' "$d\groupes.txt") { throw "l'essai devait se faire sans droits administrateur" }
+          if ((Get-Content "$d\code.txt").Trim() -ne '0') { throw 'des tests échouent sans droits administrateur' }
+          exit 0
+
   windows:
     runs-on: windows-latest
     steps:
@@ -23,8 +215,17 @@ jobs:
       - name: Tests du moteur sous Windows (dont planification réelle)
         run: cargo test --release --lib -- --test-threads=1
 
-      - name: Compilation de fidelis.exe et fidelisc.exe
-        run: cargo build --release
+      # Le script livré, lancé comme sur le PC de l'auteur : en administrateur, tests en parallèle, journal.
+      - name: 1-Compiler-EXE.cmd, sans aucun avertissement
+        shell: cmd
+        run: call 1-Compiler-EXE.cmd /nopause
+      - name: Journal de compilation
+        shell: pwsh
+        run: |
+          $l = Get-Content compilation.log -Encoding UTF8
+          if ($l -match 'warning') { throw 'la compilation affiche des avertissements' }
+          if (-not ($l -match 'tous les contrôles sont passés')) { throw 'un contrôle a échoué' }
+          if (-not ($l -match 'test result: ok')) { throw 'journal incomplet' }
 
       - name: Essai réel des boîtes « Ouvrir » (+ Fichiers, + Dossier, Parcourir) sans gel
         shell: pwsh
@@ -36,12 +237,6 @@ jobs:
           if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "L'application ne répond plus (gel)." }
           if (Test-Path $env:FIDELIS_SELFTEST_OUT) { Get-Content $env:FIDELIS_SELFTEST_OUT }
           if ($p.ExitCode -ne 0) { throw "Échec de l'essai des boîtes de dialogue (code $($p.ExitCode))." }
-
-      - name: Copie dans dist
-        shell: pwsh
-        run: |
-          Copy-Item target\release\fidelis.exe dist\
-          Copy-Item target\release\fidelisc.exe dist\
 
       - name: Essai réel en ligne de commande (chemin de plus de 260 caractères)
         shell: pwsh
@@ -102,8 +297,9 @@ jobs:
           $iscc = Join-Path $dir 'ISCC.exe'
           if (-not (Test-Path $iscc)) { throw "ISCC.exe introuvable dans $dir" }
           Get-Item $iscc | Select-Object -ExpandProperty VersionInfo | Format-List ProductVersion
-          & $iscc installer\FidelisCopy.iss
+          & $iscc installer\FidelisCopy.iss 2>&1 | ForEach-Object { "$_" } | Tee-Object -Variable sortie
           if ($LASTEXITCODE -ne 0) { throw "ISCC en échec" }
+          if ($sortie -match '^(Warning|Hint):') { throw "l'installeur affiche des avertissements" }
 
       - name: Empreintes SHA-256
         shell: pwsh

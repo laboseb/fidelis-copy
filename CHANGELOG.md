@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 1.9.0 (28/12/2026), version d'essai
+
+- Fonction réservée à l'administrateur, masquée par défaut.
+
 ## 1.8.2 (28/12/2026), rechercher dans l'Historique
 
 - Historique & rapports : champ de recherche dans toutes les colonnes, avec mise à jour pendant la saisie.

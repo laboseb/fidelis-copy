@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-pub const USAGE: &str = "Fidelis Copy 1.8.2 - copie de fichiers rapide et vérifiée
+pub const USAGE: &str = "Fidelis Copy 1.9.0 - copie de fichiers rapide et vérifiée
 
 UTILISATION
   fidelisc copy <source>... --to <destination> [options]
@@ -120,6 +120,10 @@ pub fn main(args: Vec<String>) -> i32 {
                 eprintln!("Indiquez le nom de la tâche.");
                 return 2;
             };
+            // Passe de nuit du volet « Migration de serveur », lancée par le Planificateur de tâches.
+            if name == crate::migration::TASK && args.iter().any(|a| a == "--planifiee") {
+                return crate::migration::nightly();
+            }
             let Some(mut t) = settings::find_task(name) else {
                 eprintln!("Tâche « {name} » introuvable. Tâches : fidelisc list");
                 return 2;

@@ -6,6 +6,7 @@ mod dialogs;
 mod find_ui;
 mod help;
 mod mail_ui;
+mod migration_ui;
 mod multi_ui;
 mod space_ui;
 mod update_ui;
@@ -160,6 +161,7 @@ fn gui(args: Vec<String>) -> Result<(), slint::PlatformError> {
     update_ui::install(&ui, &policy);
     space_ui::install(&ui, &app);
     multi_ui::install(&ui, &app);
+    migration_ui::install(&ui);
 
     // Arguments venant de l'Explorateur : « paste <dossier> », « sendto <fichiers…> », « open <chemin> ».
     let mut autostart = false;

@@ -540,6 +540,11 @@ mod tests {
         assert!(remove("Tâche test").unwrap());
         assert!(matches!(status("Tâche test"), Status::None));
         assert!(!remove("Tâche test").unwrap());
+        // Sans droits administrateur, Windows afficherait une demande d'autorisation et le test attendrait la réponse.
+        if cfg!(windows) && !crate::elevate::is_elevated() {
+            println!("planification administrateur passée : terminal sans droits administrateur");
+            return;
+        }
         // Avec les droits administrateur : même cycle, et Windows doit avoir retenu les privilèges et les accès.
         let s = Schedule { admin: true, ..s };
         apply(&s).unwrap();
