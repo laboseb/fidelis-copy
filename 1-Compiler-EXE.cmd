@@ -30,11 +30,16 @@ if errorlevel 1 (
 )
 cargo --version
 net session >nul 2>&1 && echo Fenêtre administrateur || echo Fenêtre ordinaire
+powershell -NoProfile -Command "$o = Get-CimInstance Win32_OperatingSystem; 'Mémoire : {0:N1} Go au total, {1:N1} Go libres, {2:N1} Go libres avec le fichier d''échange' -f ($o.TotalVisibleMemorySize/1MB), ($o.FreePhysicalMemory/1MB), ($o.FreeVirtualMemory/1MB)"
 
 echo.
 echo [1/3] Compilation des programmes...
-cargo build --release
+cargo build --release --lib --bin fidelisc
 if errorlevel 1 goto :erreur
+rem fidelis.exe demande environ 3,5 Go de mémoire : il est compilé seul, une étape à la fois.
+echo Assemblage de fidelis.exe : plusieurs minutes sans nouvel affichage, c'est normal.
+cargo build --release -j 1
+if errorlevel 1 goto :memoire
 
 echo.
 echo [2/3] Copie des exécutables dans dist\
@@ -60,6 +65,12 @@ exit /b 0
 :occupe
 echo.
 echo Copie dans dist\ impossible : fermez Fidelis Copy s'il est ouvert, puis relancez ce script.
+goto :erreur
+
+:memoire
+echo.
+echo Si le message ci-dessus contient « out of memory » : fermez les autres logiciels
+echo ^(il faut environ 4 Go de mémoire libre^), puis relancez ce script. Il reprendra où il s'est arrêté.
 
 :erreur
 echo.
