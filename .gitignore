@@ -3,3 +3,4 @@
 /tests-windows/*.exe
 /tests-windows/resultat-tests.txt
 /target-win
+/compilation.log

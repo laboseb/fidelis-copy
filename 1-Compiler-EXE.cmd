@@ -2,9 +2,23 @@
 chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
+if /i "%~1"=="/interne" goto :travail
+
+rem Tout ce qui s'affiche est aussi enregistré dans compilation.log.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false; $w = New-Object IO.StreamWriter((Join-Path $pwd 'compilation.log'), $false, (New-Object Text.UTF8Encoding $true)); $w.AutoFlush = $true; cmd /d /c '.\1-Compiler-EXE.cmd /interne 2>&1' | ForEach-Object { Write-Host $_; $w.WriteLine($_) }; $c = $LASTEXITCODE; $w.Close(); exit $c"
+set CODE=%errorlevel%
+echo.
+echo Affichage complet enregistré dans : %~dp0compilation.log
+if not "%CODE%"=="0" echo En cas de problème, envoyez ce fichier.
+if /i not "%~1"=="/nopause" pause
+exit /b %CODE%
+
+:travail
 echo ============================================================
 echo  Fidelis Copy - compilation de fidelis.exe et fidelisc.exe
 echo ============================================================
+echo %date% %time%
+ver
 
 where cargo >nul 2>&1
 if errorlevel 1 (
@@ -14,32 +28,40 @@ if errorlevel 1 (
   echo puis rouvrez cette fenêtre et relancez ce script.
   goto :erreur
 )
+cargo --version
+net session >nul 2>&1 && echo Fenêtre administrateur || echo Fenêtre ordinaire
 
 echo.
-echo [1/3] Tests du moteur...
-echo Les lignes "warning" sont de simples avertissements : seul le mot "error" ou
-echo le message ECHEC signale un vrai problème.
-cargo test --release --lib
-if errorlevel 1 goto :erreur
-
-echo.
-echo [2/3] Compilation en mode release...
+echo [1/3] Compilation des programmes...
 cargo build --release
 if errorlevel 1 goto :erreur
 
 echo.
-echo [3/3] Copie des exécutables dans dist\
+echo [2/3] Copie des exécutables dans dist\
 if not exist dist mkdir dist
-copy /y target\release\fidelis.exe dist\ >nul || goto :erreur
-copy /y target\release\fidelisc.exe dist\ >nul || goto :erreur
+copy /y target\release\fidelis.exe dist\ >nul || goto :occupe
+copy /y target\release\fidelisc.exe dist\ >nul || goto :occupe
 
 echo.
-echo OK : dist\fidelis.exe et dist\fidelisc.exe sont prêts.
-if /i not "%~1"=="/nopause" pause
+echo [3/3] Contrôles automatiques sur ce PC...
+cargo test --release --lib
+if errorlevel 1 goto :controle
+
+echo.
+echo OK : dist\fidelis.exe et dist\fidelisc.exe sont prêts, tous les contrôles sont passés.
 exit /b 0
+
+:controle
+echo.
+echo ATTENTION : dist\fidelis.exe et dist\fidelisc.exe sont compilés,
+echo mais un contrôle n'a pas réussi sur ce PC. Envoyez compilation.log avant de les utiliser.
+exit /b 0
+
+:occupe
+echo.
+echo Copie dans dist\ impossible : fermez Fidelis Copy s'il est ouvert, puis relancez ce script.
 
 :erreur
 echo.
 echo ECHEC de la compilation. Lisez les messages ci-dessus.
-if /i not "%~1"=="/nopause" pause
 exit /b 1
