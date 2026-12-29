@@ -244,7 +244,7 @@ fn default_map(cfg: &mut Config, disks: &[(String, u64)], letters: &[String]) {
     }
     for l in letters {
         if !cfg.volumes.iter().any(|v| v.letter.eq_ignore_ascii_case(l)) {
-            cfg.volumes.push(VolMap { letter: l.clone(), dest: if cfg.entry.is_empty() { String::new() } else { in_entry(&cfg.entry, l) } });
+            cfg.volumes.push(VolMap { letter: l.clone(), dest: if cfg.entry.is_empty() { String::new() } else { cfg.entry.clone() } });
         }
     }
     cfg.volumes.retain(|v| letters.iter().any(|l| l.eq_ignore_ascii_case(&v.letter)));
@@ -252,7 +252,7 @@ fn default_map(cfg: &mut Config, disks: &[(String, u64)], letters: &[String]) {
 }
 
 /// Points qui dépendent de la cible : refaits quand elle change, sans relire la source.
-const TARGET_POINTS: [&str; 7] = ["n'a pas de destination sur la cible", "de la cible est introuvable", "Place insuffisante", "La cible contient déjà", "de même nom existent déjà sur la cible", "groupes intégrés", "Fidelis tourne sur"];
+const TARGET_POINTS: [&str; 9] = ["n'a pas de destination sur la cible", "de la cible est introuvable", "Place insuffisante", "sur plusieurs disques", "droits hérités différents", "La cible contient déjà", "de même nom existent déjà sur la cible", "groupes intégrés", "Fidelis tourne sur"];
 
 /// Fait l'inventaire et complète la configuration (correspondance des disques).
 pub fn run(cfg: &mut Config, st: &State, prog: &Prog) -> Result<Inventory, String> {
@@ -468,6 +468,7 @@ fn target(cfg: &mut Config, st: &State, inv: &mut Inventory) -> Result<(), Strin
     inv.target_disks = ('D'..='Z').filter_map(|c| sys::free_space(&cfg.target_path(st, &format!("{c}:\\"))).map(|f| (c.to_string(), f.0))).collect();
     default_map(cfg, &inv.target_disks, &letters);
     let live: Vec<Share> = inv.shares.iter().filter(|s| !inv.missing.contains(&s.name)).cloned().collect();
+    separate(cfg, st, &live);
     let mut pts: Vec<Point> = vec![];
     let mut push = |level, text: String, list: Vec<String>| pts.push(Point { level, text, list });
     // Points bloquants.
@@ -494,6 +495,17 @@ fn target(cfg: &mut Config, st: &State, inv: &mut Inventory) -> Result<(), Strin
             Some((free, _)) if short(free, *n) => push(Level::Bloquant, format!("Place insuffisante sur {vol} de la cible"), vec![format!("Il faut {} et il reste {}.", crate::engine::report::human_bytes(n + n / 20), crate::engine::report::human_bytes(free))]),
             _ => {}
         }
+    }
+    if !cfg.renames.is_empty() {
+        let mut l: Vec<String> = cfg.renames.iter().map(|r| format!("{} ira dans {}", r.from, r.to)).collect();
+        l.push("Pour ne rien mélanger, la lettre du disque est ajoutée au nom du dossier. Les partages gardent leur nom : les utilisateurs ne voient pas de différence.".into());
+        push(Level::AVoir, format!("{} dossier(s) de même nom sur plusieurs disques : rangés séparément", cfg.renames.len()), l);
+    }
+    let mut l = pass::inherit(cfg, st, &live);
+    if !l.is_empty() {
+        let n = l.len();
+        l.push("Chaque fichier garde exactement ses droits actuels. À savoir pour plus tard : si vous modifiez un jour les droits de ce dossier commun dans Windows, il transmettra les siens à tout ce qu'il contient.".into());
+        push(Level::AVoir, format!("{n} dossier(s) réunis ont des droits hérités différents"), l);
     }
     let conf = pass::conflicts(cfg, st, &live);
     if !conf.is_empty() {

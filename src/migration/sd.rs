@@ -33,6 +33,16 @@ pub struct Sd {
     pub sacl: Option<Vec<Ace>>,
 }
 
+impl Sd {
+    /// Ce qu'un dossier transmet à ses sous-dossiers et à ses fichiers.
+    pub fn passes_on(&self) -> Vec<(u8, u8, u32, String)> {
+        let mut v: Vec<_> = self.dacl.iter().flatten().filter(|a| a.flags & 3 != 0).map(|a| (a.ty, a.flags & 0x0f, a.mask, a.sid.clone())).collect();
+        v.sort();
+        v.dedup();
+        v
+    }
+}
+
 fn u16_at(b: &[u8], o: usize) -> Option<u16> {
     Some(u16::from_le_bytes(b.get(o..o + 2)?.try_into().ok()?))
 }

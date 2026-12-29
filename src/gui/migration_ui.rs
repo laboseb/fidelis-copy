@@ -155,7 +155,7 @@ pub fn install(ui: &AppWindow) {
                 p.cfg.source_after = String::new();
                 p.cfg.target_after = String::new();
                 p.cfg.volumes.clear();
-                p.cfg.entry.clear();
+                p.cfg.set_entry("");
                 g.set_entry("".into());
                 g.set_entry_err("".into());
                 p.cfg.test.clear();
@@ -437,7 +437,16 @@ fn store(g: &Mig, p: &Panel) {
 
 fn reload(ui: &AppWindow, s: &Shared) {
     let g = ui.global::<Mig>();
-    let r = m::load_config().and_then(|c| m::load_state().map(|st| (c, st)));
+    let r = m::load_config().and_then(|mut c| {
+        let mut st = m::load_state()?;
+        // Pendant un rattrapage de nuit, le changement attend la prochaine ouverture.
+        if let Ok(_l) = m::lock() {
+            if m::upgrade(&mut c, &mut st)? {
+                tell(&g, 2, format!("Nouveau rangement : tous les disques sont réunis directement dans {}. Votre inventaire est gardé, cliquez sur « Vérifier la cible… ».", c.entry));
+            }
+        }
+        Ok((c, st))
+    });
     {
         let mut p = s.borrow_mut();
         match r {

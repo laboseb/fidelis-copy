@@ -164,10 +164,10 @@ jobs:
           docker exec -e "FIDELIS_TEST_COMPTES=$mdp" -e "FIDELIS_TEST_SERVEURS=$g,$h" $id C:\essai\essai.exe real_accounts --nocapture
           $r = $LASTEXITCODE
           Get-SmbShare | Format-Table Name, Path
-          icacls 'D:\Cible\D\Source\Compta'
+          icacls 'D:\Cible\Source\Compta'
           if ($r) { throw "essai en échec ($r)" }
           # Les droits copiés interdisent la lecture directe à ce compte : relecture en mode sauvegarde.
-          robocopy 'D:\Cible\D\Source\Compta' "$d\relu" deux.txt /B /COPY:DT /NP | Out-Null
+          robocopy 'D:\Cible\Source\Compta' "$d\relu" deux.txt /B /COPY:DT /NP | Out-Null
           if ((Get-Content "$d\relu\deux.txt") -ne 'deux') { throw 'copie absente' }
           exit 0
 

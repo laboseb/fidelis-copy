@@ -811,7 +811,7 @@ component MigPage inherits VerticalLayout {
                         horizontal-stretch: 1;
                         alignment: center;
                         spacing: 6px;
-                        Text { text: Mig.entry-err != "" ? Mig.entry-err : "Tout est rangé dans ce seul dossier, avec un sous-dossier par disque de la source. Fidelis le crée s'il n'existe pas. Les utilisateurs gardent les mêmes noms de partage."; color: Mig.entry-err != "" ? Theme.err : Theme.mu; font-size: 13px; wrap: word-wrap; }
+                        Text { text: Mig.entry-err != "" ? Mig.entry-err : "Le contenu de tous les disques de la source y est réuni directement, sans sous-dossier par disque. Fidelis crée ce dossier s'il n'existe pas. Les utilisateurs gardent les mêmes noms de partage."; color: Mig.entry-err != "" ? Theme.err : Theme.mu; font-size: 13px; wrap: word-wrap; }
                         if Mig.target-disks != "": Text { text: "Place sur la cible, sans C:  ·  " + Mig.target-disks; color: Theme.tx; font-size: 12.5px; wrap: word-wrap; }
                     }
                 }

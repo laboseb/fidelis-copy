@@ -74,6 +74,7 @@ pub fn run(cfg: &Config, st: &State, shares: &[Share], deep: bool, mark: Option<
     if !missing.is_empty() {
         return Err(format!("Relancez Fidelis en administrateur : Windows refuse {}.", missing.join(", ")));
     }
+    check_overlap(cfg, shares)?;
     let mark = mark.filter(|m| !deep && m.scope == Mark::scope(cfg, shares));
     let t0 = Instant::now();
     let now = chrono::Local::now();

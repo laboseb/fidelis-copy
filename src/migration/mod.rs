@@ -43,6 +43,13 @@ pub struct VolMap {
     pub dest: String,
 }
 
+/// « F:\Data » de la source devient « E:\LIS3\Data-F » sur la cible.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Rename {
+    pub from: String,
+    pub to: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -51,9 +58,11 @@ pub struct Config {
     /// Noms après la bascule.
     pub source_after: String,
     pub target_after: String,
-    /// Dossier d'entrée sur la cible, ex. « E:\LIS3 » : tout y est rangé, un sous-dossier par disque.
+    /// Dossier d'entrée sur la cible, ex. « E:\LIS3 » : le contenu de tous les disques de la source y est réuni.
     /// Vide : une destination par disque.
     pub entry: String,
+    /// Dossiers renommés parce qu'un autre disque a déjà le même dans le dossier d'entrée.
+    pub renames: Vec<Rename>,
     pub volumes: Vec<VolMap>,
     /// Partages choisis pour le test.
     pub test: Vec<String>,
@@ -79,6 +88,7 @@ impl Default for Config {
             source_after: String::new(),
             target_after: String::new(),
             entry: String::new(),
+            renames: vec![],
             volumes: vec![],
             test: vec![],
             rest_mbs: 40,
@@ -329,11 +339,6 @@ fn is_here(host: &str) -> bool {
     }
 }
 
-/// Sous-dossier d'un disque de la source dans le dossier d'entrée.
-pub fn in_entry(entry: &str, letter: &str) -> String {
-    format!("{}\\{letter}", entry.trim_end_matches('\\'))
-}
-
 /// Lettre du disque d'un chemin local (« E:\Compta » → « E »).
 pub fn letter(path: &str) -> Option<String> {
     let mut c = path.chars();
@@ -369,21 +374,22 @@ impl Config {
         }
         for (i, a) in self.volumes.iter().enumerate() {
             for b in &self.volumes[i + 1..] {
-                if !a.dest.is_empty() && !b.dest.is_empty() && (under(&a.dest, &b.dest) || under(&b.dest, &a.dest)) {
+                if self.entry.is_empty() && !a.dest.is_empty() && !b.dest.is_empty() && (under(&a.dest, &b.dest) || under(&b.dest, &a.dest)) {
                     return Err(format!("Les disques {}: et {}: iraient au même endroit de la cible. Donnez à chacun son disque ou son dossier.", a.letter, b.letter));
                 }
             }
         }
         Ok(())
     }
-    /// Change le dossier d'entrée : chaque disque de la source y a son sous-dossier.
+    /// Change le dossier d'entrée : tous les disques de la source y sont réunis.
     pub fn set_entry(&mut self, text: &str) {
         let t = text.trim().replace('/', "\\");
         let t = t.trim_end_matches('\\');
+        self.renames.clear();
         self.entry = if t.len() == 2 && t.ends_with(':') { format!("{t}\\") } else { t.to_string() };
         if !self.entry.is_empty() {
             for v in &mut self.volumes {
-                v.dest = in_entry(&self.entry, &v.letter);
+                v.dest = self.entry.clone();
             }
         }
     }
@@ -431,9 +437,10 @@ impl Config {
             return None;
         }
         let v = self.volumes.iter().find(|v| v.letter.eq_ignore_ascii_case(&l) && !v.dest.trim().is_empty())?;
-        let base = v.dest.trim_end_matches('\\');
-        let rest = local[2..].trim_matches('\\');
-        let r = if rest.is_empty() { v.dest.clone() } else { format!("{base}\\{rest}") };
+        let (from, to) = self.renames.iter().filter(|r| under(local, &r.from)).max_by_key(|r| r.from.len()).map_or((&local[..2], &v.dest), |r| (r.from.trim_end_matches('\\'), &r.to));
+        let base = to.trim_end_matches('\\');
+        let rest = local.get(from.len()..).unwrap_or("").trim_matches('\\');
+        let r = if rest.is_empty() { to.clone() } else { format!("{base}\\{rest}") };
         let r = if r.len() == 2 { format!("{r}\\") } else { r };
         (!is_system(&r)).then_some(r)
     }
@@ -546,7 +553,89 @@ pub fn plan(cfg: &Config, shares: &[Share]) -> Vec<Root> {
             roots.push(Root { src_local: p.clone(), dst_local: cfg.map(p).unwrap(), shares: vec![(i, p.clone())] });
         }
     }
+    // Quand deux disques partagent un dossier parent sur la cible, le premier dans cet ordre lui donne ses droits.
+    roots.sort_by_key(|r| r.src_local.to_lowercase());
     roots
+}
+
+/// Deux dossiers partagés de disques différents qui iraient au même endroit de la cible.
+fn overlap(roots: &[Root]) -> Option<(&Root, &Root)> {
+    roots.iter().enumerate().find_map(|(i, a)| roots[i + 1..].iter().find(|b| under(&a.dst_local, &b.dst_local) || under(&b.dst_local, &a.dst_local)).map(|b| (a, b)))
+}
+/// Dernier garde-fou avant toute copie : deux dossiers ne sont jamais mélangés.
+pub fn check_overlap(cfg: &Config, shares: &[Share]) -> Result<(), String> {
+    match overlap(&plan(cfg, shares)) {
+        None => Ok(()),
+        Some((a, b)) => Err(format!("{} et {} iraient au même endroit de la cible ({}). Rouvrez l'inventaire et cliquez sur « Vérifier la cible… ».", a.src_local, b.src_local, b.dst_local)),
+    }
+}
+
+/// Réunit les disques dans le dossier d'entrée sans rien mélanger : un dossier partagé qui en rencontrerait un autre
+/// reçoit la lettre de son disque, « Data-F ». Ce qui est déjà copié garde sa place.
+pub fn separate(cfg: &mut Config, st: &State, shares: &[Share]) {
+    if cfg.entry.is_empty() {
+        cfg.renames.clear();
+        return;
+    }
+    let owned = |p: &str| st.owned.iter().any(|o| under(p, o));
+    cfg.renames.retain(|r| st.owned.iter().any(|o| under(o, &r.to)));
+    let entry = cfg.entry.trim_end_matches('\\').to_string();
+    let depth = |p: &str| p.trim_end_matches('\\').matches('\\').count();
+    let mut roots = plan(cfg, shares);
+    let of = |r: &Root| letter(&r.src_local).unwrap_or_default();
+    // Un disque partagé en entier occuperait tout le dossier d'entrée : lui seul a besoin de son propre sous-dossier.
+    let several = roots.iter().any(|r| of(r) != of(&roots[0]));
+    for r in roots.iter().filter(|r| several && r.on_disk()) {
+        let l = of(r);
+        if !cfg.renames.iter().any(|x| x.from.trim_end_matches('\\').len() == 2 && under(&r.src_local, &x.from)) {
+            let name = |n: &str| format!("{entry}\\{n}");
+            let free = |p: &str| !roots.iter().any(|o| of(o) != l && !o.on_disk() && under(&o.dst_local, p));
+            let to = [name(&l), name(&format!("Disque-{l}"))].into_iter().find(|p| free(p)).unwrap_or_else(|| name(&format!("Disque-{l}-complet")));
+            cfg.renames.push(Rename { from: format!("{l}:\\"), to });
+        }
+    }
+    roots.sort_by_key(|r| (!owned(&r.dst_local), r.src_local.to_lowercase()));
+    let mut placed: Vec<String> = vec![];
+    for r in &roots {
+        let Some(mut dst) = cfg.map(&r.src_local) else { continue };
+        let hit = |p: &str| placed.iter().find(|d| under(p, d) || under(d, p)).cloned();
+        if let (Some(o), false) = (hit(&dst), r.on_disk()) {
+            // Le nom à changer est celui du plus haut des deux dossiers.
+            let up = depth(&dst).saturating_sub(depth(&dst).min(depth(&o)));
+            let cut = |p: &str| p.trim_end_matches('\\').rsplitn(up + 1, '\\').last().unwrap_or("").to_string();
+            let (from, to) = (cut(&r.src_local), cut(&dst));
+            let l = of(r);
+            for n in 1..1000 {
+                let to = if n == 1 { format!("{to}-{l}") } else { format!("{to}-{l}{n}") };
+                let taken = roots.iter().any(|x| !under(&x.src_local, &from) && cfg.map(&x.src_local).is_some_and(|d| under(&d, &to) || under(&to, &d)));
+                if !taken {
+                    cfg.renames.push(Rename { from, to });
+                    break;
+                }
+            }
+            dst = cfg.map(&r.src_local).unwrap_or(dst);
+        }
+        placed.push(dst);
+    }
+}
+
+/// L'essai 6 rangeait chaque disque dans son sous-dossier. Le nouveau rangement demande de revérifier la cible.
+pub fn upgrade(cfg: &mut Config, st: &mut State) -> Result<bool, String> {
+    if cfg.entry.is_empty() || st.stage == Stage::Bascule || cfg.volumes.iter().all(|v| v.dest == cfg.entry) {
+        return Ok(false);
+    }
+    let entry = cfg.entry.clone();
+    cfg.set_entry(&entry);
+    st.target_changed();
+    if st.stage == Stage::Copie {
+        crate::schedule::remove(TASK).map_err(|e| format!("Le rattrapage de nuit n'a pas pu être déprogrammé : {e}"))?;
+    }
+    st.stage = Stage::Inventaire;
+    st.last_test = None;
+    st.last_full = None;
+    save_state(st)?;
+    save_config(cfg)?;
+    Ok(true)
 }
 
 /// Partages repris : ceux qui ne sont pas sur C: et dont le dossier existe.

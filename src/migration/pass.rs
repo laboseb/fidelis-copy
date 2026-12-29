@@ -297,6 +297,35 @@ fn chain(local: &str) -> Vec<String> {
     out
 }
 
+/// Dossiers réunis sur la cible alors qu'ils ne transmettent pas les mêmes droits sur la source.
+pub fn inherit(cfg: &Config, st: &State, shares: &[Share]) -> Vec<String> {
+    if cfg.entry.is_empty() {
+        return vec![];
+    }
+    let read = |p: PathBuf| sys::read_meta(&p).ok().and_then(|m| sd::parse(&m.sd)).map(|s| s.passes_on());
+    let entry = cfg.entry.trim_end_matches('\\').to_lowercase();
+    let mut first: HashMap<String, (String, Option<Vec<(u8, u8, u32, String)>>)> = HashMap::new();
+    if let Some(r) = read(cfg.target_path(st, &cfg.entry)) {
+        first.insert(entry, (format!("{} (déjà présent)", cfg.entry), Some(r)));
+    }
+    let (mut seen, mut out) = (HashSet::new(), vec![]);
+    for r in plan(cfg, shares) {
+        let c = chain(&r.src_local);
+        for s in &c[..c.len() - 1] {
+            let Some(d) = cfg.map(s) else { continue };
+            if !seen.insert(s.to_lowercase()) {
+                continue;
+            }
+            let mine = read(cfg.source_path(st, s));
+            let (who, theirs) = first.entry(d.trim_end_matches('\\').to_lowercase()).or_insert_with(|| (s.clone(), mine.clone()));
+            if who != s && *theirs != mine {
+                out.push(format!("{s} est réuni avec {who} dans {d}"));
+            }
+        }
+    }
+    out
+}
+
 struct Ctx<'a> {
     prog: &'a Prog,
     acc: &'a Mutex<Acc>,
@@ -516,6 +545,7 @@ pub fn run(cfg: &Config, st: &mut State, shares: &[Share], kind: Kind, prog: &Pr
     let host_ok = |h: &str, what: &str, name: &str| if cfg.test_roots.is_some() { Ok(()) } else { sys::shares(h).map(|_| ()).map_err(|e| format!("Le serveur {what} {name} ne répond pas ou refuse votre compte : {e}")) };
     host_ok(&cfg.source_host(st), "source", &cfg.source)?;
     host_ok(&cfg.target_host(st), "cible", &cfg.target)?;
+    check_overlap(cfg, shares)?;
     let c = conflicts(cfg, st, shares);
     if !c.is_empty() {
         return Err(format!("Rien n'a été copié : la cible contient déjà des éléments que Fidelis n'a pas créés, par exemple {}. Déplacez-les ou choisissez une autre destination pour ce disque.", c[0]));
@@ -540,6 +570,9 @@ pub fn run(cfg: &Config, st: &mut State, shares: &[Share], kind: Kind, prog: &Pr
 
     // 1. Dossiers parents et dossiers partagés, avec leurs droits.
     let mut ready = vec![];
+    // Un dossier commun à plusieurs disques reçoit les droits du premier, une seule fois.
+    let mut parents: HashSet<String> = HashSet::new();
+    let entry = cfg.entry.trim_end_matches('\\').to_lowercase();
     for r in &roots {
         let res = (|| -> io::Result<()> {
             let (srcs, base) = (chain(&r.src_local), cfg.map(&r.src_local[..2]).unwrap_or_default());
@@ -553,6 +586,11 @@ pub fn run(cfg: &Config, st: &mut State, shares: &[Share], kind: Kind, prog: &Pr
             for s in &srcs {
                 let d = cfg.map(s).ok_or_else(|| io::Error::other("disque sans destination"))?;
                 let (sp, dp) = (cfg.source_path(st, s), cfg.target_path(st, &d));
+                let (low, last) = (d.trim_end_matches('\\').to_lowercase(), Some(s) == srcs.last());
+                // Un dossier d'entrée déjà présent garde ses droits : il peut contenir autre chose.
+                if !last && (!parents.insert(low.clone()) || (low == entry && sys::stat(&dp).is_ok())) {
+                    continue;
+                }
                 let e = sys::stat(&sp)?;
                 let prev = match sys::stat(&dp) {
                     Ok(e) => Some(e),
@@ -568,9 +606,8 @@ pub fn run(cfg: &Config, st: &mut State, shares: &[Share], kind: Kind, prog: &Pr
                 if d.len() > 3 {
                     dirs.lock().unwrap().push((dp, e, true));
                 }
-                let low = d.trim_end_matches('\\').to_lowercase();
                 // Retenu avant toute copie : une passe interrompue pourra reprendre.
-                if Some(s) == srcs.last() && !st.owned.contains(&low) {
+                if last && !st.owned.contains(&low) {
                     st.owned.push(low);
                 }
             }

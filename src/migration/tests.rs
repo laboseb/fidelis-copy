@@ -15,14 +15,59 @@ fn cfg(v: Vec<VolMap>) -> Config {
 fn entry_folder() {
     let mut c = cfg(vec![vm("E", "E:\\"), vm("F", ""), vm("G", "")]);
     c.set_entry("E:/LIS3/");
-    assert_eq!(c.map("G:\\Data\\Labo").as_deref(), Some("E:\\LIS3\\G\\Data\\Labo"));
+    assert_eq!(c.map("G:\\Data\\Labo").as_deref(), Some("E:\\LIS3\\Data\\Labo"));
     assert!(c.validate().is_ok());
     c.set_entry("d:");
-    assert_eq!((c.volumes[1].dest.as_str(), c.validate().is_ok()), ("d:\\F", true));
+    assert_eq!((c.volumes[1].dest.as_str(), c.validate().is_ok()), ("d:\\", true));
     for bad in ["C:\\LIS3", "c:", "E", "LIS3", "E:LIS3", "E:\\a\\..\\b", "E:\\a?", "E:\\a\\\\b", "\\\\nas\\x"] {
         c.set_entry(bad);
         assert!(c.validate().is_err(), "{bad}");
     }
+}
+
+#[test]
+fn disks_are_merged_without_mixing() {
+    let map = |shares: &[&str], owned: &[&str]| {
+        let mut c = cfg(vec![vm("E", ""), vm("F", ""), vm("G", "")]);
+        c.set_entry("E:\\LIS3");
+        let shares: Vec<Share> = shares.iter().map(|p| share(p, p)).collect();
+        let st = State { owned: owned.iter().map(|o| o.to_lowercase()).collect(), ..Default::default() };
+        separate(&mut c, &st, &shares);
+        c.validate().unwrap();
+        check_overlap(&c, &shares).unwrap();
+        // Refait, le rangement ne bouge plus.
+        let st = State { owned: plan(&c, &shares).iter().map(|r| r.dst_local.to_lowercase()).collect(), ..Default::default() };
+        let before = c.renames.clone();
+        separate(&mut c, &st, &shares);
+        assert_eq!(c.renames, before);
+        shares.iter().map(|s| c.map(&s.path).unwrap().replace("E:\\LIS3", "~")).collect::<Vec<_>>()
+    };
+    // Tout est réuni, y compris un dossier parent commun.
+    assert_eq!(map(&["E:\\Compta", "F:\\Plans", "E:\\Data\\RH", "G:\\Data\\Labo"], &[]), ["~\\Compta", "~\\Plans", "~\\Data\\RH", "~\\Data\\Labo"]);
+    // Même dossier partagé sur deux ou trois disques.
+    assert_eq!(map(&["E:\\Data", "F:\\DATA", "G:\\Data", "F:\\Data-G"], &[]), ["~\\Data", "~\\DATA-F", "~\\Data-G2", "~\\Data-G"]);
+    // Un dossier partagé en contiendrait un autre, dans un sens ou dans l'autre.
+    assert_eq!(map(&["E:\\Data", "F:\\Data\\Plans", "F:\\Data\\Vues"], &[]), ["~\\Data", "~\\Data-F\\Plans", "~\\Data-F\\Vues"]);
+    assert_eq!(map(&["E:\\Data\\Plans", "F:\\Data"], &[]), ["~\\Data\\Plans", "~\\Data-F"]);
+    assert_eq!(map(&["E:\\Data\\Plans", "F:\\Data\\Plans"], &[]), ["~\\Data\\Plans", "~\\Data\\Plans-F"]);
+    // Ce qui est déjà copié garde sa place.
+    assert_eq!(map(&["E:\\Data", "F:\\Data\\Plans"], &["E:\\LIS3\\Data\\Plans"]), ["~\\Data-E", "~\\Data\\Plans"]);
+    // Disque partagé en entier.
+    assert_eq!(map(&["E:\\", "E:\\Compta", "F:\\E\\x", "G:\\Compta"], &[]), ["~\\Disque-E", "~\\Disque-E\\Compta", "~\\E\\x", "~\\Compta"]);
+    assert_eq!(map(&["E:\\"], &[]), ["~"]);
+}
+
+#[test]
+fn inherited_rights_are_compared() {
+    // Octet des options de la seule entrée : 0x03 = transmise aux dossiers et aux fichiers, 0x10 = elle-même héritée.
+    let sd = |mode: u32, flags: u8| {
+        let mut b = sd::tests_sd(mode);
+        b[41] = flags;
+        sd::parse(&b).unwrap().passes_on()
+    };
+    assert_eq!(sd(7, 3), sd(7, 0x13));
+    assert_ne!(sd(7, 3), sd(5, 3));
+    assert!(sd(7, 0).is_empty() && !sd(7, 3).is_empty());
 }
 
 #[test]
@@ -177,7 +222,7 @@ mod passes {
 
         let inv = inventory::run(&mut c, &st, &Prog::default()).unwrap();
         // La cible a un seul disque : tout ira dans un dossier d'entrée proposé dessus.
-        assert_eq!((c.entry.as_str(), c.volumes.clone()), ("E:\\SRV-A", vec![vm("E", "E:\\SRV-A\\E")]));
+        assert_eq!((c.entry.as_str(), c.volumes.clone()), ("E:\\SRV-A", vec![vm("E", "E:\\SRV-A")]));
         assert_eq!(inv.target_disks.len(), 1);
         c.set_entry("");
         c.volumes[0].dest = "E:\\".into();
@@ -214,11 +259,11 @@ mod passes {
         let p2 = Prog::default();
         let good = inventory::run(&mut c, &st2, &p2).unwrap();
         assert_eq!((good.blocking(), good.files, p2.files.load(Relaxed)), (0, 5, 0), "{:?}", texts(&good));
-        // Copie de test dans le dossier d'entrée : un sous-dossier par disque.
+        // Copie de test dans le dossier d'entrée : sans sous-dossier par disque.
         let mut st2 = State { inventory: Some(good), ..Default::default() };
         let only = migrated_shares(&c, &st2);
         let r = pass::run(&c, &mut st2, &only[..1], Kind::Test, &Prog::default()).unwrap();
-        assert!(r.clean() && b.join("E/Serveur/E/Data/Compta/secret/paie.txt").exists(), "{r:?}");
+        assert!(r.clean() && b.join("E/Serveur/Data/Compta/secret/paie.txt").exists(), "{r:?}");
         assert!(compare::run(&c, &st2, &only[..1], true, None, &Prog::default()).unwrap().ok());
         fs::remove_dir_all(b.join("E/Serveur")).unwrap();
         fs::write(base.join("srv-b.shares.json"), "[]").unwrap();
@@ -349,6 +394,7 @@ mod passes {
         let mut neuf = State { inventory: st.inventory.clone(), ..Default::default() };
         let e = pass::run(&c, &mut neuf, &all, Kind::Complete, &Prog::default()).unwrap_err();
         assert!(e.contains("Rien n'a été copié"), "{e}");
+        two_disks_in_one_folder(&base);
         let _ = fs::remove_dir_all(&base);
     }
 }
@@ -515,4 +561,40 @@ fn real_accounts() {
     let l = connect::check(&absent, &State::default());
     println!("{l:?}");
     assert!(!l[0].ok && l[0].text.contains("introuvable"));
+}
+
+/// Deux disques réunis : copie, droits du dossier commun.
+#[cfg(unix)]
+fn two_disks_in_one_folder(base: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let (a, b) = (base.join("deux/a"), base.join("deux/b"));
+    for (f, t) in [("E/Data/RH/un.txt", "un"), ("E/Commun/e.txt", "de E"), ("F/Data/Plans/deux.txt", "deux"), ("F/Commun/f.txt", "de F")] {
+        std::fs::create_dir_all(a.join(f).parent().unwrap()).unwrap();
+        std::fs::write(a.join(f), t).unwrap();
+    }
+    std::fs::set_permissions(a.join("F/Data"), std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::set_permissions(a.join("E/Data"), std::fs::Permissions::from_mode(0o750)).unwrap();
+    std::fs::create_dir_all(b.join("E")).unwrap();
+    let mut c = Config { test_roots: Some((a, b.clone())), ..cfg(vec![vm("E", ""), vm("F", "")]) };
+    c.set_entry("E:\\LIS3");
+    let shares = [share("RH", "E:\\Data\\RH"), share("Plans", "F:\\Data\\Plans"), share("Commun", "E:\\Commun"), share("Commun2", "F:\\Commun")];
+    let mut st = State::default();
+    assert!(pass::run(&c, &mut st, &shares, Kind::Test, &Prog::default()).unwrap_err().contains("même endroit"));
+    assert!(!b.join("E/LIS3").exists());
+    separate(&mut c, &st, &shares);
+    let r = pass::run(&c, &mut st, &shares, Kind::Complete, &Prog::default()).unwrap();
+    assert_eq!(r.copied, 4, "{r:?}");
+    // Essai 6 : un sous-dossier par disque. À l'ouverture, le rangement change et le reste est gardé.
+    let mut old = c.clone();
+    old.volumes = vec![vm("E", "E:\\LIS3\\E"), vm("F", "E:\\LIS3\\F")];
+    let mut s6 = State { stage: Stage::Test, inventory: Some(Default::default()), ..Default::default() };
+    assert!(upgrade(&mut old, &mut s6).unwrap() && !upgrade(&mut old, &mut s6).unwrap());
+    assert_eq!((old.map("F:\\Plans").unwrap().as_str(), s6.stage, s6.inventory.unwrap().stale), ("E:\\LIS3\\Plans", Stage::Inventaire, true));
+    let read = |p: &str| std::fs::read_to_string(b.join("E/LIS3").join(p)).unwrap();
+    assert_eq!((read("Data/RH/un.txt"), read("Data/Plans/deux.txt"), read("Commun/e.txt"), read("Commun-F/f.txt")), ("un".into(), "deux".into(), "de E".into(), "de F".into()));
+    // Le dossier commun a les droits du premier disque, et les garde d'une passe à l'autre.
+    let mode = || std::fs::metadata(b.join("E/LIS3/Data")).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(), 0o750);
+    let r = pass::run(&c, &mut st, &shares, Kind::Complete, &Prog::default()).unwrap();
+    assert_eq!((r.copied, r.fixed, mode()), (0, 0, 0o750));
 }
