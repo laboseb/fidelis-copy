@@ -919,7 +919,9 @@ pub fn reverify(summary: &RunSummary, recs: &[FileRecord], progress: &Progress) 
     let Some(first) = todo.first() else { return (0, 0, vec![]) };
     let shown = first.dst.split(" › ").next().unwrap_or_default().to_string();
     // Archive sur un serveur : ses morceaux sont rapatriés dans un dossier temporaire pour la relire.
-    let tmp_dir = std::env::temp_dir().join(format!("FidelisCopy-reverif-{}", std::process::id()));
+    // Un dossier par revérification : deux lancées en même temps ne doivent pas s'effacer l'une l'autre.
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let tmp_dir = std::env::temp_dir().join(format!("FidelisCopy-reverif-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
     let target = if shown.starts_with(crate::remote::SCHEME) {
         match fetch_remote(&shown, opts, &tmp_dir) {
             Ok(t) => t,
