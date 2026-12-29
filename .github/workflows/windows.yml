@@ -54,13 +54,17 @@ jobs:
       - name: Tests du moteur sous Windows (dont planification réelle)
         run: cargo test --release --lib -- --test-threads=1
 
-      - name: Compilation de fidelis.exe et fidelisc.exe, sans aucun avertissement
+      # Le script livré, lancé comme sur le PC de l'auteur : en administrateur, tests en parallèle, journal.
+      - name: 1-Compiler-EXE.cmd, sans aucun avertissement
+        shell: cmd
+        run: call 1-Compiler-EXE.cmd /nopause
+      - name: Journal de compilation
         shell: pwsh
         run: |
-          cargo build --release 2>&1 | ForEach-Object { "$_" } | Tee-Object compilation.txt
-          if ($LASTEXITCODE) { throw 'compilation en échec' }
-          if (Select-String -Quiet 'warning' compilation.txt) { throw 'la compilation affiche des avertissements' }
-          Remove-Item compilation.txt
+          $l = Get-Content compilation.log -Encoding UTF8
+          if ($l -match 'warning') { throw 'la compilation affiche des avertissements' }
+          if (-not ($l -match 'tous les contrôles sont passés')) { throw 'un contrôle a échoué' }
+          if (-not ($l -match 'test result: ok')) { throw 'journal incomplet' }
 
       - name: Essai réel des boîtes « Ouvrir » (+ Fichiers, + Dossier, Parcourir) sans gel
         shell: pwsh
@@ -72,12 +76,6 @@ jobs:
           if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "L'application ne répond plus (gel)." }
           if (Test-Path $env:FIDELIS_SELFTEST_OUT) { Get-Content $env:FIDELIS_SELFTEST_OUT }
           if ($p.ExitCode -ne 0) { throw "Échec de l'essai des boîtes de dialogue (code $($p.ExitCode))." }
-
-      - name: Copie dans dist
-        shell: pwsh
-        run: |
-          Copy-Item target\release\fidelis.exe dist\
-          Copy-Item target\release\fidelisc.exe dist\
 
       - name: Essai réel en ligne de commande (chemin de plus de 260 caractères)
         shell: pwsh
