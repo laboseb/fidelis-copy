@@ -434,7 +434,7 @@ mod win {
             let ans = if !valid_volume(&l) {
                 "ERR volume invalide".to_string()
             } else {
-                match Backup::snapshot(&l) {
+                match Backup::patient(&l) {
                     Ok((b, device)) => {
                         alive.push(b);
                         format!("OK {}|{device}", chrono::Local::now().format("%H:%M:%S"))
@@ -542,6 +542,23 @@ mod win {
             Ok(())
         }
 
+        /// Disque très occupé : Windows abandonne parfois un cliché qu'il réussit juste après.
+        fn patient(vol: &str) -> Result<(Backup, String), String> {
+            // Délais dépassés (vidage, pause des écritures) et échecs passagers du fournisseur.
+            const PASSING: [&str; 4] = ["0x80042313", "0x80042314", "0x80042306", "0x8004230F"];
+            let mut r = Self::snapshot(vol);
+            for _ in 0..2 {
+                match &r {
+                    Err(e) if PASSING.iter().any(|c| e.contains(c)) => {
+                        std::thread::sleep(Duration::from_secs(5));
+                        r = Self::snapshot(vol);
+                    }
+                    _ => break,
+                }
+            }
+            r
+        }
+
         fn snapshot(vol: &str) -> Result<(Backup, String), String> {
             unsafe {
                 let dll: Vec<u16> = "vssapi.dll\0".encode_utf16().collect();
@@ -572,7 +589,7 @@ mod win {
                 let mut set: GUID = std::mem::zeroed();
                 // Un autre logiciel de sauvegarde peut créer un cliché au même moment : on patiente un peu.
                 let mut hr = start(o, &mut set);
-                for _ in 0..15 {
+                for _ in 0..60 {
                     if hr as u32 != 0x8004_2316 {
                         break;
                     }
