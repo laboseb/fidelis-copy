@@ -46,6 +46,8 @@ echo [2/3] Copie des exécutables dans dist\
 if not exist dist mkdir dist
 copy /y target\release\fidelis.exe dist\ >nul || goto :occupe
 copy /y target\release\fidelisc.exe dist\ >nul || goto :occupe
+findstr /i /m "VCRUNTIME140 MSVCP140" dist\fidelis.exe dist\fidelisc.exe >nul && goto :dependant
+echo Programmes autonomes : rien à installer sur l'ordinateur où ils tournent.
 
 echo.
 echo [3/3] Contrôles automatiques sur ce PC...
@@ -61,6 +63,12 @@ echo.
 echo ATTENTION : dist\fidelis.exe et dist\fidelisc.exe sont compilés,
 echo mais un contrôle n'a pas réussi sur ce PC. Envoyez compilation.log avant de les utiliser.
 exit /b 0
+
+:dependant
+echo.
+echo Les programmes dépendent de VCRUNTIME140.dll et ne démarreraient pas sur un Windows neuf.
+echo Le dossier .cargo du projet manque sans doute : décompressez de nouveau tout le ZIP.
+goto :erreur
 
 :occupe
 echo.
