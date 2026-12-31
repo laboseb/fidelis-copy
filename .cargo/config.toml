@@ -1,0 +1,3 @@
+# Programmes autonomes : la bibliothèque Visual C++ est incluse, un Windows neuf n'a rien à installer (VCRUNTIME140.dll).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

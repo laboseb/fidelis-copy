@@ -65,6 +65,16 @@ jobs:
           if ($l -match 'warning') { throw 'la compilation affiche des avertissements' }
           if (-not ($l -match 'tous les contrôles sont passés')) { throw 'un contrôle a échoué' }
           if (-not ($l -match 'test result: ok')) { throw 'journal incomplet' }
+      - name: Programmes autonomes (sans Visual C++ à installer)
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          foreach ($e in 'fidelis.exe', 'fidelisc.exe') {
+            $d = & $vs /nologo /dependents "dist\$e" | Select-String '\.dll' | ForEach-Object { $_.Line.Trim() }
+            if (-not $d) { throw "dépendances de $e illisibles" }
+            "$e : $($d -join ', ')"
+            if ($d -match '^(VCRUNTIME|MSVCP|CONCRT|api-ms-win-crt)') { throw "$e dépend de Visual C++" }
+          }
 
       - name: Essai réel des boîtes « Ouvrir » (+ Fichiers, + Dossier, Parcourir) sans gel
         shell: pwsh
